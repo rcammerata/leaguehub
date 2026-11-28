@@ -170,12 +170,15 @@
     const users = LH.auth.doc().users;
     const espnNames = {};
     ((league.espn || {}).members || []).forEach(m => (m.teams || []).forEach(t => { if (!espnNames[t] && m.name) espnNames[t] = m.name; }));
+    // Names from ESPN can be in all capitals or all small letters ("DAVE", "gary"): those get a capital first letter
+    const tidy = (w) => w === w.toUpperCase() || w === w.toLowerCase() ? w.charAt(0).toUpperCase() + w.slice(1).toLowerCase() : w;
     const manager = (team) => {
       const names = Object.keys(users).filter(k => (users[k].teams || []).indexOf(team) > -1).map(k => users[k].name);
-      const n = names[0] || espnNames[team] || '';
-      if (s.display.managerNames === 'hidden') return '';
-      if (s.display.managerNames === 'short') { const p = n.split(/\s+/), last = p[p.length - 1]; return p.length > 1 ? p[0] + ' ' + (/^\d+$/.test(last) ? last : last[0] + '.') : n; }
-      return n;
+      const own = names[0], n = String(own || espnNames[team] || '').trim();
+      if (s.display.managerNames === 'hidden' || !n) return '';
+      const p = n.split(/\s+/).filter(Boolean).map(w => own ? w : tidy(w));
+      if (s.display.managerNames === 'short' && p.length > 1) { const last = p[p.length - 1]; return p[0] + ' ' + (/^\d+$/.test(last) ? last : last.charAt(0).toUpperCase() + '.'); }
+      return p.join(' ');
     };
     const standings = G.standings(league, sd, (clk.current || 99) - 1);
     const inPlayoffs = week && week >= s.playoffs.startWeek;
