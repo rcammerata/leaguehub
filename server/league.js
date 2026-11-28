@@ -1,0 +1,223 @@
+/*
+ * Server, part 4: the league. Loads the saved documents, works out the week, keeps scores up to date, rolls over to
+ * the next week, and builds what the app shows. Documents:
+ *   league   { settings, teams: [{ id, name, abbrev, logo, division }], divisions: [{ id, name }], history, espn }
+ *   state    { week, rosters, waivers, claims, trades, tx, faab, order, auto: { teamId: true } }
+ *   season   { schedule: { week: [[a, b]] }, results: { week: { team: pts } }, bench: {…}, lineups: { week: { team: roster } },
+ *              final: { week: ms }, keepers: [], payments: [] }
+ *   stats_<week>  { at, rows: { playerId: { n, pos, tm, inj, j, a: {stats}, p: {stats} } } }
+ */
+(function (root) {
+  const LH = root.LH, U = LH.util, S = LH.settings, ST = LH.store, D = LH.data, W = LH.week, M = LH.moves, L = LH.lineup, V = LH.live, SE = LH.season;
+  const G = LH.league = {};
+
+  G.load = () => {
+    const league = ST.get('league');
+    if (!league) return null;
+    league.settings = S.normalize(league.settings);
+    return league;
+  };
+  G.state = () => ST.get('state', null);
+  G.seasonDoc = () => ST.get('season', { schedule: {}, results: {}, bench: {}, lineups: {}, final: {}, keepers: [], payments: [] });
+
+  // ---- Time: which week, and when things lock
+  G.clock = (league, now) => {
+    const s = league.settings, nfl = D.nfl(s.league.season);
+    const cal = W.calendar(s, nfl);
+    const current = W.current(cal, now);
+    return { nfl, cal, current, shown: W.shown(cal, now, current, s), now };
+  };
+  // Everything the engine needs to know about players this week
+  G.ctx = (league, st, clk, by, week) => {
+    const s = league.settings, wk = week || clk.current;
+    const uni = D.universe(s.league.season).p;
+    const rows = G.rows(league, st, clk, wk);
+    const info = (id) => {
+      const r = rows[id], u = uni[id];
+      if (!r && !u) return null;
+      return { n: (r && r.n) || (u && u[0]), pos: (r && r.pos) || (u && u[1]), tm: (r && r.tm) || (u && u[2]), inj: (r && r.inj) || '', j: (r && r.j) || '', out: r && (r.inj === 'O' || r.inj === 'IR' || r.inj === 'SSPD') };
+    };
+    return { info, now: clk.now, week: wk, by: by || '',
+      locked: (id) => { const p = info(id); return !!p && W.locked(s, clk.nfl, clk.cal, wk, p.tm, clk.now); },
+      byeWeek: (id) => { const p = info(id); return p ? clk.nfl.byes[p.tm] : null; },
+      weekEnds: clk.now };
+  };
+
+  // ---- Stats for a week: everyone on a roster (and anyone just moved), refreshed every 2 minutes during games
+  G.keepStats = (s) => U.uniq(Object.keys(s.scoring.items).map(Number).concat(D.LINE_STATS));
+  G.rows = (league, st, clk, week) => {
+    const s = league.settings, name = 'stats_' + week;
+    const past = ((ST.get('season') || {}).lineups || {})[week] || {};
+    // everyone on a roster now, plus everyone who was in that week's saved lineups
+    const ids = U.uniq([].concat.apply([], Object.keys(st.rosters).map(t => st.rosters[t].map(e => Number(e.id))))
+      .concat([].concat.apply([], Object.keys(past).map(t => past[t].map(e => Number(e.id))))));
+    // the same request reuses what it already looked up (unless someone new joined a roster since)
+    const memo = (G._rows = G._rows || {})[week];
+    if (memo && Date.now() - memo.t < 60000 && ids.every(id => memo.rows[id])) return memo.rows;
+    const saved = ST.get(name);
+    const missing = ids.filter(id => !saved || !saved.rows[id]);
+    const wk = (clk.nfl.weeks || {})[week] || {};
+    const gameOn = Object.keys(wk).some(t => wk[t].at && clk.now >= wk[t].at && clk.now <= wk[t].at + 4.5 * U.HOUR);
+    // only the stats the scoring uses are kept, so new scoring (like an added stat) means getting them again
+    const sig = G.keepStats(s).sort((a, b) => a - b).join(',');
+    const fresh = saved && saved.sig === sig && clk.now - saved.at < (gameOn ? 2 * U.MIN : (week === clk.current ? 30 * U.MIN : 6 * U.HOUR));
+    let rows = saved ? saved.rows : {};
+    if (!fresh || missing.length) {
+      try {
+        const got = D.lookup(s.league.season, week, fresh ? missing : ids.concat(Object.keys(rows).map(Number)), G.keepStats(s));
+        rows = Object.assign({}, rows, got);
+        // Locking it in: a week that's over keeps its last stats (re-checked for ESPN's stat corrections)
+        ST.put(name, { at: clk.now, sig, rows });
+      } catch (e) { if (!saved) throw e; }
+    }
+    G._rows[week] = { t: Date.now(), rows };
+    return rows;
+  };
+  // One player's numbers for a week, ready for the engine and the app
+  G.row = (league, clk, week, id, rows) => {
+    const s = league.settings, r = rows[id] || {}, uni = D.universe(s.league.season).p[id] || [];
+    const tm = r.tm || uni[2] || '';
+    const g = W.game(clk.nfl, week, tm), live = (D.live.cached || {})[tm];
+    const left = week < clk.current ? 0 : W.gameLeft(Object.assign({}, clk.nfl, { live: D.live.cached }), week, tm, clk.now);
+    return { id: Number(id), n: r.n || uni[0] || 'Player ' + id, pos: r.pos || uni[1] || '', tm, inj: r.inj || '', j: r.j || '',
+      a: LH.scoring.points(r.a, s.scoring.items), p: LH.scoring.points(r.p, s.scoring.items), r: left,
+      started: !!g && clk.now >= g.at, out: r.inj === 'O' || r.inj === 'IR' || r.inj === 'SSPD', bye: !g, sa: r.a || null, sp: r.p || null };
+  };
+
+  // ---- Team scores for a week. Before the week rolls over the lineup is the live roster; after, the saved one.
+  G.scores = (league, st, clk, week, sd) => {
+    const s = league.settings, rows = G.rows(league, st, clk, week);
+    if (week === clk.current || week === clk.shown) D.live.cached = D.live(s.league.season, week, (clk.nfl.weeks || {})[week]);
+    const lineups = (sd.lineups || {})[week];
+    const out = {};
+    league.teams.forEach(t => {
+      const roster = (lineups && lineups[t.id]) || st.rosters[t.id] || [];
+      const score = W.teamScore(s, week, roster, id => G.row(league, clk, week, id, rows));
+      score.final = !!(sd.final || {})[week];
+      out[t.id] = score;
+    });
+    return out;
+  };
+
+  // ---- The week turns over: save the finished week, settle trades that were waiting, reset the waiver order
+  G.rollover = (league, st, sd, clk) => {
+    const s = league.settings, changed = [];
+    if (!clk.current) return changed;
+    const was = st.week || clk.current;
+    for (let w = was; w < clk.current; w++) {
+      G.finalize(league, st, sd, clk, w, true);
+      changed.push(w);
+    }
+    if (st.week !== clk.current) {
+      st.week = clk.current;
+      const ctx = G.ctx(league, st, clk, 'system');
+      M.settleTrades(st, s, ctx);
+      M.newWeek(st, s, G.standings(league, sd, clk.current - 1));
+      G.autoLineups(league, st, clk);
+    }
+    return changed;
+  };
+  // Saves a week's lineups and final scores (and redoes it for a few days after, for ESPN's stat corrections)
+  G.finalize = (league, st, sd, clk, week, snapshot) => {
+    const s = league.settings;
+    sd.lineups = sd.lineups || {}; sd.results = sd.results || {}; sd.bench = sd.bench || {}; sd.final = sd.final || {};
+    if (snapshot || !sd.lineups[week]) { sd.lineups[week] = {}; league.teams.forEach(t => { sd.lineups[week][t.id] = U.clone(st.rosters[t.id] || []); }); }
+    if (G._rows) delete G._rows[week];
+    const sc = G.scores(league, st, Object.assign({}, clk, { current: Math.max(clk.current || week + 1, week + 1) }), week, sd);
+    sd.results[week] = {}; sd.bench[week] = {};
+    league.teams.forEach(t => { sd.results[week][t.id] = sc[t.id].actual; sd.bench[week][t.id] = sc[t.id].benchPts; });
+    sd.final[week] = clk.now;
+    return sd.results[week];
+  };
+  // Stat corrections: ESPN fixes stats for a few days after the games, so the last week is re-scored daily until Friday
+  G.recheck = (league, st, sd, clk) => {
+    const w = (clk.current || 0) - 1;
+    if (w < league.settings.schedule.startWeek || !sd.final || !sd.final[w]) return false;
+    const c = clk.cal[w];
+    if (!c || clk.now > c.rollover + 4 * U.DAY || clk.now - sd.final[w] < 12 * U.HOUR) return false;
+    G.finalize(league, st, sd, clk, w, false);
+    return true;
+  };
+
+  G.standings = (league, sd, upTo) => SE.standings(league.settings, league.teams, sd.schedule || {}, sd.results || {}, upTo == null ? 99 : upTo);
+  G.bracket = (league, sd, standings) => {
+    const s = league.settings;
+    const seeds = SE.seeds(s, standings);
+    const pts = (team, weeks) => weeks.every(w => sd.results && sd.results[w]) ? U.sum(weeks, w => U.num(sd.results[w][team])) : null;
+    return SE.bracket(s, seeds, pts, (weeks) => weeks.every(w => sd.final && sd.final[w]), (team, weeks) => U.sum(weeks, w => U.num(((sd.bench || {})[w] || {})[team])));
+  };
+
+  // Automatic lineups for teams that turned them on (only players who haven't played move)
+  G.autoLineups = (league, st, clk) => {
+    const s = league.settings;
+    if (!s.lineup.autoAllowed || S.bestBallWeek(s, clk.current)) return 0;
+    const ctx = G.ctx(league, st, clk, 'auto'), rows = G.rows(league, st, clk, clk.current);
+    let n = 0;
+    Object.keys(st.auto || {}).forEach(team => {
+      if (!st.auto[team] || !st.rosters[team]) return;
+      const next = L.autoSet(s, st.rosters[team], ctx.info, ctx.locked, id => { const r = G.row(league, clk, clk.current, id, rows); return r.bye ? null : r.p; });
+      if (JSON.stringify(next) !== JSON.stringify(st.rosters[team])) { st.rosters[team] = next; n++; }
+    });
+    return n;
+  };
+
+  // ---- What the app loads (everything anyone in the league may see), cached for a minute
+  G.boot = (now) => {
+    const league = G.load();
+    if (!league) return { ok: true, setup: true };
+    const s = league.settings, st = G.state(), sd = G.seasonDoc(), clk = G.clock(league, now || Date.now());
+    const week = clk.shown || clk.current;
+    const users = LH.auth.doc().users;
+    const espnNames = {};
+    ((league.espn || {}).members || []).forEach(m => (m.teams || []).forEach(t => { if (!espnNames[t] && m.name) espnNames[t] = m.name; }));
+    const manager = (team) => {
+      const names = Object.keys(users).filter(k => (users[k].teams || []).indexOf(team) > -1).map(k => users[k].name);
+      const n = names[0] || espnNames[team] || '';
+      if (s.display.managerNames === 'hidden') return '';
+      if (s.display.managerNames === 'short') { const p = n.split(/\s+/), last = p[p.length - 1]; return p.length > 1 ? p[0] + ' ' + (/^\d+$/.test(last) ? last : last[0] + '.') : n; }
+      return n;
+    };
+    const standings = G.standings(league, sd, (clk.current || 99) - 1);
+    const inPlayoffs = week && week >= s.playoffs.startWeek;
+    const bracket = inPlayoffs || (clk.current == null && Object.keys(sd.results || {}).length) ? G.bracket(league, sd, standings) : null;
+    const scores = week ? G.scores(league, st, clk, week, sd) : {};
+    const rows = week ? G.rows(league, st, clk, week) : {};
+    const players = {};
+    const addP = (id) => { if (!players[id]) { const r = G.row(league, clk, week || 1, id, rows); players[id] = { n: r.n, pos: r.pos, tm: r.tm, inj: r.inj, j: r.j }; } };
+    Object.keys(st.rosters).forEach(t => st.rosters[t].forEach(e => addP(e.id)));
+    (st.tx || []).slice(-40).forEach(t => (t.adds || []).concat(t.drops || []).forEach(addP));
+    (st.trades || []).filter(t => ['offered', 'review', 'waiting'].indexOf(t.status) > -1).forEach(t => t.give.concat(t.get).forEach(addP));
+    const games = week ? SE.weekGames(s, week, sd.schedule || {}, bracket, standings) : [];
+    const nflWeek = (clk.nfl.weeks || {})[week] || {};
+    const live = D.live.cached || {};
+    const nflGames = {};
+    Object.keys(nflWeek).forEach(tm => { const g = nflWeek[tm], l = live[tm] || {}; nflGames[tm] = { opp: g.opp, home: g.home, at: g.at, s: l.s || (clk.now >= g.at ? 'in' : 'pre'), d: l.d || '', sc: l.sc || null }; });
+    const draft = ST.get('draft');
+    return {
+      ok: true, v: 2, at: clk.now,
+      league: { name: s.league.name, season: s.league.season, mode: s.league.mode }, logoV: league.logoV || 0,
+      // when the 10-minute job last ran (so anyone can see the league is being kept up to date)
+      ticked: (() => { try { return (JSON.parse(PropertiesService.getScriptProperties().getProperty('LH_JOB_last') || '{}').at) || 0; } catch (e) { return 0; } })(),
+      settings: s, divisions: league.divisions || [],
+      teams: league.teams.map(t => ({ id: t.id, name: t.name, abbrev: t.abbrev || '', logo: t.logo || null, division: t.division || '', manager: manager(t.id) })),
+      week: { current: clk.current, shown: week, playoff: !!inPlayoffs, bestBall: !!week && S.bestBallWeek(s, week), cal: clk.cal, first: s.schedule.startWeek },
+      nfl: { games: nflGames, byes: clk.nfl.byes },
+      players, rosters: st.rosters, scores, games, standings, bracket,
+      results: sd.results || {}, finals: sd.final || {},
+      waivers: Object.keys(st.waivers || {}).reduce((o, k) => { o[k] = st.waivers[k].until; return o; }, {}),
+      order: st.order, faab: s.waivers.type === 'faab' ? st.faab : null,
+      tx: (st.tx || []).slice(-60).reverse(),
+      trades: (st.trades || []).filter(t => ['review', 'waiting'].indexOf(t.status) > -1).map(t => ({ id: t.id, from: t.from, to: t.to, give: t.give, get: t.get, status: t.status, reviewUntil: t.reviewUntil || 0, votes: Object.keys(t.votes || {}).length })),
+      draft: draft ? { status: draft.status, type: draft.type, when: s.draft.when } : { status: 'none', when: s.draft.when },
+      rules: LH.rulesText(s, league.teams.length),
+      money: s.money.enabled ? LH.money.summary(s, league.teams, sd.results || {}, st.tx || [], sd.keepers || [], G.places(league, sd, standings, bracket), sd.payments || []) : null,
+      history: league.history || []
+    };
+  };
+  // Final places for the money page once the season is over
+  G.places = (league, sd, standings, bracket) => {
+    if (!bracket || !bracket.champion) return null;
+    const totals = league.teams.map(t => ({ id: t.id, pts: U.sum(Object.keys(sd.results || {}), w => U.num(sd.results[w][t.id])) })).sort((a, b) => b.pts - a.pts);
+    return { champion: [bracket.champion, bracket.runnerUp, bracket.third].filter(Boolean), points: totals.map(x => x.id) };
+  };
+})(typeof globalThis !== 'undefined' ? globalThis : this);

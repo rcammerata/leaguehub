@@ -1,0 +1,40 @@
+# How it Works
+
+The parts of League Hub, and the limits it stays inside
+
+## The Parts
+
+- **Your league's spreadsheet** holds one pasted file (`Loader.gs`). That file loads League Hub's code from this repository, keeps a copy in the sheet, and checks for a newer version about every 10 minutes. Your league's data lives in hidden tabs of that sheet, and private things (password fingerprints, sign-ins, ESPN codes) live in the script's private storage.
+- **The app** is one web page (HTML, CSS, and JavaScript), and your league's Google web app serves it: the web app's address is your league's app. The page talks to the script through Google directly, so there's no other website and nothing to host.
+- **Google talks to the outside world for you**: to ESPN (for NFL stats, schedules, and your ESPN league if you use one), to GitHub (for updates), to ntfy (for phone notifications people turn on), and to TinyURL (for the short link).
+
+## What Happens Every 10 Minutes
+
+A timer in your Google account runs League Hub every 10 minutes. Each time it starts the new week when the last game is over, processes waiver claims when they're due, settles trades, sets automatic lineups (every 30 minutes), sends lineup warnings (Thursday evening, Sunday morning, Monday evening), sends the weekly summary, runs the draft clock, keeps a copy of team logos that are pictures from other websites, adds the finished season to League History, and copies your ESPN league (if you use one) around game times.
+
+## Scores, Projections, and Win Chances
+
+- **Points** are figured from ESPN's stat lines with your league's scoring table, so they match ESPN's to the hundredth for the same rules.
+- **Live projections** blend each player's points so far with his ESPN projection for the part of his game that's left, using the NFL game clock.
+- **Win probability** treats each team's remaining points as uncertain, with a spread that narrows as games finish, and never shows 0% or 100% until both teams are done.
+
+## Your Google Account's Limits
+
+Google gives free accounts daily limits for scripts. League Hub stays far below them:
+
+| Limit (free Gmail) | League Hub's typical use |
+| --- | --- |
+| 90 minutes of timed runs a day | About 5 to 15 minutes |
+| 20,000 web requests a day | A few hundred |
+| 100 emails a day | Depends on what people pick (about 1 per person for the weekly summary) |
+
+## Privacy
+
+- Everything stays in your Google account. There's no League Hub server, website, or account.
+- Passwords are never stored, only a salted fingerprint. Sign-ins last 180 days (or until the browser closes, for people who turn off **Keep me signed in**).
+- Anyone with your league's link can see scores, standings, rosters, and League History (like a public ESPN league). Changes need a login. The message board and direct messages are only for people signed in, and a direct message is only for the two teams.
+- ESPN codes stay in your Google account. They're only ever sent to ESPN, never to the app.
+
+## Making Changes to League Hub
+
+See [Development](development.md) for the code, the tests, the demo, and how a new version is built.

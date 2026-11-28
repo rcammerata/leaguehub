@@ -1,0 +1,244 @@
+// The league engine on made-up leagues: lineups, schedules, standings, playoffs, waivers, trades and the draft.
+//   node tests/engine_test.js        -> exits 1 on a failed check
+const assert = require('assert'), LH = require('./load')();
+const U = LH.util, S = LH.settings;
+let failed = 0;
+const check = (label, fn) => { try { fn(); console.log('ok  ' + label); } catch (e) { failed++; console.log('FAIL ' + label + '\n     ' + (e.stack || e.message).split('\n').slice(0, 3).join('\n     ')); } };
+
+// ---- Settings
+const s = S.fromPreset('standard');
+check('defaults: every section has values, standard scoring', () => { assert.strictEqual(s.scoring.items[4], 4); assert.strictEqual(s.roster.slots.FLEX, 1); assert.strictEqual(s.playoffs.startWeek, 15); });
+check('a change is checked and saved', () => { const t = S.apply(s, { 'waivers.type': 'faab', 'waivers.budget': 250 }); assert.strictEqual(t.waivers.type, 'faab'); assert.strictEqual(t.waivers.budget, 250); });
+check('a bad change gets a plain message', () => assert.throws(() => S.apply(s, { 'playoffs.teams': 40 }), /can.t be more than 16/));
+check('editing scoring switches it to custom', () => { const t = S.apply(s, { 'scoring.items': { 53: 1, 4: 6 } }); assert.strictEqual(t.scoring.preset, 'custom'); assert.strictEqual(t.scoring.items[4], 6); });
+check('presets: PPR gives a point per catch', () => assert.strictEqual(S.fromPreset('ppr').scoring.items[53], 1));
+check('rules page lines come from the settings', () => { const r = LH.rulesText(S.apply(s, { 'lineup.bestBall': 'playoffs', 'waivers.byeDrop': true }), 12); assert.ok(r.some(x => /your bench counts/.test(x))); assert.ok(r.some(x => /first priority to pick them back up/.test(x))); });
+
+// ---- Lineups
+check('settings: a custom scoring table keeps only its own stats (nothing added from the defaults)', () => {
+  const c = S.normalize(S.fromPreset('standard', { 'scoring.items': { 4: 4, 8: 1, 25: 6 } }));
+  assert.deepStrictEqual(Object.keys(c.scoring.items).sort(), ['25', '4', '8']);
+  assert.strictEqual(c.scoring.preset, 'custom');
+  const again = S.apply(c, { 'league.name': 'Renamed' });
+  assert.deepStrictEqual(Object.keys(again.scoring.items).sort(), ['25', '4', '8'], 'still the same after another change');
+});
+const P = { 1: { n: 'QB One', pos: 'QB' }, 2: { n: 'QB Two', pos: 'QB' }, 3: { n: 'RB A', pos: 'RB' }, 4: { n: 'RB B', pos: 'RB' }, 5: { n: 'RB C', pos: 'RB' },
+  6: { n: 'WR A', pos: 'WR' }, 7: { n: 'WR B', pos: 'WR' }, 8: { n: 'WR C', pos: 'WR' }, 9: { n: 'TE A', pos: 'TE' }, 10: { n: 'TE B', pos: 'TE' }, 11: { n: 'K A', pos: 'K' }, 12: { n: 'D A', pos: 'DST' }, 13: { n: 'RB Out', pos: 'RB', inj: 'O', out: true } };
+const info = (id) => P[id];
+const roster = [1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13].map(id => ({ id, slot: 'BN' }));
+const proj = { 1: 20, 2: 25, 3: 15, 4: 9, 5: 12, 6: 14, 7: 7, 8: 11, 9: 6, 10: 9, 11: 8, 12: 7, 13: 30 };
+check('best lineup: right players in each spot, FLEX gets the best one left', () => {
+  const best = LH.lineup.best(S.starterSlots(s), Object.keys(P).map(Number), info, id => P[id].out ? null : proj[id]);
+  assert.strictEqual(best[2], 'QB'); assert.strictEqual(best[3], 'RB'); assert.strictEqual(best[5], 'RB');
+  assert.strictEqual(best[6], 'WR'); assert.strictEqual(best[8], 'WR'); assert.strictEqual(best[10], 'TE');
+  assert.strictEqual(best[4], 'FLEX'); assert.strictEqual(best[13], undefined, 'a player who is out sits');
+});
+check('automatic lineup leaves a locked starter where he is', () => {
+  const r = roster.map(e => Object.assign({}, e)); r[0].slot = 'QB';   // QB One started and already played
+  const out = LH.lineup.autoSet(s, r, info, id => id === 1, id => proj[id]);
+  assert.strictEqual(out.filter(e => e.id === 1)[0].slot, 'QB'); assert.strictEqual(out.filter(e => e.id === 2)[0].slot, 'BN');
+});
+check('setting a lineup: a player who doesn’t fit is refused in plain words', () => {
+  const next = roster.map(e => Object.assign({}, e, { slot: e.id === 11 ? 'QB' : e.slot }));
+  assert.throws(() => LH.lineup.check(s, roster, next, info, () => false), /K A can.t play QB/);
+});
+check('setting a lineup: a locked player can’t move', () => {
+  const next = roster.map(e => Object.assign({}, e, { slot: e.id === 1 ? 'QB' : e.slot }));
+  assert.throws(() => LH.lineup.check(s, roster, next, info, id => id === 1), /game has started/);
+});
+check('bench counts: the bench QB who outscored the starter takes the spot', () => {
+  const pts = { 1: 8, 2: 22, 3: 10, 4: 5, 5: 12, 6: 9, 7: 3, 8: 15, 9: 2, 10: 7, 11: 9, 12: 4, 13: 0 };
+  const bb = LH.lineup.bestBall(s, roster, info, id => pts[id]);
+  assert.strictEqual(bb.starters[2], 'QB'); assert.strictEqual(bb.starters[1], undefined);
+  assert.strictEqual(bb.total, 22 + 12 + 10 + 15 + 9 + 7 + 5 + 9 + 4);
+});
+
+// ---- Schedule, standings, playoffs
+const teams = Array.from({ length: 12 }, (_, i) => ({ id: 't' + (i + 1), name: 'Team ' + (i + 1), division: i < 6 ? 'A' : 'B' }));
+check('schedule: every team plays once a week, nobody plays itself', () => {
+  const sch = LH.season.makeSchedule(s, teams);
+  assert.strictEqual(Object.keys(sch).length, 14);
+  Object.keys(sch).forEach(w => { const seen = {}; assert.strictEqual(sch[w].length, 6); sch[w].forEach(g => { assert.notStrictEqual(g[0], g[1]); assert.ok(!seen[g[0]] && !seen[g[1]]); seen[g[0]] = seen[g[1]] = 1; }); });
+});
+check('schedule: play your division twice', () => {
+  const t = S.apply(s, { 'schedule.type': 'division' }), sch = LH.season.makeSchedule(t, teams), count = {};
+  Object.keys(sch).forEach(w => sch[w].forEach(g => { const k = g.slice().sort().join('|'); count[k] = (count[k] || 0) + 1; }));
+  const divGames = Object.keys(count).filter(k => { const [a, b] = k.split('|'); return (Number(a.slice(1)) <= 6) === (Number(b.slice(1)) <= 6); });
+  assert.strictEqual(divGames.length, 30, 'every division pair meets'); assert.ok(divGames.every(k => count[k] === 2), 'exactly twice');
+  const cross = Object.keys(count).filter(k => divGames.indexOf(k) < 0);
+  assert.strictEqual(cross.length, 24); assert.ok(cross.every(k => count[k] === 1));
+});
+check('standings and tiebreak on total points', () => {
+  const sch = { 1: [['t1', 't2']], 2: [['t1', 't2']] };
+  const res = { 1: { t1: 100, t2: 90 }, 2: { t1: 80, t2: 95 } };
+  const st = LH.season.standings(s, teams.slice(0, 2), sch, res, 2);
+  assert.strictEqual(st[0].id, 't2'); assert.strictEqual(st[0].w, 1); assert.strictEqual(st[0].pf, 185);
+});
+check('playoffs: 6 teams, top 2 get byes, third-place game, champion comes out', () => {
+  const six = S.apply(s, { 'playoffs.teams': 6 });
+  const seeds = [1, 2, 3, 4, 5, 6].map(n => ({ team: 't' + n, seed: n }));
+  const pts = (team) => 200 - Number(team.slice(1)) * 10;     // the better seed always wins
+  const b = LH.season.bracket(six, seeds, (team, weeks) => pts(team) * weeks.length, () => true);
+  assert.strictEqual(b.rounds.length, 3); assert.strictEqual(b.rounds[0].games.filter(g => g.bye).length, 2);
+  assert.strictEqual(b.champion, 't1'); assert.strictEqual(b.runnerUp, 't2');
+  assert.ok(b.rounds[2].games.some(g => g.kind === 'third'));
+});
+check('playoffs: unplayed rounds show TBD, not byes', () => {
+  const eight = S.apply(s, { 'playoffs.teams': 8 });
+  const seeds = [1, 2, 3, 4, 5, 6, 7, 8].map(n => ({ team: 't' + n, seed: n }));
+  const b = LH.season.bracket(eight, seeds, () => null, () => false);
+  assert.strictEqual(b.rounds[0].games.length, 4); assert.ok(b.rounds[1].games.every(g => g.a.tbd && g.b.tbd && !g.bye));
+});
+
+// ---- Waivers and free agents
+const ws = S.apply(s, { 'waivers.type': 'rolling', 'waivers.days': 1, 'waivers.byeDrop': true });
+const pl = { 1: { n: 'Kicker', pos: 'K', tm: 'DEN' }, 2: { n: 'Runner', pos: 'RB', tm: 'KC' }, 3: { n: 'Catcher', pos: 'WR', tm: 'KC' }, 4: { n: 'Other K', pos: 'K', tm: 'NYJ' }, 5: { n: 'Free RB', pos: 'RB', tm: 'BUF' } };
+const now0 = U.etToMs(2026, 12, 2, 12, 0);   // a Wednesday at noon
+const ctx = (extra) => Object.assign({ info: id => pl[id], locked: () => false, byeWeek: id => (pl[id] || {}).tm === 'DEN' ? 13 : 9, now: now0, week: 13, by: 'u' }, extra || {});
+const fresh = () => LH.moves.init({}, ws, teams.slice(0, 3));
+check('free agent pickup goes on the bench and is logged', () => {
+  const st = fresh(); const tx = LH.moves.addFree(st, ws, 't1', 5, null, ctx());
+  assert.strictEqual(LH.moves.owner(st, 5), 't1'); assert.strictEqual(tx.type, 'add');
+});
+check('a dropped player is on waivers until the next run after a day', () => {
+  const st = fresh(); st.rosters.t1.push({ id: 2, slot: 'BN' });
+  LH.moves.drop(st, ws, 't1', 2, ctx());
+  assert.strictEqual(LH.moves.status(st, ws, 2, ctx()), 'waivers');
+  assert.throws(() => LH.moves.addFree(st, ws, 't2', 2, null, ctx()), /on waivers/);
+});
+check('waivers: priority order wins, and the winner moves to the back', () => {
+  const st = fresh(); st.rosters.t3.push({ id: 2, slot: 'BN' }); LH.moves.drop(st, ws, 't3', 2, ctx());
+  LH.moves.claim(st, ws, 't2', 2, null, 0, ctx()); LH.moves.claim(st, ws, 't1', 2, null, 0, ctx());
+  LH.moves.processWaivers(st, ws, ctx({ now: now0 + 3 * U.DAY }));
+  assert.strictEqual(LH.moves.owner(st, 2), 't1'); assert.deepStrictEqual(st.order, ['t2', 't3', 't1']);
+});
+check('bye-week protection: the team that dropped its kicker on his bye gets him back first', () => {
+  const st = fresh(); st.order = ['t2', 't3', 't1']; st.rosters.t1.push({ id: 1, slot: 'K' });
+  LH.moves.drop(st, ws, 't1', 1, ctx());   // Kicker's team (DEN) is on its bye in week 13
+  assert.ok(st.waivers[1].byeDrop);
+  LH.moves.claim(st, ws, 't2', 1, null, 0, ctx()); LH.moves.claim(st, ws, 't1', 1, null, 0, ctx());
+  const res = LH.moves.processWaivers(st, ws, ctx({ now: now0 + 3 * U.DAY }));
+  assert.strictEqual(LH.moves.owner(st, 1), 't1'); assert.ok(res.some(c => /Bye-week protection/.test(c.note)));
+});
+check('no bye-week protection for a kicker who isn’t on his bye', () => {
+  const st = fresh(); st.rosters.t1.push({ id: 4, slot: 'K' }); LH.moves.drop(st, ws, 't1', 4, ctx());
+  assert.ok(!st.waivers[4].byeDrop);
+});
+check('FAAB: highest bid wins and pays', () => {
+  const fs = S.apply(s, { 'waivers.type': 'faab', 'waivers.budget': 100, 'waivers.days': 1 });
+  const st = LH.moves.init({}, fs, teams.slice(0, 3)); st.rosters.t3.push({ id: 2, slot: 'BN' }); LH.moves.drop(st, fs, 't3', 2, ctx());
+  LH.moves.claim(st, fs, 't1', 2, null, 12, ctx()); LH.moves.claim(st, fs, 't2', 2, null, 30, ctx());
+  LH.moves.processWaivers(st, fs, ctx({ now: now0 + 3 * U.DAY }));
+  assert.strictEqual(LH.moves.owner(st, 2), 't2'); assert.strictEqual(st.faab.t2, 70); assert.strictEqual(st.faab.t1, 100);
+});
+check('a free agent whose game started is on waivers', () => {
+  const st = fresh(); assert.strictEqual(LH.moves.status(st, ws, 5, ctx({ locked: id => id === 5 })), 'waivers');
+});
+check('roster limit: adding without a drop when full is refused in plain words', () => {
+  const small = S.apply(ws, { 'roster.slots': { QB: 1, RB: 0, RBWR: 0, WR: 0, WRTE: 0, TE: 0, FLEX: 0, OP: 0, DST: 0, K: 0, BN: 0, IR: 0 } });
+  const st = LH.moves.init({}, small, teams.slice(0, 2)); st.rosters.t1.push({ id: 2, slot: 'BN' });
+  assert.throws(() => LH.moves.addFree(st, small, 't1', 5, null, ctx()), /pick someone to drop/);
+});
+check('pickup fees after the free ones', () => {
+  const ms = S.apply(ws, { 'money.enabled': true, 'money.freeMoves': 1, 'money.moveFee': 5 });
+  const st = LH.moves.init({}, ms, teams.slice(0, 2));
+  assert.strictEqual(LH.moves.addFree(st, ms, 't1', 5, null, ctx()).fee, 0);
+  assert.strictEqual(LH.moves.addFree(st, ms, 't1', 3, null, ctx()).fee, 5);
+});
+
+// ---- Trades
+check('trade: offer, accept, players swap', () => {
+  const st = fresh(); st.rosters.t1.push({ id: 2, slot: 'RB' }); st.rosters.t2.push({ id: 3, slot: 'WR' });
+  const t = LH.moves.propose(st, ws, 't1', 't2', [2], [3], ctx());
+  LH.moves.respond(st, ws, 't2', t.id, true, ctx());
+  assert.strictEqual(LH.moves.owner(st, 2), 't2'); assert.strictEqual(LH.moves.owner(st, 3), 't1'); assert.strictEqual(t.status, 'done');
+});
+check('trade: a player who already played waits for the week to end', () => {
+  const st = fresh(); st.rosters.t1.push({ id: 2, slot: 'RB' }); st.rosters.t2.push({ id: 3, slot: 'WR' });
+  const t = LH.moves.propose(st, ws, 't1', 't2', [2], [3], ctx());
+  LH.moves.respond(st, ws, 't2', t.id, true, ctx({ locked: id => id === 2 }));
+  assert.strictEqual(t.status, 'waiting'); assert.strictEqual(LH.moves.owner(st, 2), 't1');
+  LH.moves.settleTrades(st, ws, ctx({ now: now0 + 6 * U.DAY }));
+  assert.strictEqual(t.status, 'done');
+});
+check('trade: league vote can veto', () => {
+  const vs = S.apply(ws, { 'trades.review': 'vote', 'trades.vetoVotes': 1 });
+  const st = LH.moves.init({}, vs, teams.slice(0, 3)); st.rosters.t1.push({ id: 2, slot: 'RB' }); st.rosters.t2.push({ id: 3, slot: 'WR' });
+  const t = LH.moves.propose(st, vs, 't1', 't2', [2], [3], ctx()); LH.moves.respond(st, vs, 't2', t.id, true, ctx());
+  assert.throws(() => LH.moves.vote(st, vs, 't1', t.id, true, ctx()), /can.t vote/);
+  LH.moves.vote(st, vs, 't3', t.id, true, ctx()); assert.strictEqual(t.status, 'vetoed'); assert.strictEqual(LH.moves.owner(st, 2), 't1');
+});
+check('commissioner can undo a pickup', () => {
+  const st = fresh(); const tx = LH.moves.addFree(st, ws, 't1', 5, null, ctx());
+  LH.moves.undo(st, ws, tx.id, ctx()); assert.strictEqual(LH.moves.owner(st, 5), '');
+});
+
+// ---- Draft
+check('snake order flips every round; third-round flip repeats round 2', () => {
+  const d = LH.draft.create(s, teams.slice(0, 3));
+  assert.deepStrictEqual([0, 1, 2, 3, 4, 5].map(n => LH.draft.teamAt(d, n).team), ['t1', 't2', 't3', 't3', 't2', 't1']);
+  d.type = '3rr'; assert.deepStrictEqual([6, 7, 8, 9, 10, 11].map(n => LH.draft.teamAt(d, n).team), ['t3', 't2', 't1', 't1', 't2', 't3']);
+});
+check('draft: picks, wrong team refused, clock runs out and the app picks', () => {
+  const d = LH.draft.create(S.apply(s, { 'draft.clock': 60 }), teams.slice(0, 2));
+  const dctx = (extra) => Object.assign({ info: id => pl[id], now: 1000 }, extra || {});
+  LH.draft.start(d, 1000);
+  assert.throws(() => LH.draft.pick(d, s, 't2', 2, dctx()), /isn.t your pick/);
+  LH.draft.pick(d, s, 't1', 2, dctx());
+  const auto = LH.draft.tick(d, s, dctx({ now: 1000 + 61000 }), [2, 3, 5, 1, 4]);
+  assert.strictEqual(auto.length, 1); assert.strictEqual(auto[0].player, 3); assert.ok(auto[0].auto);
+});
+check('draft: keepers fill their round’s pick', () => {
+  const ks = S.apply(s, { 'keepers.max': 1, 'keepers.cost': 'round' });
+  const d = LH.draft.create(ks, teams.slice(0, 2));
+  LH.draft.placeKeepers(d, ks, [{ team: 't2', player: 5, round: 2 }]);
+  assert.strictEqual(d.picks[0].round, 2); assert.strictEqual(d.picks[0].team, 't2'); assert.strictEqual(LH.draft.taken(d)[5], 't2');
+});
+check('auction: nominate, bid, sold to the high bidder', () => {
+  const as = S.apply(s, { 'draft.type': 'auction', 'draft.budget': 200 });
+  const d = LH.draft.create(as, teams.slice(0, 2)); LH.draft.start(d, 0);
+  LH.draft.nominate(d, as, 't1', 2, 5, { now: 0 }); LH.draft.bid(d, as, 't2', 40, { now: 1000 });
+  assert.throws(() => LH.draft.bid(d, as, 't1', 40, { now: 2000 }), /Bid more than/);
+  LH.draft.tick(d, as, { now: 999999, info: id => pl[id] }, []);
+  assert.strictEqual(d.picks[0].team, 't2'); assert.strictEqual(d.auction.budgets.t2, 160);
+});
+
+// ---- Weeks and scores
+check('the week rolls over on Tuesday after the last game; This Week can hold until 5 PM', () => {
+  const hs = S.apply(s, { 'display.holdLastWeek': true });
+  const nfl = { weeks: { 12: { DEN: { at: U.etToMs(2026, 11, 29, 13, 0) }, KC: { at: U.etToMs(2026, 11, 30, 20, 15) } },
+                         13: { DEN: { at: U.etToMs(2026, 12, 6, 13, 0) }, KC: { at: U.etToMs(2026, 12, 3, 20, 15) } } } };
+  const cal = LH.week.calendar(hs, nfl);
+  const tueMorning = U.etToMs(2026, 12, 1, 10, 0), tueNight = U.etToMs(2026, 12, 1, 18, 0), monNight = U.etToMs(2026, 11, 30, 22, 0);
+  assert.strictEqual(LH.week.current(cal, monNight), 12); assert.strictEqual(LH.week.current(cal, tueMorning), 13);
+  assert.strictEqual(LH.week.shown(cal, tueMorning, 13, hs), 12); assert.strictEqual(LH.week.shown(cal, tueNight, 13, hs), 13);
+});
+check('team score: live projection, bench, and bench counts in the playoffs', () => {
+  const bs = S.apply(s, { 'lineup.bestBall': 'playoffs' });
+  const rows = { 1: { pos: 'QB', a: 10, p: 20, r: 0 }, 2: { pos: 'QB', a: 25, p: 18, r: 0 }, 3: { pos: 'RB', a: 5, p: 10, r: 0.5 } };
+  const r = [{ id: 1, slot: 'QB' }, { id: 2, slot: 'BN' }, { id: 3, slot: 'RB' }];
+  const reg = LH.week.teamScore(bs, 10, r, id => rows[id]);
+  assert.strictEqual(reg.actual, 15); assert.strictEqual(reg.proj, 20); assert.strictEqual(reg.benchPts, 25);
+  const po = LH.week.teamScore(bs, 15, r, id => rows[id]);
+  assert.ok(po.bestBall); assert.strictEqual(po.actual, 30, 'the bench QB counts in the playoffs');
+});
+check('Eastern time: daylight saving handled', () => {
+  assert.strictEqual(U.et(Date.UTC(2026, 6, 4, 16, 0)).h, 12); assert.strictEqual(U.et(Date.UTC(2026, 11, 4, 17, 0)).h, 12);
+  assert.strictEqual(U.when(U.etToMs(2026, 11, 29, 13, 0)), 'Sun 1:00 PM');
+});
+
+// ---- Money
+check('money: weekly prize split on a tie, fees after the free ones, balances', () => {
+  const ms = S.apply(s, { 'money.enabled': true, 'money.entry': 100, 'money.weeklyPrize': 20, 'money.freeMoves': 0, 'money.moveFee': 5, 'money.payouts': { champion: [100], points: [] } });
+  const two = teams.slice(0, 2);
+  const out = LH.money.summary(ms, two, { 1: { t1: 90, t2: 90 } }, [{ type: 'add', team: 't1', at: 1 }], [], { champion: ['t2'], points: [] }, [{ team: 't1', amount: 100 }]);
+  const t1 = out.teams[0], t2 = out.teams[1];
+  // the pot: 200 in entries + 5 in fees − 20 in weekly prizes = 185, all to the champion
+  assert.strictEqual(t1.weekly, 10); assert.strictEqual(t1.moveFees, 5); assert.strictEqual(t2.prizes, 185);
+  assert.strictEqual(t1.balance, 10 - 105 + 100); assert.strictEqual(t2.balance, 195 - 100);
+  const win = LH.money.summary(LH.settings.apply(ms, { 'money.feesTo': 'winners' }), two, { 1: { t1: 90, t2: 90 } }, [{ type: 'add', team: 't1', at: 1 }], [], { champion: ['t2'], points: ['t1'] }, []);
+  assert.strictEqual(win.teams[1].prizes, 180 + 2.5, 'fees split between the champion and the points winner');
+});
+
+console.log(failed ? '\n' + failed + ' check(s) failed' : '\nall checks passed');
+process.exit(failed ? 1 : 0);

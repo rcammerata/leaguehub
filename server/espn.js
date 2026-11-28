@@ -1,0 +1,234 @@
+/*
+ * Server, part 9: an ESPN league. Importing one (settings, scoring, teams, schedule, rosters and results so far), and
+ * the mirror used for a trial run: it copies every roster move and lineup from the ESPN league into this app, acting as
+ * each manager through the same checks a manager's own change goes through, notes anything this app's rules would
+ * have done differently, and compares the final scores with ESPN's.
+ */
+(function (root) {
+  const LH = root.LH, U = LH.util, S = LH.settings, ST = LH.store, G = LH.league, M = LH.moves, L = LH.lineup, D = LH.data;
+  const fail = (msg) => { throw new Error(msg); };
+
+  const espnGet = (league, views, extra) => {
+    const s = league.settings, id = s.data.espnLeagueId;
+    if (!id) fail('Add your ESPN league’s number first (it’s in the league’s web address after leagueId=).');
+    const s2 = ST.secret('espn_s2'), swid = ST.secret('SWID');
+    const headers = { Accept: 'application/json', 'X-Fantasy-Source': 'kona', 'User-Agent': 'Mozilla/5.0' };
+    if (s2 && swid) headers.Cookie = 'espn_s2=' + s2 + '; SWID=' + swid;
+    const url = 'https://lm-api-reads.fantasy.espn.com/apis/v3/games/ffl/seasons/' + s.league.season + '/segments/0/leagues/' + id + '?' + views.map(v => 'view=' + v).join('&') + (extra || '');
+    const r = UrlFetchApp.fetch(url, { method: 'get', muteHttpExceptions: true, followRedirects: true, headers });
+    if (r.getResponseCode() === 401) fail('ESPN says this league is private. Paste your ESPN cookies (espn_s2 and SWID) first.');
+    if (r.getResponseCode() !== 200) fail('ESPN answered ' + r.getResponseCode() + '. Check the league number.');
+    return JSON.parse(r.getContentText());
+  };
+
+  // ---- Import
+  LH.espnImport = {};
+  LH.espnImport.run = (parts, uid) => ST.locked(() => {
+    const league = G.load(), s = league.settings, want = U.byKey(parts, x => x);
+    const d = espnGet(league, ['mSettings', 'mTeam', 'mRoster', 'mMatchupScore', 'mStatus']);
+    const st = G.state() || {}, sd = G.seasonDoc(), done = [];
+    const set = d.settings || {}, rs = set.rosterSettings || {}, sc = set.scoringSettings || {}, ss = set.scheduleSettings || {}, acq = set.acquisitionSettings || {}, tr = set.tradeSettings || {}, ds = set.draftSettings || {};
+    const changes = {};
+    if (want.settings) {
+      if (set.name) changes['league.name'] = String(set.name).slice(0, 40);
+      const slots = { QB: 0, RB: 0, RBWR: 0, WR: 0, WRTE: 0, TE: 0, FLEX: 0, OP: 0, DST: 0, K: 0, BN: 0, IR: 0 };
+      Object.keys(rs.lineupSlotCounts || {}).forEach(k => { const sl = S.SLOT_BY_ESPN[k]; if (sl) slots[sl.key] += Number(rs.lineupSlotCounts[k]) || 0; });
+      changes['roster.slots'] = slots;
+      const lim = {}; S.POSITIONS.forEach(p => { lim[p] = 0; });
+      Object.keys(rs.positionLimits || {}).forEach(k => { const p = S.POS_ESPN[k]; if (p) lim[p] = Number(rs.positionLimits[k]) || 0; });
+      changes['roster.limits'] = lim;
+      // ESPN keeps defense points under the D/ST lineup spot (16) instead of the main number; a few leagues also give
+      // one position different points for a stat (like 1.5 per catch for tight ends), which isn't supported yet
+      const items = {}, byPosition = [];
+      (sc.scoringItems || []).forEach(it => {
+        if (!LH.scoring.STATS[it.statId]) return;
+        const ov = it.pointsOverrides || {}, base = Number(it.points) || 0;
+        const v = base || Number(ov['16']) || 0;
+        if (v) items[it.statId] = U.round(v, 4);
+        if (Object.keys(ov).some(k => k !== '16' && Number(ov[k]) !== base)) byPosition.push(LH.scoring.label(it.statId));
+      });
+      if (Object.keys(items).length) changes['scoring.items'] = items;
+      if (byPosition.length) done.push('note: different points by position aren’t supported yet (' + U.uniq(byPosition).join(', ') + ')');
+      if (ss.matchupPeriodCount) changes['schedule.regularWeeks'] = Number(ss.matchupPeriodCount);
+      if (ss.playoffTeamCount) changes['playoffs.teams'] = Number(ss.playoffTeamCount);
+      if (ss.playoffMatchupPeriodLength) changes['playoffs.weeksPerRound'] = Number(ss.playoffMatchupPeriodLength) > 1 ? 2 : 1;
+      if (acq.waiverHours != null) changes['waivers.days'] = U.clamp(Math.round(Number(acq.waiverHours) / 24), 0, 7);
+      if (acq.isUsingAcquisitionBudget) { changes['waivers.type'] = 'faab'; changes['waivers.budget'] = Number(acq.acquisitionBudget) || 100; }
+      if (tr.vetoVotesRequired != null) { changes['trades.review'] = Number(tr.vetoVotesRequired) > 0 ? 'vote' : 'none'; if (Number(tr.vetoVotesRequired) > 0) changes['trades.vetoVotes'] = Number(tr.vetoVotesRequired); }
+      if (ds.type) changes['draft.type'] = String(ds.type).toUpperCase() === 'AUCTION' ? 'auction' : 'snake';
+      if (ds.keeperCount != null) changes['keepers.max'] = Number(ds.keeperCount) || 0;
+      if (ds.date) changes['draft.when'] = Number(ds.date);
+      league.settings = S.apply(s, changes);
+      done.push('settings');
+    }
+    if (want.teams) {
+      league.divisions = (ss.divisions || []).map(x => ({ id: 'd' + x.id, name: String(x.name || 'Division ' + x.id).trim() }));
+      const map = {};
+      league.teams = (d.teams || []).map(t => {
+        const id = 't' + t.id; map[t.id] = id;
+        const name = String(t.name || [t.location, t.nickname].filter(Boolean).join(' ')).trim();
+        const old = (league.teams || []).filter(x => x.id === id)[0] || {};
+        const espnLogo = /^https?:\/\//.test(t.logo || '') ? String(t.logo) : '';
+        // a logo picked in this app stays; a kept copy stays while ESPN's picture is the same one
+        const keep = old.logo && (old.logo.type === 'url' ? old.logo.value === espnLogo : old.logo.type !== 'stored' || !espnLogo || old.logoFrom === espnLogo) ? old.logo : null;
+        return { id, name, abbrev: String(t.abbrev || '').slice(0, 4), logo: keep || (espnLogo ? { type: 'url', value: espnLogo } : null), division: t.divisionId != null ? 'd' + t.divisionId : '', espnId: t.id, logoFrom: old.logoFrom };
+      });
+      league.espn = Object.assign({}, league.espn, { teams: map, members: (d.members || []).map(m => ({ id: m.id, name: [m.firstName, m.lastName].filter(Boolean).join(' '), teams: (d.teams || []).filter(t => (t.owners || []).indexOf(m.id) > -1).map(t => 't' + t.id) })) });
+      // The person importing gets their own ESPN team (the SWID cookie is their ESPN account's id)
+      const swid = String(ST.secret('SWID') || '').toUpperCase();
+      const mine = swid ? (d.teams || []).filter(t => (t.owners || []).some(o => String(o).toUpperCase() === swid)).map(t => 't' + t.id) : [];
+      const ud = LH.auth.doc();
+      Object.keys(ud.users).forEach(k => {
+        const u = ud.users[k];
+        if (k === uid && mine.length) u.teams = mine;
+        else u.teams = (u.teams || []).filter(t => league.teams.some(x => x.id === t));
+      });
+      ST.put('users', ud);
+      done.push('teams');
+    }
+    const map = (league.espn || {}).teams || {};
+    LH.moves.init(st, league.settings, league.teams);
+    if (st.order.length !== league.teams.length || !st.order.every(t => league.teams.some(x => x.id === t))) st.order = league.teams.map(t => t.id);
+    if (want.schedule) {
+      sd.schedule = {};
+      (d.schedule || []).forEach(g => {
+        const w = Number(g.matchupPeriodId);
+        if (!g.home || !g.away || w > league.settings.schedule.regularWeeks) return;
+        (sd.schedule[w] = sd.schedule[w] || []).push([map[g.home.teamId], map[g.away.teamId]]);
+      });
+      done.push('schedule');
+    }
+    if (want.results) {
+      sd.results = sd.results || {}; sd.final = sd.final || {};
+      (d.schedule || []).forEach(g => {
+        const w = Number(g.matchupPeriodId);
+        if (!g.home || !g.away || g.winner === 'UNDECIDED' || w >= (d.status || {}).currentMatchupPeriod) return;
+        (sd.results[w] = sd.results[w] || {})[map[g.home.teamId]] = U.round(g.home.totalPoints, 2);
+        sd.results[w][map[g.away.teamId]] = U.round(g.away.totalPoints, 2);
+        sd.final[w] = sd.final[w] || Date.now();
+      });
+      done.push('results');
+    }
+    if (want.rosters) {
+      (d.teams || []).forEach(t => {
+        st.rosters[map[t.id]] = ((t.roster || {}).entries || []).map(e => ({ id: Number(e.playerId), slot: (S.SLOT_BY_ESPN[e.lineupSlotId] || { key: 'BN' }).key, at: Number(e.acquisitionDate) || Date.now(), how: 'import' }));
+      });
+      done.push('rosters');
+    }
+    // The draft: each player's round and who was kept (next season's keeper costs come from these)
+    if (want.draft) {
+      try {
+        const picks = ((espnGet(league, ['mDraftDetail']).draftDetail || {}).picks || []).filter(p => Number(p.playerId) > 0);
+        if (picks.length) {
+          LH.extras.saveDraftInfo(sd, picks.map(p => ({ player: Number(p.playerId), round: Number(p.roundId) || 0 })), picks.filter(p => p.keeper).map(p => ({ player: Number(p.playerId), team: map[p.teamId] })));
+          done.push('draft');
+        }
+      } catch (e) { done.push('note: the draft couldn’t be read (' + e.message + ')'); }
+    }
+    // rosters of teams that no longer exist go away
+    Object.keys(st.rosters || {}).forEach(t => { if (!league.teams.some(x => x.id === t)) delete st.rosters[t]; });
+    ST.put('league', league); ST.put('state', st); ST.put('season', sd);
+    return { done, teams: league.teams.length, week: (d.status || {}).currentMatchupPeriod };
+  });
+
+  // ---- Mirror (trial run): every 10 minutes from Thursday noon to Monday night, hourly otherwise
+  LH.mirror = {};
+  const mlog = (entries) => { if (!entries.length) return; const m = ST.get('mirror', { log: [] }); m.log = m.log.concat(entries).slice(-600); ST.put('mirror', m); };
+  // Every 10 minutes from 3 hours before a kickoff until the game is over (that's when lineups change and lock),
+  // hourly otherwise. Without this week's schedule: Thursday noon through Monday.
+  LH.mirror.due = (now, clk) => {
+    let busy;
+    const wk = clk && clk.current && ((clk.nfl || {}).weeks || {})[clk.current];
+    if (wk) busy = Object.keys(wk).some(t => wk[t] && wk[t].at && now >= wk[t].at - 3 * U.HOUR && now <= wk[t].at + 4 * U.HOUR);
+    else { const p = U.et(now); busy = (p.dow === 4 && p.h >= 12) || p.dow === 5 || p.dow === 6 || p.dow === 0 || p.dow === 1; }
+    const last = Number(PropertiesService.getScriptProperties().getProperty('LH_MIRROR_AT') || 0);
+    return now - last >= (busy ? 9 * U.MIN : 55 * U.MIN);
+  };
+  LH.mirror.run = (force, clk) => {
+    const now = Date.now();
+    if (!force && !LH.mirror.due(now, clk)) return '';
+    PropertiesService.getScriptProperties().setProperty('LH_MIRROR_AT', String(now));
+    const league0 = G.load();
+    const d = espnGet(league0, ['mRoster', 'mMatchupScore', 'mStatus']);
+    return ST.locked(() => {
+      const league = G.load(), s = league.settings, st = G.state(), sd = G.seasonDoc(), clk = G.clock(league, Date.now());
+      G.rollover(league, st, sd, clk);
+      const map = (league.espn || {}).teams || {}, log = [], tname = (id) => (league.teams.filter(t => t.id === id)[0] || {}).name || id;
+      const espnRoster = {};
+      (d.teams || []).forEach(t => { espnRoster[map[t.id]] = ((t.roster || {}).entries || []).map(e => ({ id: Number(e.playerId), slot: (S.SLOT_BY_ESPN[e.lineupSlotId] || { key: 'BN' }).key })); });
+      const ctx = (who) => G.ctx(league, st, clk, 'mirror:' + who);
+      const nm = (id) => ((ctx('x').info(id)) || {}).n || ('player ' + id);
+      if (s.league.mode === 'espn') {
+        // The league plays on ESPN: its rosters and lineups are copied exactly, and each pickup, drop and trade is
+        // added to Activity
+        const was = {}; Object.keys(st.rosters).forEach(t => (st.rosters[t] || []).forEach(e => { was[e.id] = t; }));
+        Object.keys(espnRoster).forEach(team => {
+          if (!team || team === 'undefined') return;
+          const have = U.byKey(st.rosters[team] || [], 'id'), want = U.byKey(espnRoster[team], 'id');
+          const adds = espnRoster[team].filter(e => !have[e.id]).map(e => e.id), drops = (st.rosters[team] || []).filter(e => !want[e.id]).map(e => Number(e.id));
+          const lineup = espnRoster[team].some(e => have[e.id] && have[e.id].slot !== e.slot);
+          st.rosters[team] = espnRoster[team].map(e => Object.assign({}, have[e.id] || { at: clk.now, how: 'espn' }, { id: e.id, slot: e.slot }));
+          const fromTrade = adds.filter(id => was[id] && was[id] !== team);
+          if (adds.length || drops.length) {
+            st.tx.push({ id: U.id('x'), at: clk.now, week: clk.current, type: fromTrade.length ? 'trade' : 'add', team, other: fromTrade.length ? was[fromTrade[0]] : undefined, adds, drops, fee: 0, note: 'on ESPN', by: 'espn' });
+            log.push({ at: clk.now, team, kind: 'move', text: [adds.length ? 'Added ' + adds.map(nm).join(', ') : '', drops.length ? 'dropped ' + drops.map(nm).join(', ') : ''].filter(Boolean).join(', ') });
+          }
+          if (lineup) log.push({ at: clk.now, team, kind: 'lineup', text: 'Lineup changed' });
+        });
+        if (st.tx.length > 2000) st.tx = st.tx.slice(-2000);
+      } else {
+      // 1. Players who changed teams on ESPN (trades), as commissioner moves so both sides stay in step
+      Object.keys(espnRoster).forEach(team => espnRoster[team].forEach(e => {
+        const owner = M.owner(st, e.id);
+        if (owner && owner !== team) { M.commishMove(st, s, team, [e.id], [], ctx(team), 'Copied from ESPN (trade with ' + tname(owner) + ')'); log.push({ at: clk.now, team, kind: 'move', text: nm(e.id) + ' moved from ' + tname(owner) + ' (trade on ESPN)' }); }
+      }));
+      // 2. Adds and drops, made as the manager; if this app's rules say no, it's noted and done as a commissioner move
+      Object.keys(espnRoster).forEach(team => {
+        const want = U.byKey(espnRoster[team], 'id'), have = U.byKey(st.rosters[team] || [], 'id');
+        const adds = espnRoster[team].filter(e => !have[e.id]).map(e => e.id), drops = (st.rosters[team] || []).filter(e => !want[e.id]).map(e => Number(e.id));
+        adds.forEach((add, i) => {
+          const drop = drops[i] || null;
+          try { M.addFree(st, s, team, add, drop, ctx(team)); log.push({ at: clk.now, team, kind: 'move', text: 'Added ' + nm(add) + (drop ? ', dropped ' + nm(drop) : '') }); }
+          catch (e) { M.commishMove(st, s, team, [add], drop ? [drop] : [], ctx(team), 'Copied from ESPN'); log.push({ at: clk.now, team, kind: 'blocked', text: 'Added ' + nm(add) + (drop ? ', dropped ' + nm(drop) : '') + '. This app would have said: ' + e.message }); }
+        });
+        drops.slice(adds.length).forEach(drop => {
+          try { M.drop(st, s, team, drop, ctx(team)); log.push({ at: clk.now, team, kind: 'move', text: 'Dropped ' + nm(drop) }); }
+          catch (e) { M.commishMove(st, s, team, [], [drop], ctx(team), 'Copied from ESPN'); log.push({ at: clk.now, team, kind: 'blocked', text: 'Dropped ' + nm(drop) + '. This app would have said: ' + e.message }); }
+        });
+      });
+      // 3. Lineups (not in "bench counts" weeks, when lineups set themselves)
+      if (!S.bestBallWeek(s, clk.current)) Object.keys(espnRoster).forEach(team => {
+        const c = ctx(team), want = U.byKey(espnRoster[team], 'id');
+        const next = (st.rosters[team] || []).map(e => Object.assign({}, e, { slot: want[e.id] && !c.locked(e.id) ? want[e.id].slot : e.slot }));
+        if (JSON.stringify(next.map(e => e.slot)) !== JSON.stringify(st.rosters[team].map(e => e.slot))) {
+          try { L.check(s, st.rosters[team], next, c.info, c.locked); st.rosters[team] = next; log.push({ at: clk.now, team, kind: 'lineup', text: 'Lineup changed' }); }
+          catch (e) { log.push({ at: clk.now, team, kind: 'blocked', text: 'Lineup change refused: ' + e.message }); }
+        }
+        // A change made on ESPN just before a game, that this copy saw only after kickoff: copied anyway (as a
+        // commissioner fix) so the scores can still be compared, and noted
+        const late = (st.rosters[team] || []).filter(e => want[e.id] && want[e.id].slot !== e.slot && c.locked(e.id));
+        if (late.length) {
+          st.rosters[team] = st.rosters[team].map(e => want[e.id] ? Object.assign({}, e, { slot: want[e.id].slot }) : e);
+          log.push({ at: clk.now, team, kind: 'late', text: 'Copied ESPN’s spots for players whose games had already started (seen after kickoff): ' + late.map(e => nm(e.id) + ' to ' + S.slotLabel(s, want[e.id].slot)).join(', ') });
+        }
+      });
+      }
+      // 4. Final scores compared with ESPN's
+      const scoreLog = ST.get('mirror', { log: [], compared: {} }).compared || {};
+      (d.schedule || []).forEach(g => {
+        const w = Number(g.matchupPeriodId);
+        if (!g.home || !g.away || g.winner === 'UNDECIDED' || !(sd.results || {})[w] || scoreLog[w]) return;
+        [g.home, g.away].forEach(side => {
+          const team = map[side.teamId], mine = U.num(sd.results[w][team]), theirs = U.round(side.totalPoints, 2);
+          log.push({ at: clk.now, team, kind: Math.abs(mine - theirs) < 0.01 ? 'score' : 'score-diff', text: 'Week ' + w + ': this app ' + mine + ', ESPN ' + theirs });
+        });
+        scoreLog[w] = clk.now;
+      });
+      ST.put('state', st); ST.put('season', sd);
+      mlog(log);
+      const m = ST.get('mirror', { log: [] }); m.compared = Object.assign(m.compared || {}, scoreLog); ST.put('mirror', m);
+      LH.api.changed();
+      return log.length + ' changes';
+    });
+  };
+})(typeof globalThis !== 'undefined' ? globalThis : this);

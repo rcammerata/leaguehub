@@ -1,0 +1,384 @@
+/*
+ * Server, part 5: what the app can ask for. One web address answers everything:
+ *   GET  ?a=boot                 the league (also as JSONP with &callback=)
+ *   POST {"a": "login", …}       everything else, as JSON in the body (sent as text/plain so browsers don't
+ *                                need a preflight request). Signed-in requests carry "t": the sign-in token.
+ * Every answer is { ok: true, … } or { ok: false, error: "a plain sentence" }.
+ */
+(function (root) {
+  const LH = root.LH, U = LH.util, S = LH.settings, ST = LH.store, A = LH.auth, G = LH.league, M = LH.moves, L = LH.lineup, D = LH.data, DR = LH.draft;
+  const API = LH.api = {};
+  const fail = (msg) => { throw new Error(msg); };
+
+  const json = (obj, callback) => {
+    const text = JSON.stringify(obj);
+    if (callback && /^[A-Za-z_$][\w$]{0,60}$/.test(callback)) return ContentService.createTextOutput(callback + '(' + text + ');').setMimeType(ContentService.MimeType.JAVASCRIPT);
+    return ContentService.createTextOutput(text).setMimeType(ContentService.MimeType.JSON);
+  };
+  // The league snapshot, cached for 45 seconds (any change clears it)
+  API.bootCached = () => {
+    const c = CacheService.getScriptCache(), v = c.get('LH_BOOT_V') || '0', key = 'LH_BOOT_' + v;
+    try { const n = Number(c.get(key + '_n')); if (n) { const parts = c.getAll(Array.from({ length: n }, (_, i) => key + '_' + i)); let t = ''; for (let i = 0; i < n; i++) { if (parts[key + '_' + i] == null) { t = null; break; } t += parts[key + '_' + i]; } if (t) return t; } } catch (e) {}
+    const text = JSON.stringify(G.boot());
+    try { const o = {}; let n = 0; for (let i = 0; i < text.length; i += 90000) o[key + '_' + (n++)] = text.slice(i, i + 90000); o[key + '_n'] = String(n); c.putAll(o, 45); } catch (e) {}
+    return text;
+  };
+  // A picture from the web (ESPN's own pictures need the ESPN codes): { type, bytes }, or an error in plain words
+  API.fetchPicture = (url) => {
+    const headers = { 'User-Agent': 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/130.0 Safari/537.36', Accept: 'image/*,*/*;q=0.8' };
+    const espn = /^https?:\/\/[^\/]*espn\.com\//.test(url), s2 = espn ? ST.secret('espn_s2') : '', swid = espn ? ST.secret('SWID') : '';
+    if (s2 && swid) headers.Cookie = 'espn_s2=' + s2 + '; SWID=' + swid;
+    // (redirects are followed by hand, so the ESPN codes only ever go to ESPN)
+    const get = (u, h) => {
+      for (let hop = 0; hop < 4; hop++) {
+        const res = UrlFetchApp.fetch(u, { headers: h, muteHttpExceptions: true, followRedirects: false }), code = res.getResponseCode();
+        if (code < 300 || code > 399) return res;
+        const hd = res.getHeaders() || {}, loc = String(hd.Location || hd.location || '');
+        if (!loc) return res;
+        u = /^https?:\/\//.test(loc) ? loc : u.replace(/^(https?:\/\/[^\/]+).*$/, '$1') + (loc.charAt(0) === '/' ? '' : '/') + loc;
+        if (!/^https?:\/\/[^\/]*espn\.com\//.test(u)) { h = Object.assign({}, h); delete h.Cookie; }
+      }
+      fail('That picture’s link goes around in circles.');
+    };
+    let r = get(url, headers);
+    // ESPN's uploaded team pictures: asked the way ESPN's own site asks (signed in, from the fantasy site)
+    if ((r.getResponseCode() === 401 || r.getResponseCode() === 403) && s2 && swid) {
+      let dec = s2; try { dec = decodeURIComponent(s2); } catch (e) {}
+      const h2 = Object.assign({}, headers, { Cookie: 'SWID=' + swid + '; espn_s2=' + dec, Referer: 'https://fantasy.espn.com/', Origin: 'https://fantasy.espn.com', 'X-Fantasy-Source': 'kona', 'X-Fantasy-Platform': 'kona-PROD' });
+      const r2 = get(url, h2);
+      if (r2.getResponseCode() === 200) r = r2; else fail('That picture’s website answered ' + r.getResponseCode() + ' (and ' + r2.getResponseCode() + ' when asked as ESPN’s site).');
+    }
+    if (r.getResponseCode() !== 200) fail('That picture’s website answered ' + r.getResponseCode() + (s2 ? '' : espn ? ' (the ESPN codes aren’t saved)' : '') + '.');
+    const bytes = r.getContent(), head = bytes.slice(0, 64).map(x => (x + 256) % 256);
+    let type = String((r.getHeaders() || {})['Content-Type'] || (r.getHeaders() || {})['content-type'] || '').split(';')[0].trim();
+    if (!/^image\//.test(type)) type = head[0] === 0x89 && head[1] === 0x50 ? 'image/png' : head[0] === 0xff && head[1] === 0xd8 ? 'image/jpeg' : head[0] === 0x47 && head[1] === 0x49 ? 'image/gif' :
+      head[0] === 0x52 && head[8] === 0x57 ? 'image/webp' : /^\s*<(\?xml|svg)/.test(String.fromCharCode.apply(null, head)) ? 'image/svg+xml' : '';
+    if (!type) fail('That link isn’t a picture.');
+    if (bytes.length > 4e6) fail('That picture is too big (over 4 MB).');
+    return { type, bytes };
+  };
+  // The 10-minute job keeps a copy of each team's picture in the league (a few per run), so it shows for everyone
+  // without anyone signed in to ESPN. Big pictures are made small later by the commissioner's app. A picture that
+  // couldn't be copied is tried again 6 hours later (3 tries), and why it failed shows in the commissioner's screens.
+  //   LH_LOGO_TRIED: { team: { u: picture link, n: tries, at, r: 'ok' or why not } }
+  const logoTried = () => { try { const t = JSON.parse(PropertiesService.getScriptProperties().getProperty('LH_LOGO_TRIED') || '{}'); return t && typeof t === 'object' ? t : {}; } catch (e) { return {}; } };
+  API.logoNotes = () => { const t = logoTried(), out = {}; Object.keys(t).forEach(k => { if (t[k] && typeof t[k] === 'object' && t[k].r !== 'ok') out[k] = t[k].r; }); return out; };
+  API.collectLogos = () => ST.locked(() => {
+    const league = G.load(); if (!league) return 0;
+    const P = PropertiesService.getScriptProperties(), tried = logoTried(), now = Date.now();
+    const due = (t) => { const x = tried[t.id]; if (!x || typeof x !== 'object' || x.u !== t.logo.value) return true; return x.r !== 'ok' && (x.n || 0) < 3 && now - (x.at || 0) > 6 * U.HOUR; };
+    const todo = league.teams.filter(t => t.logo && t.logo.type === 'url' && /^https?:\/\//.test(t.logo.value) && due(t)).slice(0, 4);
+    if (!todo.length) return 0;
+    const d = ST.get('logos') || { v: 0, t: {} }; d.t = d.t || {};
+    let made = 0; const v = Date.now();
+    todo.forEach(t => {
+      const was = tried[t.id] && typeof tried[t.id] === 'object' && tried[t.id].u === t.logo.value ? tried[t.id].n || 0 : 0;
+      try {
+        const pic = API.fetchPicture(t.logo.value);
+        if (pic.bytes.length > 3e6) fail('That picture is too big to keep (over 3 MB).');
+        d.t[t.id] = 'data:' + pic.type + ';base64,' + Utilities.base64Encode(pic.bytes);
+        tried[t.id] = { u: t.logo.value, n: was + 1, at: now, r: 'ok' };
+        t.logoFrom = t.logo.value; t.logo = { type: 'stored', value: String(v) }; made++;
+      } catch (e) { tried[t.id] = { u: t.logo.value, n: was + 1, at: now, r: String(e.message || e).slice(0, 160) }; console.log('Logo for ' + t.name + ': ' + e.message); }
+    });
+    P.setProperty('LH_LOGO_TRIED', JSON.stringify(tried));
+    if (made) { d.v = v; league.logoV = v; ST.put('logos', d); ST.put('league', league); API.changed(); }
+    return made;
+  });
+  API.changed = () => { const c = CacheService.getScriptCache(); c.put('LH_BOOT_V', String(Date.now()), 21600); };
+
+  // The league's own web address (the Google web app's, ending in /exec)
+  API.webUrl = () => {
+    const saved = PropertiesService.getScriptProperties().getProperty('LH_WEB_URL');
+    if (saved) return saved;
+    let u = ''; try { u = ScriptApp.getService().getUrl() || ''; } catch (e) {}
+    return /\/exec$/.test(u) ? u : '';
+  };
+  // Editions that serve the app from the league's own Google web app: the page, with what its address asked for
+  API.appPage = (p) => {
+    const league = G.load(), name = league ? league.settings.league.name : (LH.PRODUCT || {}).name || 'League';
+    const start = { setup: String(p.setup || ''), join: String(p.join || ''), go: String(p.go || ''), home: API.webUrl() };
+    const page = HtmlService.createHtmlOutput(LH.APP_PAGE.replace('window.LH_START={}', 'window.LH_START=' + JSON.stringify(start).replace(/</g, '\\u003c')))
+      .setTitle(name).addMetaTag('viewport', 'width=device-width, initial-scale=1, viewport-fit=cover');
+    try { if ((LH.PRODUCT || {}).iconUrl) page.setFaviconUrl(LH.PRODUCT.iconUrl); } catch (e) {}
+    return page;
+  };
+  // The app served by the Google web app sends its requests straight through Google (google.script.run)
+  API.call = (req) => {
+    try { return API.handle(req || {}); }
+    catch (err) { console.log('API ' + (req && req.a) + ' failed: ' + (err && err.stack || err)); return { ok: false, error: String(err && err.message || err) }; }
+  };
+  API.doGet = (e) => {
+    const p = (e && e.parameter) || {};
+    try {
+      if (LH.APP_PAGE && !p.a && !p.callback) return API.appPage(p);
+      if (p.a === 'ping') return json({ ok: true, at: Date.now(), version: LH.VERSION || '' }, p.callback);
+      const text = API.bootCached();
+      if (p.callback && /^[A-Za-z_$][\w$]{0,60}$/.test(p.callback)) return ContentService.createTextOutput(p.callback + '(' + text + ');').setMimeType(ContentService.MimeType.JAVASCRIPT);
+      return ContentService.createTextOutput(text).setMimeType(ContentService.MimeType.JSON);
+    } catch (err) { return json({ ok: false, error: String(err && err.message || err) }, p.callback); }
+  };
+  API.doPost = (e) => {
+    let req = {};
+    try { req = JSON.parse((e && e.postData && e.postData.contents) || '{}'); } catch (err) { return json({ ok: false, error: 'That request couldn’t be read.' }); }
+    try { return json(API.handle(req)); }
+    catch (err) { console.log('API ' + req.a + ' failed: ' + (err && err.stack || err)); return json({ ok: false, error: String(err && err.message || err) }); }
+  };
+
+  // ---- Helpers for the handlers
+  const me = (req) => { const u = A.who(req.t); if (!u) fail('Please sign in again.'); return u; };
+  const commish = (req) => { const u = me(req); if (u.role !== 'commish') fail('Only the commissioner can do that.'); return u; };
+  const myTeam = (u, team, league) => {
+    if (!league.teams.some(t => t.id === team)) fail('That team doesn’t exist.');
+    if (u.role !== 'commish' && (u.teams || []).indexOf(team) < 0) fail('That isn’t your team.');
+    return team;
+  };
+  // Load, change and save the league state inside the lock
+  const change = (fn) => ST.locked(() => {
+    const league = G.load(); if (!league) fail('The league isn’t set up yet.');
+    const st = G.state(), sd = G.seasonDoc(), clk = G.clock(league, Date.now());
+    G.rollover(league, st, sd, clk);
+    const out = fn(league, st, sd, clk);
+    ST.put('state', st); ST.put('season', sd);
+    API.changed();
+    return out;
+  });
+  const meOut = (u) => {
+    const league = G.load(), st = G.state() || {}, pu = A.publicUser(u);
+    const teams = u.role === 'commish' ? league.teams.map(t => t.id) : (u.teams || []);
+    pu.claims = (st.claims || []).filter(c => teams.indexOf(c.team) > -1 && (c.status === 'pending' || Date.now() - (c.doneAt || c.at) < 7 * U.DAY));
+    pu.trades = (st.trades || []).filter(t => teams.indexOf(t.from) > -1 || teams.indexOf(t.to) > -1 || (t.status === 'review' && league.settings.trades.review === 'vote'))
+      .filter(t => ['offered', 'review', 'waiting'].indexOf(t.status) > -1 || Date.now() - (t.doneAt || t.at) < 7 * U.DAY);
+    pu.auto = (u.teams || []).reduce((o, t) => { o[t] = !!(st.auto || {})[t]; return o; }, {});
+    pu.myTeams = u.teams || [];
+    pu.pushTopic = (u.prefs && u.prefs.push && u.prefs.push.topic) || '';
+    return pu;
+  };
+
+  API.handle = (req) => {
+    const a = String(req.a || '');
+    const h = API.HANDLERS[a];
+    if (!h) fail('Unknown request.');
+    return Object.assign({ ok: true }, h(req) || {});
+  };
+
+  API.HANDLERS = {
+    boot: () => JSON.parse(API.bootCached()),
+
+    // ---- Signing in
+    login: (req) => { const s = A.login(req.login, req.password); return { token: s.token, me: meOut(A.who(s.token)) }; },
+    logout: (req) => { if (req.t) ST.locked(() => A.endSession(req.t)); return {}; },
+    join: (req) => ST.locked(() => {
+      const doc = A.doc(), uid = A.join(doc, String(req.code || ''), { username: req.username, password: req.password, name: req.name, email: req.email });
+      ST.put('users', doc); API.changed();
+      const s = A.startSession(uid); return { token: s.token, me: meOut(A.who(s.token)) };
+    }),
+    invitedTeam: (req) => { const inv = A.doc().invites[String(req.code || '')]; if (!inv || inv.exp < Date.now()) fail('That invite link has expired. Ask the commissioner for a new one.'); const t = G.load().teams.filter(x => x.id === inv.team)[0]; return { team: t ? t.name : '' }; },
+    forgot: (req) => {
+      const s = (G.load() || {}).settings;
+      ST.locked(() => {
+        const doc = A.doc(), hit = A.forgot(doc, req.login);
+        if (!hit) return;
+        ST.put('users', doc);
+        if (s && s.notify.email) LH.notify.email(hit.user, 'Your password reset code', 'Your code is ' + hit.code + '. It works for 30 minutes.\n\nIf you didn’t ask for this, you can ignore this email.', true);
+      });
+      return { message: s && s.notify.email ? 'If that account has an email address, a code is on its way. It works for 30 minutes.' : 'Email isn’t turned on for this league. Ask your commissioner for a temporary password.' };
+    },
+    reset: (req) => ST.locked(() => { const doc = A.doc(), uid = A.reset(doc, req.login, req.code, req.password); ST.put('users', doc); A.signOutEverywhere(uid); const s = A.startSession(uid); return { token: s.token, me: meOut(A.who(s.token)) }; }),
+
+    // ---- Your account
+    me: (req) => ({ me: meOut(me(req)) }),
+    password: (req) => ST.locked(() => {
+      const u = me(req), doc = A.doc();
+      if (!doc.users[u.id].mustChange && A.hash(String(req.old || ''), doc.users[u.id].salt) !== doc.users[u.id].hash) fail('Your current password isn’t right.');
+      A.setPassword(doc, u.id, req.password); delete doc.users[u.id].mustChange; ST.put('users', doc); return {};
+    }),
+    profile: (req) => ST.locked(() => {
+      const u = me(req), doc = A.doc(), x = doc.users[u.id];
+      if (req.name != null) { const n = String(req.name).trim(); if (!n) fail('Type your name.'); x.name = n.slice(0, 40); }
+      if (req.username != null) x.username = A.checkUsername(doc, req.username, u.id);
+      if (req.email != null) x.email = A.checkEmail(req.email);
+      ST.put('users', doc); API.changed(); return { me: meOut(Object.assign({ id: u.id }, x)) };
+    }),
+    prefs: (req) => ST.locked(() => {
+      const u = me(req), doc = A.doc(), x = doc.users[u.id];
+      x.prefs = Object.assign({}, x.prefs || {}, LH.notify.cleanPrefs(req.prefs || {}, x.prefs || {}));
+      ST.put('users', doc); return { me: meOut(Object.assign({ id: u.id }, x)) };
+    }),
+    testPush: (req) => { const u = me(req); LH.notify.send([u.id], { kind: 'test', title: 'Notifications are working', body: 'This is how league news will show up.', path: '#settings' }, true); return { message: 'Sent. It should show up in a few seconds.' }; },
+    team: (req) => change((league) => {
+      const u = me(req), team = myTeam(u, req.team, league), t = league.teams.filter(x => x.id === team)[0];
+      if (req.name != null) { const n = String(req.name).trim(); if (!n || n.length > 40) fail('Team names are 1 to 40 characters.'); t.name = n; }
+      if (req.abbrev != null) t.abbrev = String(req.abbrev).replace(/[^A-Za-z0-9]/g, '').slice(0, 4).toUpperCase();
+      if (req.logo !== undefined) t.logo = req.logo ? LH.brand.cleanImage(req.logo) : null;
+      ST.put('league', league); return {};
+    }),
+
+    // ---- Lineups
+    lineup: (req) => change((league, st, sd, clk) => {
+      const u = me(req), team = myTeam(u, req.team, league), s = league.settings;
+      if (S.bestBallWeek(s, clk.current)) fail('Lineups set themselves this week: your best possible lineup counts.');
+      const ctx = G.ctx(league, st, clk, u.id);
+      const next = (req.roster || []).map(e => ({ id: Number(e.id), slot: String(e.slot) }));
+      L.check(s, st.rosters[team], next, ctx.info, ctx.locked);
+      const old = U.byKey(st.rosters[team], 'id');
+      st.rosters[team] = next.map(e => Object.assign({}, old[e.id], { slot: e.slot }));
+      return {};
+    }),
+    autoLineup: (req) => change((league, st, sd, clk) => {
+      const u = me(req), team = myTeam(u, req.team, league);
+      if (!league.settings.lineup.autoAllowed) fail('Automatic lineups are turned off in this league.');
+      st.auto = st.auto || {}; st.auto[team] = !!req.on;
+      if (req.on) G.autoLineups(league, st, clk);
+      return {};
+    }),
+    bestLineup: (req) => change((league, st, sd, clk) => {
+      const u = me(req), team = myTeam(u, req.team, league), s = league.settings;
+      const ctx = G.ctx(league, st, clk, u.id), rows = G.rows(league, st, clk, clk.current);
+      st.rosters[team] = L.autoSet(s, st.rosters[team], ctx.info, ctx.locked, id => { const r = G.row(league, clk, clk.current, id, rows); return r.bye ? null : r.p; });
+      return {};
+    }),
+
+    // ---- Players, pickups and waivers
+    players: (req) => {
+      const league = G.load(), st = G.state(), s = league.settings, clk = G.clock(league, Date.now());
+      const uni = D.universe(s.league.season).p, ctx = G.ctx(league, st, clk, '');
+      const q = String(req.q || '').trim().toLowerCase(), pos = String(req.pos || '');
+      let ids = Object.keys(uni).filter(id => (!pos || uni[id][1] === pos) && (!q || uni[id][0].toLowerCase().indexOf(q) > -1));
+      if (req.show !== 'all') ids = ids.filter(id => !M.owner(st, id));
+      ids.sort((a, b) => uni[b][3] - uni[a][3]);
+      ids = ids.slice(0, Math.min(80, Number(req.limit) || 50));
+      const rows = D.lookup(s.league.season, clk.current || s.schedule.startWeek, ids, G.keepStats(s));
+      const list = ids.map(id => {
+        const r = rows[id] || {}, tm = r.tm || uni[id][2], status = M.status(st, s, id, ctx);
+        return { id: Number(id), n: r.n || uni[id][0], pos: uni[id][1], tm, inj: r.inj || '', j: r.j || '', own: uni[id][3], status, until: status === 'waivers' ? M.waiverUntil(st, s, id, ctx) : 0,
+          proj: LH.scoring.points(r.p, s.scoring.items), pts: LH.scoring.points(r.a, s.scoring.items), bye: clk.nfl.byes[tm] || null, game: ((clk.nfl.weeks || {})[clk.current] || {})[tm] || null };
+      });
+      return { players: list, week: clk.current };
+    },
+    add: (req) => change((league, st, sd, clk) => { const u = me(req), team = myTeam(u, req.team, league); const tx = M.addFree(st, league.settings, team, Number(req.add), req.drop ? Number(req.drop) : null, G.ctx(league, st, clk, u.id)); LH.notify.moveNews(league, tx); return { tx }; }),
+    drop: (req) => change((league, st, sd, clk) => { const u = me(req), team = myTeam(u, req.team, league); return { tx: M.drop(st, league.settings, team, Number(req.drop), G.ctx(league, st, clk, u.id)) }; }),
+    claim: (req) => change((league, st, sd, clk) => { const u = me(req), team = myTeam(u, req.team, league); return { claim: M.claim(st, league.settings, team, Number(req.add), req.drop ? Number(req.drop) : null, req.bid, G.ctx(league, st, clk, u.id)) }; }),
+    cancelClaim: (req) => change((league, st) => { const u = me(req), team = myTeam(u, req.team, league); M.cancelClaim(st, team, req.id); return {}; }),
+    rankClaims: (req) => change((league, st) => { const u = me(req), team = myTeam(u, req.team, league); M.rankClaims(st, team, req.ids || []); return {}; }),
+
+    // ---- Trades
+    trade: (req) => change((league, st, sd, clk) => { const u = me(req), from = myTeam(u, req.from, league); const t = M.propose(st, league.settings, from, req.to, req.give, req.get, G.ctx(league, st, clk, u.id), { dropFrom: req.dropFrom, note: req.note }); LH.notify.tradeNews(league, t, 'offered'); return { trade: t }; }),
+    tradeRespond: (req) => change((league, st, sd, clk) => { const u = me(req), team = myTeam(u, req.team, league); const t = M.respond(st, league.settings, team, req.id, !!req.accept, G.ctx(league, st, clk, u.id), req.dropTo); LH.notify.tradeNews(league, t, t.status); return { trade: t }; }),
+    tradeCancel: (req) => change((league, st, sd, clk) => { const u = me(req), team = myTeam(u, req.team, league); return { trade: M.cancelTrade(st, team, req.id, G.ctx(league, st, clk, u.id)) }; }),
+    tradeVote: (req) => change((league, st, sd, clk) => { const u = me(req), team = myTeam(u, req.team, league); return { trade: M.vote(st, league.settings, team, req.id, !!req.veto, G.ctx(league, st, clk, u.id)) }; }),
+
+    // ---- Draft
+    draft: (req) => {
+      const d = ST.get('draft');
+      if (!d) return { draft: null };
+      if (d.status === 'live' && ((d.deadline && Date.now() >= d.deadline) || (d.auction && d.auction.deadline && Date.now() >= d.auction.deadline))) LH.drafting.tick();
+      return { draft: ST.get('draft'), now: Date.now() };
+    },
+    draftPick: (req) => LH.drafting.act(req, (d, s, ctx, u) => { const team = myTeam(u, req.team, G.load()); DR.pick(d, s, team, Number(req.player), Object.assign(ctx, { commish: u.role === 'commish' && req.asCommish })); }),
+    draftQueue: (req) => LH.drafting.act(req, (d, s, ctx, u) => { const team = myTeam(u, req.team, G.load()); d.queues[team] = (req.ids || []).map(Number).slice(0, 100); }),
+    draftNominate: (req) => LH.drafting.act(req, (d, s, ctx, u) => { const team = myTeam(u, req.team, G.load()); DR.nominate(d, s, team, Number(req.player), req.bid, Object.assign(ctx, { commish: u.role === 'commish' && req.asCommish })); }),
+    draftBid: (req) => LH.drafting.act(req, (d, s, ctx, u) => { const team = myTeam(u, req.team, G.load()); DR.bid(d, s, team, req.amount, ctx); }),
+    draftPlayers: () => { const league = G.load(); return { ranked: LH.drafting.ranked(league), players: LH.drafting.playerList(league) }; },
+
+    // ---- Commissioner
+    settings: (req) => change((league) => { commish(req); league.settings = S.apply(league.settings, req.changes || {}); ST.put('league', league); return { settings: league.settings }; }),
+    teams: (req) => change((league) => {
+      commish(req);
+      if (req.divisions) league.divisions = (req.divisions || []).map((d, i) => ({ id: d.id || 'd' + (i + 1), name: String(d.name || '').trim().slice(0, 30) || 'Division ' + (i + 1) }));
+      (req.teams || []).forEach(x => {
+        const t = league.teams.filter(y => y.id === x.id)[0]; if (!t) return;
+        if (x.name != null) { const n = String(x.name).trim(); if (!n) fail('Every team needs a name.'); t.name = n.slice(0, 40); }
+        if (x.abbrev != null) t.abbrev = String(x.abbrev).replace(/[^A-Za-z0-9]/g, '').slice(0, 4).toUpperCase();
+        if (x.division !== undefined) t.division = x.division || '';
+        if (x.logo !== undefined) t.logo = x.logo ? LH.brand.cleanImage(x.logo) : null;
+      });
+      ST.put('league', league); return {};
+    }),
+    users: (req) => { commish(req); const doc = A.doc(); return { users: Object.keys(doc.users).map(k => A.publicUser(Object.assign({ id: k }, doc.users[k]))), invites: Object.keys(doc.invites).map(c => ({ code: c, team: doc.invites[c].team, exp: doc.invites[c].exp })) }; },
+    invite: (req) => ST.locked(() => { commish(req); const doc = A.doc(), code = A.invite(doc, req.team); ST.put('users', doc); return { code }; }),
+    userSet: (req) => ST.locked(() => {
+      const c = commish(req), doc = A.doc(), x = doc.users[req.uid]; if (!x) fail('That person isn’t in the league.');
+      if (req.teams) x.teams = req.teams.slice(0, 3);
+      if (req.role) { if (req.uid === c.id && req.role !== 'commish') fail('You can’t remove yourself as commissioner.'); x.role = req.role === 'commish' ? 'commish' : 'manager'; }
+      if (req.remove) { if (req.uid === c.id) fail('You can’t remove yourself.'); delete doc.users[req.uid]; A.signOutEverywhere(req.uid); }
+      ST.put('users', doc); API.changed(); return {};
+    }),
+    tempPassword: (req) => ST.locked(() => { commish(req); const doc = A.doc(); if (!doc.users[req.uid]) fail('That person isn’t in the league.'); const pw = A.temporary(doc, req.uid); ST.put('users', doc); A.signOutEverywhere(req.uid); return { password: pw }; }),
+    commishMove: (req) => change((league, st, sd, clk) => { const u = commish(req); return { tx: M.commishMove(st, league.settings, req.team, req.adds, req.drops, G.ctx(league, st, clk, u.id), req.note || 'Commissioner move') }; }),
+    commishLineup: (req) => change((league, st, sd, clk) => {
+      const u = commish(req), s = league.settings, ctx = G.ctx(league, st, clk, u.id);
+      const next = (req.roster || []).map(e => ({ id: Number(e.id), slot: String(e.slot) }));
+      L.check(s, st.rosters[req.team], next, ctx.info, () => false);
+      st.rosters[req.team] = next;
+      if (req.week && sd.lineups && sd.lineups[req.week]) { sd.lineups[req.week][req.team] = U.clone(next); G.finalize(league, st, sd, clk, Number(req.week), false); }
+      M.init(st, s, league.teams); st.tx.push({ id: U.id('x'), at: Date.now(), week: clk.current, type: 'commish', team: req.team, adds: [], drops: [], fee: 0, by: u.id, note: req.note || 'Commissioner changed the lineup' });
+      return {};
+    }),
+    undo: (req) => change((league, st, sd, clk) => { const u = commish(req); return { tx: M.undo(st, league.settings, req.id, G.ctx(league, st, clk, u.id)) }; }),
+    tradeReview: (req) => change((league, st, sd, clk) => { const u = commish(req); const t = M.review(st, league.settings, req.id, !!req.approve, G.ctx(league, st, clk, u.id)); LH.notify.tradeNews(league, t, t.status); return { trade: t }; }),
+    waiversNow: (req) => change((league, st, sd, clk) => { const u = commish(req); const res = M.processWaivers(st, league.settings, G.ctx(league, st, clk, u.id)); LH.notify.waiverNews(league, res); return { results: res.length }; }),
+    schedule: (req) => change((league, st, sd) => {
+      commish(req);
+      if (req.make) sd.schedule = LH.season.makeSchedule(league.settings, league.teams, String(Date.now()));
+      if (req.week && req.games) { const ids = league.teams.map(t => t.id); req.games.forEach(g => { if (ids.indexOf(g[0]) < 0 || ids.indexOf(g[1]) < 0 || g[0] === g[1]) fail('Each game needs two different teams.'); }); sd.schedule[req.week] = req.games; }
+      return { schedule: sd.schedule };
+    }),
+    rescore: (req) => change((league, st, sd, clk) => { commish(req); return { results: G.finalize(league, st, sd, clk, Number(req.week), false) }; }),
+    payment: (req) => change((league, st, sd) => { const u = commish(req); sd.payments = sd.payments || []; sd.payments.push({ team: req.team, amount: U.round(Number(req.amount) || 0, 2), note: String(req.note || '').slice(0, 100), at: Date.now(), by: u.id }); return {}; }),
+    announce: (req) => { commish(req); const league = G.load(); LH.notify.everyone(league, { kind: 'news', title: league.settings.league.name, body: String(req.text || '').slice(0, 1000), path: '#home' }); return { message: 'Sent.' }; },
+    espn: (req) => { commish(req); if (req.leagueId != null) ST.locked(() => { const league = G.load(); league.settings.data.espnLeagueId = String(req.leagueId).replace(/\D/g, ''); ST.put('league', league); }); if (req.s2 != null) ST.secret('espn_s2', String(req.s2).replace(/["'\s]/g, '')); if (req.swid != null) { let w = String(req.swid).replace(/["'\s]/g, ''); if (w && w[0] !== '{') w = '{' + w; if (w && w.slice(-1) !== '}') w += '}'; ST.secret('SWID', w); } return { connected: !!ST.secret('espn_s2') }; },
+    espnImport: (req) => { const u = commish(req); const out = LH.espnImport.run(req.parts || ['settings', 'teams', 'schedule', 'rosters', 'results', 'draft'], u.id); API.changed(); return out; },
+    mirror: (req) => { commish(req); if (req.on != null) ST.locked(() => { const league = G.load(); league.settings.data.mirror = !!req.on; ST.put('league', league); }); if (req.run) LH.mirror.run(true); return { log: (ST.get('mirror') || { log: [] }).log.slice(-200).reverse() }; },
+    // A short link to the app (TinyURL, no account needed), saved for everyone to see in Share the App
+    shortLink: (req) => {
+      commish(req);
+      const league = G.load(), url = String(league.settings.data.appUrl || '');
+      if (!/^https:\/\//.test(url)) fail('The app’s address isn’t known yet. Open the app from its link once, then try again.');
+      const alias = String(req.alias || '').trim().replace(/[^A-Za-z0-9-]/g, '').slice(0, 30);
+      const r = UrlFetchApp.fetch('https://tinyurl.com/api-create.php?url=' + encodeURIComponent(url) + (alias ? '&alias=' + encodeURIComponent(alias) : ''), { muteHttpExceptions: true });
+      const t = String(r.getContentText() || '').trim();
+      if (r.getResponseCode() !== 200 || !/^https:\/\/tinyurl\.com\/[\w-]+$/.test(t)) fail(alias ? 'That short name is taken (or not allowed). Try another one.' : 'TinyURL didn’t answer. Try again in a minute.');
+      ST.locked(() => { const lg = G.load(); lg.settings.data.shortUrl = t; ST.put('league', lg); });
+      API.changed();
+      return { url: t };
+    },
+    // Team logos kept in the league itself (pictures from ESPN or other sites that don't show everywhere): the
+    // Google side fetches the original (with the ESPN codes for ESPN's own pictures), the commissioner's browser makes
+    // a small icon, and the league keeps it. Everyone's app gets them once per change.
+    logos: () => { const d = ST.get('logos') || { v: 0, t: {} }; return { v: d.v || 0, logos: d.t || {}, notes: API.logoNotes() }; },
+    logoFetch: (req) => {
+      const u = me(req), league = G.load(), t = league.teams.filter(x => x.id === req.team)[0];
+      if (!t) fail('That team doesn’t exist.');
+      if (u.role !== 'commish' && (u.teams || []).indexOf(t.id) < 0) fail('That isn’t your team.');
+      const url = String((t.logo && t.logo.type === 'url' && t.logo.value) || '');
+      if (!/^https?:\/\//.test(url)) fail('That team’s logo isn’t a picture link.');
+      const pic = API.fetchPicture(url);
+      return { type: pic.type, data: Utilities.base64Encode(pic.bytes) };
+    },
+    logoStore: (req) => {
+      const u = me(req), data = String(req.data || '');
+      if (!/^data:image\/(png|jpeg|webp);base64,[A-Za-z0-9+\/=]+$/.test(data) || data.length > 160000) fail('That picture couldn’t be saved.');
+      // (a smaller icon of a picture the league already keeps is welcome too)
+      return ST.locked(() => {
+        const league = G.load(), t = league.teams.filter(x => x.id === req.team)[0];
+        if (!t) fail('That team doesn’t exist.');
+        if (u.role !== 'commish' && (u.teams || []).indexOf(t.id) < 0) fail('That isn’t your team.');
+        const d = ST.get('logos') || { v: 0, t: {} }, v = Date.now();
+        d.t = d.t || {}; d.t[t.id] = data; d.v = v;
+        if (t.logo && t.logo.type === 'url') t.logoFrom = t.logo.value;
+        t.logo = { type: 'stored', value: String(v) }; league.logoV = v;
+        ST.put('logos', d); ST.put('league', league); API.changed();
+        return { v };
+      });
+    },
+    draftSetup: (req) => LH.drafting.setup(req, commish(req)),
+    draftControl: (req) => LH.drafting.control(req, commish(req)),
+    status: (req) => { commish(req); return { status: LH.jobs.status() }; }
+  };
+  // A league that plays on ESPN makes its moves there (this app copies them in within minutes)
+  ['lineup', 'autoLineup', 'bestLineup', 'add', 'drop', 'claim', 'cancelClaim', 'rankClaims', 'trade', 'tradeRespond', 'tradeCancel', 'tradeVote', 'draftPick', 'draftQueue', 'draftNominate', 'draftBid'].forEach(k => {
+    const h = API.HANDLERS[k];
+    if (h) API.HANDLERS[k] = (req) => { const lg = G.load(); if (lg && lg.settings.league.mode === 'espn') fail('Your league plays on ESPN, so make this change in the ESPN app. It shows up here within a few minutes.'); return h(req); };
+  });
+})(typeof globalThis !== 'undefined' ? globalThis : this);

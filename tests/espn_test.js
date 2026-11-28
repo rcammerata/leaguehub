@@ -1,0 +1,147 @@
+// The ESPN import and the trial-run mirror, against a made-up private ESPN league (the real one needs cookies).
+// Everything else (ESPN's player data, the NFL schedule) is fetched for real.
+//   node tests/espn_test.js
+const assert = require('assert'), fs = require('fs'), os = require('os'), path = require('path'), { execFileSync } = require('child_process');
+const { loadServer, makeGas } = require('./gas');
+const out = fs.mkdtempSync(path.join(os.tmpdir(), 'lh-espn-'));
+execFileSync('node', [path.join(__dirname, '..', 'build.js'), require('./product').id, out]);
+let fake = null, sawCookie = '';
+const real = makeGas().UrlFetchApp.fetch;
+const fetch = (url, o) => {
+  if (/mystique-api\.fantasy\.espn\.com\/apis\/v1\/domains\/lm\/images\/abc/.test(url)) {
+    const png = Buffer.from('89504e470d0a1a0a0000000d49484452000000010000000108060000001f15c4890000000d4944415478da63f8ffff3f0005fe02fea7d6a4a70000000049454e44ae426082', 'hex');
+    const ok = /espn_s2=/.test(((o || {}).headers || {}).Cookie || '');
+    return { getResponseCode: () => ok ? 200 : 401, getContentText: () => '', getHeaders: () => ({ 'Content-Type': 'image/png' }), getContent: () => [...png].map(b => (b > 127 ? b - 256 : b)), getBlob: () => ({ getContentType: () => 'image/png' }) };
+  }
+  if (/\/leagues\/777\b/.test(url)) {
+    sawCookie = ((o || {}).headers || {}).Cookie || '';
+    if (!sawCookie) return { getResponseCode: () => 401, getContentText: () => '{}' };
+    return { getResponseCode: () => 200, getContentText: () => JSON.stringify(fake) };
+  }
+  return real(url, o);
+};
+const g = loadServer(fs.readFileSync(path.join(out, 'server.js'), 'utf8'), { fetch });
+const LH = g.LH, U = LH.util;
+let failed = 0;
+const check = (label, fn) => { try { fn(); console.log('ok  ' + label); } catch (e) { failed++; console.log('FAIL ' + label + '\n     ' + String(e.stack || e.message).split('\n').slice(0, 4).join('\n     ')); } };
+const call = (a, body) => { const r = JSON.parse(LH.api.doPost({ postData: { contents: JSON.stringify(Object.assign({ a }, body || {})) } }).getContent()); if (!r.ok) { throw new Error(r.error); } return r; };
+
+const T = call('setup', { code: LH.setup.code(), name: 'Pat Commish', username: 'pat', password: 'secret123', teams: 10, mode: 'standalone' }).token;
+const season = LH.league.load().settings.league.season;
+const uni = LH.data.universe(season).p;
+// 12 ESPN teams with 11 real players each (1 QB, 2 RB, 2 WR, 1 TE, 1 FLEX, 1 D/ST, 1 K, 2 bench)
+const byPos = {}; Object.keys(uni).sort((a, b) => (uni[b][3] || 0) - (uni[a][3] || 0)).forEach(id => { (byPos[uni[id][1]] = byPos[uni[id][1]] || []).push(Number(id)); });
+const take = (pos) => byPos[pos].shift();
+const SLOT = { QB: 0, RB: 2, WR: 4, TE: 6, FLEX: 23, DST: 16, K: 17, BN: 20 };
+const SWID = '{ABCDEF12-3456-7890-ABCD-EF1234567890}';
+const teams = Array.from({ length: 12 }, (_, i) => {
+  const e = [['QB', 'QB'], ['RB', 'RB'], ['RB', 'RB'], ['WR', 'WR'], ['WR', 'WR'], ['TE', 'TE'], ['WR', 'FLEX'], ['DST', 'DST'], ['K', 'K'], ['RB', 'BN'], ['QB', 'BN']]
+    .map(([pos, slot]) => ({ playerId: take(pos), lineupSlotId: SLOT[slot], acquisitionDate: 1756000000000 }));
+  return { id: i + 1, name: 'ESPN Team ' + (i + 1), abbrev: 'E' + (i + 1), divisionId: i < 6 ? 0 : 1, owners: [i === 4 ? SWID : '{OWNER-' + i + '}'], roster: { entries: e }, logo: i === 0 ? 'https://mystique-api.fantasy.espn.com/apis/v1/domains/lm/images/abc' : undefined };
+});
+const schedule = []; for (let w = 1; w <= 14; w++) for (let k = 0; k < 6; k++) schedule.push({ matchupPeriodId: w, home: { teamId: k + 1, totalPoints: 100 + k + w / 10 }, away: { teamId: 12 - k, totalPoints: 90 + k }, winner: w < 12 ? 'HOME' : 'UNDECIDED' });
+fake = {
+  status: { currentMatchupPeriod: 12 },
+  settings: { name: 'Sample League', rosterSettings: { lineupSlotCounts: { 0: 1, 2: 2, 4: 2, 6: 1, 23: 1, 16: 1, 17: 1, 20: 2 }, positionLimits: {} },
+    scoringSettings: { scoringItems: [{ statId: 4, points: 4 }, { statId: 8, points: 1 }, { statId: 20, points: -2 }, { statId: 24, points: 0.1 }, { statId: 25, points: 6 }, { statId: 42, points: 0.1 }, { statId: 43, points: 6 }, { statId: 53, points: 1, pointsOverrides: { 6: 1.5 } }, { statId: 99, points: 0, pointsOverrides: { 16: 2 } }, { statId: 95, points: 0, pointsOverrides: { 16: 2 } }, { statId: 128, points: 0, pointsOverrides: { 16: 12 } }] },
+    scheduleSettings: { matchupPeriodCount: 14, playoffTeamCount: 6, playoffMatchupPeriodLength: 1, divisions: [{ id: 0, name: 'East' }, { id: 1, name: 'West' }] },
+    acquisitionSettings: { waiverHours: 24, isUsingAcquisitionBudget: false }, tradeSettings: { vetoVotesRequired: 0 }, draftSettings: { type: 'SNAKE', keeperCount: 1 } },
+  members: teams.map(t => ({ id: t.owners[0], firstName: 'Owner', lastName: String(t.id) })), teams, schedule
+};
+
+check('import without cookies: a plain message', () => { call('espn', { t: T, leagueId: 'leagueId=777' }); assert.throws(() => call('espnImport', { t: T }), /private/); });
+check('cookies are saved (SWID gets its curly brackets) and never sent back', () => {
+  const r = call('espn', { t: T, s2: ' AEB%2Bxyz ', swid: 'ABCDEF12-3456-7890-ABCD-EF1234567890' }); assert.strictEqual(r.connected, true);
+  assert.ok(!JSON.stringify(JSON.parse(LH.api.doGet({ parameter: { a: 'boot' } }).getContent())).includes('AEB'), 'cookie must not be in the app data');
+});
+let res;
+check('import: settings, teams, divisions, schedule, results and rosters', () => {
+  res = call('espnImport', { t: T });
+  assert.match(sawCookie, /espn_s2=AEB%2Bxyz; SWID=\{ABCDEF12/);
+  const L = LH.league.load(), st = LH.league.state(), sd = LH.league.seasonDoc();
+  assert.strictEqual(L.teams.length, 12); assert.strictEqual(L.teams[0].name, 'ESPN Team 1'); assert.strictEqual(L.divisions.length, 2);
+  assert.strictEqual(L.settings.roster.slots.WR, 2); assert.strictEqual(L.settings.roster.slots.BN, 2); assert.strictEqual(L.settings.playoffs.teams, 6);
+  assert.strictEqual(L.settings.scoring.items[53], 1);
+  assert.strictEqual(L.settings.scoring.items[99], 2, 'sacks: ESPN keeps defense points under the D/ST spot');
+  assert.strictEqual(L.settings.scoring.items[128], 12, 'yards-allowed tier');
+  assert.ok(res.done.some(x => /by position/.test(x)), 'tight-end catch points: noted as not supported');
+  assert.strictEqual(Object.keys(sd.schedule).length, 14); assert.strictEqual(sd.schedule[1].length, 6);
+  assert.ok(sd.results[11] && !sd.results[12], 'results for finished weeks only');
+  assert.strictEqual(st.rosters.t3.length, 11); assert.strictEqual(st.rosters.t3.filter(e => e.slot === 'BN').length, 2);
+  assert.ok(!st.rosters.t11 || L.teams.some(t => t.id === 't11'));
+  assert.strictEqual(st.order.length, 12);
+});
+check('import: the commissioner is linked to their own ESPN team (by SWID)', () => assert.deepStrictEqual(call('me', { t: T }).me.teams, ['t5']));
+check('one time: a league imported before the defense fix gets its scoring from ESPN again', () => {
+  const lg = LH.league.load(); lg.settings.scoring.items = { 4: 4 }; LH.store.put('league', lg);      // as if imported by the old version
+  g.PropertiesService.getScriptProperties().deleteProperty('LH_FIX_DST');
+  const r1 = LH.jobs.tick(); assert.match(r1, /scoring copied from ESPN again/, r1);
+  assert.strictEqual(LH.league.load().settings.scoring.items[99], 2);
+  const r2 = LH.jobs.tick(); assert.ok(!/scoring copied/.test(r2), 'only once: ' + r2);
+});
+check('team logos: the 10-minute job keeps each ESPN picture (fetched with the ESPN codes) for everyone', () => {
+  const MY = 'https://mystique-api.fantasy.espn.com/apis/v1/domains/lm/images/abc';
+  LH.jobs.tick();
+  const t1 = LH.league.load().teams[0];
+  assert.strictEqual(t1.logo.type, 'stored'); assert.strictEqual(t1.logoFrom, MY);
+  const kept = call('logos', {}).logos.t1; assert.match(kept, /^data:image\/png;base64,/);
+  LH.api.changed(); assert.ok(JSON.parse(LH.api.doGet({ parameter: { a: 'boot' } }).getContent()).logoV > 0);
+  // a link set later: the commissioner's app can also fetch it and keep a small icon
+  LH.store.locked(() => { const lg = LH.league.load(); lg.teams[1].logo = { type: 'url', value: MY }; LH.store.put('league', lg); });
+  const f = call('logoFetch', { t: T, team: 't2' }); assert.strictEqual(f.type, 'image/png');
+  const data = 'data:image/png;base64,' + f.data, v = call('logoStore', { t: T, team: 't2', data }).v;
+  assert.strictEqual(LH.league.load().teams[1].logo.type, 'stored'); assert.strictEqual(call('logos', {}).logos.t2, data);
+  assert.throws(() => call('logoStore', { t: T, team: 't1', data: 'javascript:alert(1)' }), /couldn.t be saved/);
+  call('espnImport', { t: T, parts: ['teams'] }); assert.strictEqual(LH.league.load().teams[0].logo.type, 'stored', 'a new import keeps the kept logo');
+});
+check('the app loads after an import', () => { LH.api.changed(); const b = JSON.parse(LH.api.doGet({ parameter: { a: 'boot' } }).getContent()); assert.ok(b.ok, b.error); assert.strictEqual(b.teams.length, 12); });
+
+// ---- The mirror: copy a pickup, a drop-and-add, a trade and a lineup change from "ESPN"
+check('mirror: copies moves and lineups, and logs them', () => {
+  call('mirror', { t: T, on: true });
+  const st0 = LH.league.state();
+  const freeRB = byPos.RB.shift(), t2 = teams[1].roster.entries, t3 = teams[2].roster.entries, t4 = teams[3].roster.entries;
+  const dropped = t2[9].playerId; t2[9] = { playerId: freeRB, lineupSlotId: 20 };                     // team 2 drops a bench RB, adds a free agent
+  const tradeA = t3[10].playerId, tradeB = t4[10].playerId; t3[10].playerId = tradeB; t4[10].playerId = tradeA;   // teams 3 and 4 swap bench QBs
+  const r = call('mirror', { t: T, run: true });
+  const st = LH.league.state();
+  assert.ok(st.rosters.t2.some(e => e.id === freeRB) && !st.rosters.t2.some(e => e.id === dropped), 'pickup copied');
+  assert.ok(st.rosters.t3.some(e => e.id === tradeB) && st.rosters.t4.some(e => e.id === tradeA), 'trade copied');
+  assert.ok(r.log.length >= 2, 'logged');
+  assert.ok(st0.rosters.t2.some(e => e.id === dropped));
+});
+check('a league that plays on ESPN: copied exactly, and managers are sent to ESPN for changes', () => {
+  call('settings', { t: T, changes: { 'league.mode': 'espn' } });
+  const t6 = teams[5].roster.entries, t7 = teams[6].roster.entries;
+  const rb = t6.filter(e => e.lineupSlotId === 2)[0], bench = t6.filter(e => e.lineupSlotId === 20 && uni[e.playerId][1] === 'RB')[0];
+  rb.lineupSlotId = 20; bench.lineupSlotId = 2;                                                          // team 6 swaps two RBs
+  const bq = t7.filter(e => e.lineupSlotId === 20 && uni[e.playerId][1] === 'QB')[0], dropped = bq.playerId, freeQB = byPos.QB.shift();
+  bq.playerId = freeQB;                                                                                    // team 7 picks up a QB
+  call('mirror', { t: T, run: true });
+  const st = LH.league.state(), r6 = U.byKey(st.rosters.t6, 'id');
+  assert.strictEqual(r6[rb.playerId].slot, 'BN'); assert.strictEqual(r6[bench.playerId].slot, 'RB');
+  assert.ok(st.rosters.t7.some(e => e.id === freeQB) && !st.rosters.t7.some(e => e.id === dropped));
+  assert.ok(st.tx.some(x => x.team === 't7' && x.note === 'on ESPN' && x.adds.indexOf(freeQB) > -1), 'the pickup is in Activity');
+  const pw = call('addUser', { t: T, name: 'Manager Two', username: 'mgr2', team: 't2', password: 'secret234' });
+  const M = call('login', { login: 'mgr2', password: 'secret234' }).token;
+  assert.throws(() => call('lineup', { t: M, team: 't2', roster: st.rosters.t2 }), /plays on ESPN/);
+  assert.throws(() => call('add', { t: M, team: 't2', add: byPos.WR[0] }), /plays on ESPN/);
+  call('settings', { t: T, changes: { 'league.mode': 'standalone' } });
+});
+check('mirror: every 10 minutes around games, hourly otherwise', () => {
+  const at = (x) => new Date(x).getTime(), kick = at('2026-12-06T18:00:00Z');   // a Sunday 1 PM ET game
+  const clk = { current: 14, nfl: { weeks: { 14: { BUF: { at: kick }, KC: { at: kick + 3 * 3600e3 } } } } };
+  g.PropertiesService.getScriptProperties().setProperty('LH_MIRROR_AT', String(kick - 2 * 3600e3));
+  assert.strictEqual(LH.mirror.due(kick - 2 * 3600e3 + 10 * 60e3, clk), true, 'two hours before kickoff: every 10 minutes');
+  g.PropertiesService.getScriptProperties().setProperty('LH_MIRROR_AT', String(kick - 10 * 3600e3));
+  assert.strictEqual(LH.mirror.due(kick - 10 * 3600e3 + 10 * 60e3, clk), false, 'early morning: hourly');
+});
+check('mirror: without a schedule, Thursday noon to Monday', () => {
+  const at = (s) => new Date(s).getTime();
+  g.PropertiesService.getScriptProperties().setProperty('LH_MIRROR_AT', String(at('2026-12-03T17:00:00Z')));   // Thu noon ET
+  assert.strictEqual(LH.mirror.due(at('2026-12-03T17:10:00Z')), true);
+  g.PropertiesService.getScriptProperties().setProperty('LH_MIRROR_AT', String(at('2026-12-02T15:00:00Z')));   // Wed 10 AM ET
+  assert.strictEqual(LH.mirror.due(at('2026-12-02T15:10:00Z')), false); assert.strictEqual(LH.mirror.due(at('2026-12-02T16:00:00Z')), true);
+});
+console.log(failed ? '\n' + failed + ' check(s) failed' : '\nall checks passed');
+process.exit(failed ? 1 : 0);

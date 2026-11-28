@@ -1,0 +1,284 @@
+/*
+ * The app, part 3: This Week (Top Scores and every matchup, in the league site's own look), a matchup with both
+ * lineups side by side and the win probability, the player card, and another team's roster.
+ */
+(function () {
+  const LH = window.LH, U = LH.util, APP = window.APP, V = LH.live, esc = U.esc;
+  const NFL = { ARI: 'Arizona Cardinals', ATL: 'Atlanta Falcons', BAL: 'Baltimore Ravens', BUF: 'Buffalo Bills', CAR: 'Carolina Panthers', CHI: 'Chicago Bears',
+    CIN: 'Cincinnati Bengals', CLE: 'Cleveland Browns', DAL: 'Dallas Cowboys', DEN: 'Denver Broncos', DET: 'Detroit Lions', GB: 'Green Bay Packers', HOU: 'Houston Texans',
+    IND: 'Indianapolis Colts', JAX: 'Jacksonville Jaguars', KC: 'Kansas City Chiefs', LAC: 'Los Angeles Chargers', LAR: 'Los Angeles Rams', LV: 'Las Vegas Raiders',
+    MIA: 'Miami Dolphins', MIN: 'Minnesota Vikings', NE: 'New England Patriots', NO: 'New Orleans Saints', NYG: 'New York Giants', NYJ: 'New York Jets',
+    PHI: 'Philadelphia Eagles', PIT: 'Pittsburgh Steelers', SEA: 'Seattle Seahawks', SF: 'San Francisco 49ers', TB: 'Tampa Bay Buccaneers', TEN: 'Tennessee Titans',
+    WSH: 'Washington Commanders', FA: 'Free Agent' };
+  APP.NFL = NFL;
+  // Each matchup keeps its own color all week (in schedule order, the same six colors as the league site)
+  const COLORS = ['var(--mc-black)', '#cc0000', '#3d85c6', '#6aa84f', '#8e7cc3', '#e69138'];
+  const KIND = { final: 'Championship', third: 'Third Place', bracket: 'Playoffs', consolation: 'Consolation' };
+  const NBSP = ' ';
+
+  const score = (id) => (APP.state.boot.scores || {})[id] || { actual: 0, proj: 0, starters: [], bench: [] };
+  // A team is final once every starter's game is over (or the week has been closed)
+  const isDone = (sc) => !!sc.final || !!sc.done;
+  APP.scoreOf = score;
+  APP.winProb = (a, b) => V.winProb({ actual: a.actual, proj: a.proj, final: isDone(a), starters: (a.starters || []).filter(p => p.id) }, { actual: b.actual, proj: b.proj, final: isDone(b), starters: (b.starters || []).filter(p => p.id) });
+  const record = (id) => { const r = (APP.state.boot.standings || []).filter(x => x.id === id)[0]; return r && r.w + r.l + r.t ? r.w + '-' + r.l + (r.t ? '-' + r.t : '') : ''; };
+  const results = (A, B) => {
+    if (isDone(A) && isDone(B)) { const ra = A.actual > B.actual ? 'win' : A.actual < B.actual ? 'lose' : 'tie'; return [ra, ra === 'win' ? 'lose' : ra === 'lose' ? 'win' : 'tie', true]; }
+    return [A.proj > B.proj ? 'fav' : '', B.proj > A.proj ? 'fav' : '', false];
+  };
+  const noteFor = (sc, r) => r === 'win' ? 'Win' : r === 'lose' ? 'Loss' : r === 'tie' ? 'Tie' : isDone(sc) ? 'Final' : 'Projected ' + APP.pts(sc.proj);
+  const gameLabel = (g) => g.kind && g.kind !== 'regular' ? (g.kind === 'bracket' && g.round ? g.round : KIND[g.kind] || g.round || '') : '';
+  const colorOf = (g) => COLORS[Math.max(0, (APP.state.boot.games || []).indexOf(g)) % COLORS.length];
+
+  // ---- This Week
+  const side = (id, sc, result) => '<div class="side lg ' + result + '">' + APP.logo(id) + '<div><div class="tn">' + esc(APP.team(id).name) + '</div>' + APP.mgr(id) + '</div>' +
+    '<div class="score">' + APP.pts(sc.actual) + '</div><div class="note">' + noteFor(sc, result) + '</div></div>';
+  const matchCard = (g) => {
+    const A = score(g.a), B = score(g.b), r = results(A, B), label = [gameLabel(g), r[2] ? 'Final' : ''].filter(Boolean).join(', ');
+    return '<a class="card match" href="#m/' + esc(g.a) + '/' + esc(g.b) + '" style="--mc:' + colorOf(g) + '" aria-label="Matchup details for ' + esc(APP.team(g.a).name + ' vs ' + APP.team(g.b).name) + '">' +
+      side(g.a, A, r[0]) + '<div class="divider"><i></i>' + (label ? '<span>' + esc(label) + '</span><i></i>' : '') + APP.icon('chev', 'go') + '</div>' + side(g.b, B, r[1]) + '</a>';
+  };
+  // Top Scores: every team in a strip that slides on its own, by projection (by score once every team is final)
+  const topScores = (ids) => {
+    const all = ids.every(id => isDone(score(id)));
+    const order = ids.slice().sort((x, y) => all ? score(y).actual - score(x).actual : score(y).proj - score(x).proj);
+    const copy = (hidden) => order.map((id, i) => '<a class="tk" draggable="false" href="#m/' + esc(id) + '"' + (hidden ? ' tabindex="-1" aria-hidden="true"' : '') + '>' +
+      '<span class="tk-r">' + (i + 1) + '.</span><span class="tk-n">' + APP.logo(id, 'xs') + esc(APP.team(id).name) + '</span><span class="tk-s"><b>' + APP.pts(score(id).actual) + '</b>' +
+      (isDone(score(id)) ? '' : ' (Projected: ' + APP.pts(score(id).proj) + ')') + '</span></a>').join('');
+    APP.onScreen(APP.tickerStart);
+    return '<h2>Top Scores</h2><p class="lede">' + (all ? 'Sorted by score' : 'Sorted by projection') + '</p><div class="card ticker" id="ticker"><div class="tk-track">' + copy(false) + copy(true) + '</div></div>';
+  };
+  const offseason = () => {
+    const b = APP.state.boot, br = b.bracket, h = (b.history || [])[0], d = b.draft || {};
+    const parts = [];
+    if (br && br.champion) parts.push('<div class="card empty"><p><b>' + esc(b.league.season) + ' Champion: ' + esc(APP.team(br.champion).name) + '</b></p>' + (APP.team(br.champion).manager ? '<p class="sub">' + esc(APP.team(br.champion).manager) + '</p>' : '') + '</div>');
+    else if (h && (h.champion || [])[0]) parts.push('<div class="card empty"><p><b>' + esc(h.season) + ' Champion: ' + esc(h.champion[0].manager || h.champion[0].team) + '</b></p>' + (h.champion[0].manager ? '<p class="sub">' + esc(h.champion[0].team) + '</p>' : '') + '</div>');
+    if (d.when) parts.push('<div class="card empty"><p><b>Draft: ' + esc(U.when(d.when, { date: true })) + '</b></p><p class="sub"><a class="link" href="#draft">Go to the Draft</a></p></div>');
+    if (!parts.length) parts.push('<div class="card empty"><p><b>No games this week.</b></p><p class="sub">Scores and matchups show up here when the season starts.</p></div>');
+    return '<div class="matches">' + parts.join('') + '</div>';
+  };
+  APP.views.home = () => {
+    const b = APP.state.boot, wk = b.week, s = APP.settings(), my = APP.myTeam();
+    if (!wk.shown) return '<h1>' + (wk.current === null && Object.keys(b.results || {}).length ? 'Season Over' : 'Offseason') + '</h1><p class="lede">' + esc(b.league.season) + ' season</p>' + offseason();
+    const held = wk.current && wk.shown !== wk.current;
+    let html = '<h1>Week ' + wk.shown + '</h1><p class="lede">' + (wk.playoff ? 'Playoffs' : 'Regular Season') + '</p>';
+    if (held && s.display.holdLastWeek) html += '<div class="notice">Final scores. Week ' + wk.current + ' shows up here ' + U.DOW[s.display.holdDay] + ' at ' + ((s.display.holdHour % 12) || 12) + ' ' + (s.display.holdHour < 12 ? 'AM' : 'PM') + '.</div>';
+    if (wk.bestBall) html += '<div class="notice">Your bench counts this week. At the end of the week your best possible lineup is used, so a bench player who outscored a starter at a spot he can fill takes that spot.</div>';
+    const games = (b.games || []).slice();
+    const ids = U.uniq([].concat(...games.map(g => [g.a, g.b])));
+    if (ids.some(id => score(id).actual > 0 || score(id).proj > 0)) html += topScores(ids);
+    // your own matchup first, then the rest in schedule order
+    games.sort((x, y) => ((y.a === my || y.b === my) - (x.a === my || x.b === my)));
+    if (games.length) html += '<h2>Matchups</h2><p class="lede">Click matchup for further details</p><div class="matches">' + games.map(matchCard).join('') + '</div>';
+    else html += '<div class="card empty"><p><b>No matchups this week.</b></p></div>';
+    return html;
+  };
+
+  // ---- Ticker motion: slides on its own and pauses while touched (phones) or while the mouse is over it (computers),
+  // then resumes a few seconds later. Phones swipe it; computers scroll it sideways. With reduced motion it only moves by hand.
+  const SPEED = 30, RESUME = 3000;
+  const tk = { el: null, track: null, w: 0, pos: 0, vel: 0, last: 0, raf: 0, drag: null, hover: false, focus: false, resumeAt: 0, noClick: false };
+  const reduced = !!(window.matchMedia && matchMedia('(prefers-reduced-motion: reduce)').matches);
+  APP.tickerStart = () => {
+    const el = document.getElementById('ticker');
+    if (!el) { tk.el = null; return; }
+    if (el !== tk.el) { tk.el = el; tk.track = el.firstChild; bind(el); }
+    tk.drag = null; tk.hover = false; tk.focus = false; tk.vel = 0;
+    const items = tk.track.children, half = items.length / 2;
+    tk.w = half ? items[half].offsetLeft - items[0].offsetLeft : 0;
+    el.scrollLeft = 0; paint();
+    if (!tk.raf) { tk.last = 0; tk.raf = requestAnimationFrame(frame); }
+  };
+  const paint = () => { if (!tk.w || !tk.track) return; const x = ((tk.pos % tk.w) + tk.w) % tk.w; tk.track.style.transform = 'translate3d(' + (-x).toFixed(2) + 'px,0,0)'; };
+  const frame = (t) => {
+    tk.raf = 0;
+    if (!tk.el || !tk.el.isConnected) return;
+    const dt = tk.last ? Math.min(0.05, (t - tk.last) / 1000) : 0;
+    tk.last = t;
+    if (!tk.drag) {
+      if (Math.abs(tk.vel) > 20) { tk.pos += tk.vel * dt; tk.vel *= Math.pow(0.04, dt); }
+      else if (!reduced && !APP.prefs().still && !tk.hover && !tk.focus && Date.now() >= tk.resumeAt) tk.pos += SPEED * dt;
+    }
+    paint();
+    tk.raf = requestAnimationFrame(frame);
+  };
+  const bind = (el) => {
+    const hold = () => { tk.resumeAt = Date.now() + RESUME; };
+    el.addEventListener('pointerdown', (e) => { if (e.pointerType === 'mouse') return; tk.drag = { id: e.pointerId, x: e.clientX, pos: tk.pos, lastX: e.clientX, lastT: e.timeStamp, moved: 0 }; tk.vel = 0; tk.noClick = false; });
+    el.addEventListener('pointermove', (e) => {
+      const g = tk.drag; if (!g || e.pointerId !== g.id) return;
+      const dx = e.clientX - g.x;
+      if (!g.captured && Math.abs(dx) > 5) { g.captured = true; try { el.setPointerCapture(e.pointerId); } catch (err) {} }
+      if (!g.captured) return;
+      g.moved = Math.max(g.moved, Math.abs(dx));
+      const dtm = e.timeStamp - g.lastT;
+      if (dtm > 0) tk.vel = 0.8 * (-(e.clientX - g.lastX) / dtm * 1000) + 0.2 * tk.vel;
+      g.lastX = e.clientX; g.lastT = e.timeStamp; tk.pos = g.pos - dx; paint();
+    });
+    const end = (e) => { const g = tk.drag; if (!g || e.pointerId !== g.id) return; tk.drag = null; tk.noClick = g.moved > 5; if (e.type === 'pointercancel' || e.timeStamp - g.lastT > 90) tk.vel = 0; hold(); };
+    el.addEventListener('pointerup', end); el.addEventListener('pointercancel', end);
+    el.addEventListener('click', (e) => { if (tk.noClick) { e.preventDefault(); e.stopPropagation(); tk.noClick = false; } }, true);
+    el.addEventListener('wheel', (e) => {
+      let dx = e.deltaX, dy = e.deltaY;
+      if (e.shiftKey && !dx) { dx = dy; dy = 0; }
+      if (Math.abs(dx) <= Math.abs(dy)) return;
+      e.preventDefault(); tk.vel = 0; tk.pos += dx * (e.deltaMode === 1 ? 16 : e.deltaMode === 2 ? el.clientWidth : 1); paint(); hold();
+    }, { passive: false });
+    el.addEventListener('pointerenter', (e) => { if (e.pointerType === 'mouse') tk.hover = true; });
+    el.addEventListener('pointerleave', (e) => { if (e.pointerType === 'mouse') { tk.hover = false; hold(); } });
+    el.addEventListener('focusin', (e) => { let kb = false; try { kb = e.target.matches(':focus-visible'); } catch (err) {} const a = kb && e.target.closest('.tk'); if (a) { tk.focus = true; el.scrollLeft = 0; tk.pos = a.offsetLeft - 12; paint(); } });
+    el.addEventListener('focusout', () => { if (tk.focus) { tk.focus = false; hold(); } });
+  };
+
+  // ---- A matchup: both lineups side by side, spot by spot
+  APP.PCARDS = [];
+  const gameOf = (p) => APP.nflGame(p.tm);
+  const doneOf = (p, g) => g && g !== 'BYE' ? g.s === 'post' : !!p.started && Number(p.r) === 0;
+  // Under the points: the projection before kickoff and after the game, the live projection during it
+  const projOf = (p, g) => (g && g !== 'BYE' ? g.s === 'in' : p.started && Number(p.r) > 0) ? V.player(p) : U.num(p.p);
+  const cells = (p, sideCls, team) => {
+    if (!p || !p.id) return { who: '<div class="pl none ' + sideCls + '"><div class="pn">Empty</div><div class="pm">' + NBSP + '</div><div class="pg">' + NBSP + '</div><div class="ps">' + NBSP + '</div></div>',
+      pts: '<div class="pp ' + sideCls + '"><b class="dash">–</b><small>' + NBSP + '</small></div>' };
+    const g = gameOf(p), line = APP.gameLine(g), stats = p.started ? APP.statLine(p.pos, p.sa) : '';
+    const meta = [APP.pos(p.pos), p.tm].filter(Boolean).join(', ');
+    const cls = sideCls + (doneOf(p, g) ? ' done' : '');
+    const i = APP.PCARDS.push({ id: p.id, p, team }) - 1;
+    return {
+      who: '<div class="pl ' + cls + '" data-pc="' + i + '" role="button" tabindex="0" aria-label="' + esc(p.n) + ': player details"><div class="pn">' + esc(APP.short(p.n, p.pos)) + (p.inj ? '<span class="inj">' + esc(p.inj) + '</span>' : '') + '</div>' +
+        '<div class="pm">' + (esc(meta) || NBSP) + '</div><div class="pg' + (g && g.s === 'in' ? ' on' : '') + '">' + (line || NBSP) + '</div><div class="ps">' + (stats || '–') + '</div></div>',
+      pts: '<div class="pp ' + cls + '" data-pc="' + i + '">' + (p.started ? '<b>' + APP.pts(p.a) + '</b>' : '<b class="dash">–</b>') + '<small>' + APP.pts(projOf(p, g)) + '</small></div>'
+    };
+  };
+  const rows = (listA, listB, ta, tb) => {
+    let out = '';
+    for (let i = 0; i < Math.max(listA.length, listB.length); i++) {
+      const a = listA[i], b = listB[i], L = cells(a, 'L', ta), R = cells(b, 'R', tb);
+      const sk = (a && a.slot) || (b && b.slot) || 'BN';
+      out += '<div class="lr">' + L.who + L.pts + '<div class="sl">' + esc(sk === 'BN' ? 'BE' : APP.slot(sk)) + '</div>' + R.pts + R.who + '</div>';
+    }
+    return out;
+  };
+  // Shrinks any line that doesn't fit its column, then narrows its letters, so every player keeps exactly four lines
+  APP.fitLines = () => {
+    document.querySelectorAll('.lr .pl > div').forEach(el => {
+      el.style.fontSize = el.style.fontStretch = '';
+      if (el.scrollWidth <= el.clientWidth) return;
+      let size = parseFloat(getComputedStyle(el).fontSize), stretch = 100;
+      const floor = size * 0.8;
+      while (el.scrollWidth > el.clientWidth && size > floor) { size -= 0.5; el.style.fontSize = size + 'px'; }
+      while (el.scrollWidth > el.clientWidth && stretch > 80) { stretch -= 5; el.style.fontStretch = stretch + '%'; }
+    });
+  };
+  window.addEventListener('resize', () => { clearTimeout(APP._fit); APP._fit = setTimeout(APP.fitLines, 150); });
+  APP.views.m = (aId, bId) => {
+    const b = APP.state.boot, games = b.games || [];
+    let g = games.filter(x => (x.a === aId && (!bId || x.b === bId)) || (x.b === aId && (!bId || x.a === bId)))[0];
+    if (!g) { if (!bId) return APP.views.teamview(aId); g = { a: aId, b: bId, kind: 'regular' }; }
+    const A = score(g.a), B = score(g.b), r = results(A, B), wk = b.week.shown;
+    APP.state.title = APP.team(g.a).name + ' vs ' + APP.team(g.b).name;
+    APP.PCARDS = [];
+    const head = (id, sc, res, cls) => '<div class="mh-side ' + cls + ' ' + res + '">' + APP.logo(id) + '<div class="tn">' + esc(APP.team(id).name) + '</div>' +
+      '<div class="mg">' + esc([APP.team(id).manager, record(id)].filter(Boolean).join(' ')) + '</div><div class="mh-score">' + APP.pts(sc.actual) + '</div><div class="note">' + noteFor(sc, res) + '</div></div>';
+    let html = APP.back('#home', 'This Week') + '<div class="card mh" style="--mc:' + colorOf(g) + '"><div class="mh-grid">' + head(g.a, A, r[0], 'L') + head(g.b, B, r[1], 'R') + '</div>';
+    if (APP.settings().display.winProb && (A.starters.length || B.starters.length)) {
+      const pa = V.shownPct(APP.winProb(A, B), r[2]), fa = pa > 50 ? ' class="fav"' : '', fb = pa < 50 ? ' class="fav"' : '';
+      html += '<div class="wp"><b' + fa + '>' + pa + '%</b><div class="wpbar" role="img" aria-label="Win probability ' + pa + ' to ' + (100 - pa) + ' percent"><i' + fa + ' style="width:' + pa + '%"></i><i' + fb + ' style="width:' + (100 - pa) + '%"></i></div><b' + fb + '>' + (100 - pa) + '%</b></div>' +
+        '<div class="wpl">' + (gameLabel(g) ? esc(gameLabel(g)) + ', ' : '') + 'Win Probability</div>';
+    } else if (gameLabel(g)) html += '<div class="wpl">' + esc(gameLabel(g)) + ' (Week ' + wk + ')</div>';
+    html += '</div>';
+    if (A.bestBall) html += '<div class="notice" style="margin-top:12px">Your bench counts this week. Players move between starter and bench by their projection, and at the end the best possible lineup counts.</div>';
+    const ta = APP.team(g.a).name, tb = APP.team(g.b).name;
+    if (!A.starters.length && !B.starters.length) html += '<div class="card empty" style="margin-top:12px"><p class="sub">Player scores show up here after the next score update.</p></div>';
+    else html += '<div class="card lineup">' + rows(A.starters, B.starters, ta, tb) + (A.bench.length || B.bench.length ? '<div class="lsec">Bench' + (A.benchPts || B.benchPts ? ': ' + APP.pts(A.benchPts) + ' to ' + APP.pts(B.benchPts) : '') + '</div>' + rows(A.bench, B.bench, ta, tb) : '') + '</div>';
+    APP.onScreen(APP.fitLines);
+    APP.onScreen(APP.refreshCard);
+    return html;
+  };
+
+  // ---- Player card (click a player anywhere)
+  const photoUrl = (p) => {
+    const img = APP.isDef(p) ? (p.tm ? 'teamlogos/nfl/500/' + String(p.tm).toLowerCase() + '.png&w=152&h=152' : '') : Number(p.id) > 0 ? 'headshots/nfl/players/full/' + Number(p.id) + '.png&w=208&h=152' : '';
+    return img ? 'https://a.espncdn.com/combiner/i?img=/i/' + img : '';
+  };
+  const plain = (n) => { n = Math.round(U.num(n) * 100) / 100; return (n < 0 ? '−' : '') + Math.abs(n).toLocaleString('en-US', { maximumFractionDigits: 2 }); };
+  APP.findPlayer = (id) => {
+    const b = APP.state.boot;
+    for (const t of Object.keys(b.scores || {})) {
+      const sc = b.scores[t], hit = sc.starters.concat(sc.bench).filter(p => p && Number(p.id) === Number(id))[0];
+      if (hit) return Object.assign({ team: t, bench: sc.bench.indexOf(hit) > -1 }, hit);
+    }
+    const p = APP.player(id), owner = Object.keys(b.rosters || {}).filter(t => b.rosters[t].some(e => Number(e.id) === Number(id)))[0];
+    return Object.assign({ id: Number(id), team: owner || '' }, p);
+  };
+  const cardHtml = (p) => {
+    const b = APP.state.boot, s = APP.settings(), g = gameOf(p), def = APP.isDef(p), wk = b.week.shown || b.week.current || '';
+    const meta = [p.j ? '#' + p.j : '', APP.pos(p.pos), NFL[p.tm] || p.tm].filter(Boolean).join(', ');
+    const team = p.team ? APP.team(p.team).name + (p.bench ? ', Bench' : '') : (b.waivers || {})[p.id] ? 'On waivers until ' + U.when(b.waivers[p.id]) : 'Free agent';
+    const tiles = [['Week ' + wk, p.started ? APP.pts(p.a) : '–'], ['Projected', APP.pts(projOf(p, g))]];
+    const bye = ((b.nfl || {}).byes || {})[p.tm]; if (bye) tiles.push(['Bye Week', esc(bye)]);
+    const game = g === 'BYE' ? 'Bye Week' : APP.gameLine(g), stats = p.started ? APP.statLine(p.pos, p.sa) : '', photo = photoUrl(p);
+    const list = LH.scoring.breakdown(p.sa, s.scoring.items) || [];
+    const trs = list.map(r => '<tr><td>' + esc(LH.scoring.label(r[0])) + '</td><td class="num">' + (r[1] ? plain(r[2] / r[1]) : '–') + '</td><td class="num">' + plain(r[1]) + '</td>' +
+      '<td class="num' + (r[2] < 0 ? ' neg' : '') + '">' + (r[2] < 0 ? '−' + APP.pts(-r[2]) : APP.pts(r[2])) + '</td></tr>').join('');
+    const details = trs ? '<table class="pc-tbl"><thead><tr><th>Scoring Category</th><th class="num">Points Per</th><th class="num">#</th><th class="num">Score</th></tr></thead><tbody>' + trs +
+      '</tbody><tfoot><tr><td>Total</td><td></td><td></td><td class="num">' + APP.pts(p.a) + '</td></tr></tfoot></table>' : '<p class="sub">' + (p.started ? 'No scoring plays yet' : g === 'BYE' ? 'On a bye this week' : 'Hasn’t played yet this week') + '</p>';
+    const my = APP.myTeam(), free = !p.team, onEspn = APP.onEspn();
+    const acts = !onEspn && my && wk ? (free ? '<div class="btns"><button class="btn gold" data-act="addPlayer" data-id="' + p.id + '">' + ((b.waivers || {})[p.id] ? 'Claim' : 'Add') + '</button></div>'
+      : p.team !== my ? '<div class="btns"><button class="btn" data-go="#trades/new/' + esc(p.team) + '/' + p.id + '">Propose a Trade</button></div>' : '') : '';
+    return '<div class="pc-bg" data-pc-close></div><div class="pc" role="dialog" aria-modal="true" aria-labelledby="pc-name" tabindex="-1">' +
+      '<button type="button" class="pc-x" data-pc-close aria-label="Close">' + APP.icon('close') + '</button>' +
+      '<div class="pc-hd">' + (photo ? '<img src="' + esc(photo) + '" alt="" referrerpolicy="no-referrer" onerror="this.remove()">' : '') +
+      '<div class="pc-hi"><div class="pc-n" id="pc-name">' + esc(def ? APP.short(p.n, 'DST') : p.n) + '</div><div class="pc-m">' + esc(meta) + '</div><div class="pc-t">' + esc(team) + '</div>' +
+      (p.inj ? '<span class="pc-inj">' + esc(APP.injName(p.inj)) + '</span>' : '') + '</div></div>' +
+      '<div class="pc-tiles">' + tiles.map(t => '<div class="pc-tile" style="grid-column:span ' + (6 / tiles.length) + '"><b>' + t[1] + '</b><small>' + t[0] + '</small></div>').join('') + '</div>' +
+      (game ? '<div class="pc-game"><span class="k">Week ' + esc(wk) + '</span>' + game + (stats ? '<div class="ps2">' + stats + '</div>' : '') + '</div>' : '') + acts +
+      '<h3>Score Details</h3>' + details + '</div>';
+  };
+  let pcOpen = null;
+  APP.openCard = (id, from) => {
+    const p = APP.findPlayer(id);
+    pcOpen = { id: Number(id), from: from || null };
+    let el = document.getElementById('pcard');
+    if (!el) { el = document.createElement('div'); el.id = 'pcard'; document.body.appendChild(el); }
+    el.innerHTML = cardHtml(p);
+    document.body.style.overflow = 'hidden';
+    const box = el.querySelector('.pc'); if (box) box.focus({ preventScroll: true });
+  };
+  APP.closeCard = () => {
+    const el = document.getElementById('pcard'); if (!el || !el.innerHTML) return;
+    el.innerHTML = ''; document.body.style.overflow = '';
+    if (pcOpen && pcOpen.from && document.body.contains(pcOpen.from)) pcOpen.from.focus();
+    pcOpen = null;
+  };
+  // After new scores: the open card shows the same player's new numbers
+  APP.refreshCard = () => { if (pcOpen) { const el = document.getElementById('pcard'); if (el && el.innerHTML) el.innerHTML = cardHtml(APP.findPlayer(pcOpen.id)); } };
+  document.addEventListener('click', (e) => {
+    if (e.target.closest('[data-pc-close]')) { APP.closeCard(); return; }
+    const c = e.target.closest('[data-pc]');
+    if (c) { const x = APP.PCARDS[Number(c.getAttribute('data-pc'))]; if (x) APP.openCard(x.id, c); }
+  });
+  document.addEventListener('keydown', (e) => {
+    if (e.key === 'Escape') APP.closeCard();
+    if ((e.key === 'Enter' || e.key === ' ') && e.target.matches && e.target.matches('[data-pc][role="button"]')) { e.preventDefault(); const x = APP.PCARDS[Number(e.target.getAttribute('data-pc'))]; if (x) APP.openCard(x.id, e.target); }
+  });
+  APP.actions.card = (el) => APP.openCard(el.getAttribute('data-id'), el);
+
+  // ---- Another team: its lineup this week
+  APP.views.teamview = (id) => {
+    const b = APP.state.boot, sc = score(id), t = APP.team(id);
+    APP.state.title = t.name;
+    const row = (p) => {
+      if (!p || !p.id) return '<div class="item"><span class="slot">' + esc(APP.slot(p && p.slot)) + '</span><div class="faint">Empty</div><div></div></div>';
+      const g = gameOf(p);
+      return '<div class="item tap" data-act="card" data-id="' + p.id + '"><span class="slot">' + esc(APP.slot(p.slot)) + '</span><div><div class="tn">' + esc(p.n) + APP.injTag(p.inj) + '</div>' +
+        '<div class="t2">' + esc([APP.pos(p.pos), p.tm].filter(Boolean).join(', ')) + (g ? ', ' + APP.gameLine(g) : '') + '</div></div>' +
+        '<div class="val"><b>' + (p.started ? APP.pts(p.a) : '–') + '</b><small>' + APP.pts(projOf(p, g)) + '</small></div></div>';
+    };
+    const r = (b.standings || []).filter(x => x.id === id)[0];
+    return APP.back('#standings', 'Standings') + '<div class="tw" style="gap:14px">' + APP.logo(id, 'lg') + '<div><h1>' + esc(t.name) + '</h1><p class="lede" style="margin:4px 0 0">' + esc([t.manager, r ? record(id) + ', ' + APP.ordinal(r.rank) : ''].filter(Boolean).join(', ')) + '</p></div></div>' +
+      (b.week.shown ? '<h2>Week ' + b.week.shown + ': ' + APP.pts(sc.actual) + '</h2><p class="lede">Projected ' + APP.pts(sc.proj) + '</p>' : '<h2>Roster</h2>') +
+      '<div class="card list">' + (sc.starters.map(row).join('') || '<div class="item two"><div class="muted">No lineup yet.</div></div>') + '</div>' +
+      (sc.bench.length ? '<h3>Bench</h3><div class="card list">' + sc.bench.map(row).join('') + '</div>' : '') +
+      (APP.myTeam() && APP.myTeam() !== id && !APP.onEspn() ? '<div class="btns"><button class="btn" data-go="#trades/new/' + esc(id) + '">Propose a Trade</button><button class="btn" data-go="#messages/dm/' + esc(id) + '">Send a Message</button></div>' : APP.myTeam() && APP.myTeam() !== id ? '<div class="btns"><button class="btn" data-go="#messages/dm/' + esc(id) + '">Send a Message</button></div>' : '');
+  };
+})();

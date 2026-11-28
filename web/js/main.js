@@ -1,0 +1,285 @@
+/*
+ * The app, part 1: talking to the league's Google address, remembering who's signed in, the page frame (header and
+ * tabs), the league's look (colors, logo, icons), and moving between pages. Pages register themselves in APP.views.
+ */
+(function () {
+  const LH = window.LH, U = LH.util, C = window.LH_CONFIG || {};
+  const APP = window.APP = { views: {}, actions: {}, state: { boot: null, me: null, token: '', busy: false } };
+  const KEY = 'lh2_' + ((C.product || {}).id || 'app') + '_';
+  APP.C = C;
+
+  // ---- Saved on this device
+  APP.save = (k, v) => { try { if (v == null) localStorage.removeItem(KEY + k); else localStorage.setItem(KEY + k, JSON.stringify(v)); } catch (e) {} };
+  APP.load = (k) => { try { return JSON.parse(localStorage.getItem(KEY + k)); } catch (e) { return null; } };
+  APP.prefs = () => { try { return JSON.parse(localStorage.getItem('lh2_prefs') || '{}'); } catch (e) { return {}; } };
+  APP.setPrefs = (p) => { try { localStorage.setItem('lh2_prefs', JSON.stringify(Object.assign(APP.prefs(), p))); } catch (e) {} APP.applyLook(); };
+
+  // How the app reaches its league:
+  //   on a website: the league's Google address (built in, or given once in the link as ?api=… and remembered)
+  //   served by the league's own Google web app: straight through Google (google.script.run), no address needed
+  //   the demo: a made-up league kept in the page, where nothing is saved
+  const START = window.LH_START || {};
+  APP.selfHosted = !!(window.google && google.script && google.script.run);
+  APP.demo = !!C.demo;
+  // A value from the page's address (?setup=…, ?join=…); the Google web app passes them along in LH_START
+  APP.param = (k) => START[k] || new URLSearchParams(location.search).get(k) || '';
+  if (!APP.selfHosted && APP.param('api')) APP.save('api', APP.param('api'));
+  APP.apiUrl = () => APP.selfHosted ? 'google' : APP.demo ? 'demo' : C.api || APP.load('api') || '';
+  // The app's own address (with the league's Google address in it when it isn't built in, so a phone's home-screen
+  // copy of the app, which keeps its own storage, still knows which league to open)
+  APP.homeUrl = () => APP.selfHosted ? START.home || '' : location.origin + location.pathname + (C.api || APP.demo || !APP.apiUrl() ? '' : '?api=' + encodeURIComponent(APP.apiUrl()));
+  // After a sign-up link has done its job, the address goes back to the plain one
+  APP.cleanUrl = (hash) => { delete START.setup; delete START.join; if (APP.selfHosted || APP.demo) { location.hash = hash; return; } try { history.replaceState(null, '', APP.homeUrl() + hash); } catch (e) { location.hash = hash; } APP.render(); };
+  if (START.go && !location.hash) location.hash = '#' + String(START.go).replace(/^#/, '');
+  // A sign-in is kept on this device ("Keep me signed in"), or only until the browser closes
+  const sess = (k, v) => { try { if (v === undefined) return JSON.parse(sessionStorage.getItem(KEY + k)); if (v == null) sessionStorage.removeItem(KEY + k); else sessionStorage.setItem(KEY + k, JSON.stringify(v)); } catch (e) { return null; } };
+  APP.state.token = APP.load('token') || sess('token') || '';
+
+  // ---- Talking to the league
+  const offline = () => new Error('Couldn’t reach the league. Check your internet connection and try again.');
+  APP.send = (req) => {
+    if (APP.demo) return APP.demoAnswer(req);
+    if (APP.selfHosted) return new Promise((resolve, reject) => google.script.run.withSuccessHandler(t => { try { resolve(JSON.parse(t)); } catch (e) { reject(offline()); } }).withFailureHandler(() => reject(offline())).lhApi(JSON.stringify(req)));
+    return fetch(APP.apiUrl(), { method: 'POST', redirect: 'follow', headers: { 'Content-Type': 'text/plain;charset=utf-8' }, body: JSON.stringify(req) }).then(r => r.json(), () => { throw offline(); });
+  };
+  APP.api = (a, body) => {
+    if (!APP.apiUrl()) return Promise.reject(new Error('This app isn’t connected to a league yet.'));
+    return APP.send(Object.assign({ a, t: APP.state.token }, body || {}))
+      .then(r => { if (!r.ok) { if (/sign in again/.test(r.error || '')) APP.signedOut(); throw new Error(r.error || 'Something went wrong.'); } return r; });
+  };
+  // The league snapshot: fetch, with a JSONP fallback for browsers that block the normal request
+  const jsonp = (url) => new Promise((resolve, reject) => {
+    const cb = 'lhcb' + Date.now(), s = document.createElement('script');
+    window[cb] = (d) => { resolve(d); delete window[cb]; s.remove(); };
+    s.onerror = () => { reject(new Error('Couldn’t reach the league.')); s.remove(); };
+    s.src = url + (url.indexOf('?') > -1 ? '&' : '?') + 'a=boot&callback=' + cb;
+    document.head.appendChild(s);
+  });
+  APP.refresh = (quiet) => {
+    const url = APP.apiUrl();
+    if (!url) { APP.render(); return Promise.resolve(); }
+    APP.state.busy = true; if (!quiet) APP.paintStatus();
+    const get = APP.selfHosted || APP.demo ? APP.send({ a: 'boot' }) : fetch(url + (url.indexOf('?') > -1 ? '&' : '?') + 'a=boot', { redirect: 'follow' }).then(r => r.json()).catch(() => jsonp(url));
+    return get
+      .then(d => { if (d && d.ok) { APP.state.boot = d; APP.state.fetched = Date.now(); APP.save('boot', d); APP.state.err = ''; } else if (d && d.error) APP.state.err = d.error; })
+      .catch(e => { APP.state.err = e.message; })
+      .then(() => APP.state.token ? APP.api('me').then(r => { APP.state.me = r.me; APP.save('me', r.me); }).catch(() => {}) : null)
+      .then(() => APP.logos())
+      .then(() => { APP.state.busy = false; APP.render(); APP.schedule(); APP.makeLogos(); });
+  };
+  // Every minute while games are on, every 5 minutes otherwise (and right away when the app comes back on screen)
+  APP.schedule = () => {
+    clearTimeout(APP._timer);
+    const b = APP.state.boot, live = b && Object.keys((b.nfl || {}).games || {}).some(t => b.nfl.games[t].s === 'in');
+    APP._timer = setTimeout(() => APP.refresh(true), live ? 60000 : 300000);
+  };
+  document.addEventListener('visibilitychange', () => { if (!document.hidden && Date.now() - (APP.state.fetched || 0) > 45000) APP.refresh(true); });
+
+  // Team logos kept in the league: fetched once per change and saved on this device
+  APP.logos = () => {
+    const b = APP.state.boot, have = APP.load('logos') || {};
+    if (have.v) APP.state.logos = have.logos;
+    if (!b || !b.logoV || have.v === b.logoV) return Promise.resolve();
+    return APP.api('logos').then(r => { APP.state.logos = r.logos; APP.save('logos', { v: r.v, logos: r.logos }); }).catch(() => {});
+  };
+  // On the commissioner's device: logos that are links to pictures become small icons kept in the league (so ESPN's own
+  // pictures, and sites that block other sites, show for everyone). Runs quietly in the background.
+  APP.makeLogos = () => {
+    if (!APP.isCommish() || APP._making) return;
+    const b = APP.state.boot, tried = APP.load('logoTried') || {}, kept = APP.state.logos || {};
+    // pictures the league keeps at full size (the Google side copies them as they are) get made small too
+    const big = (b.teams || []).filter(t => t.logo && t.logo.type === 'stored' && String(kept[t.id] || '').length > 40000 && tried[t.id] !== 'big' + t.logo.value);
+    const todo = (b.teams || []).filter(t => t.logo && t.logo.type === 'url' && /^https?:/.test(t.logo.value) && tried[t.id] !== t.logo.value);
+    if (!todo.length && !big.length) return;
+    APP._making = true;
+    const icon = (type, b64) => new Promise(resolve => {
+      const img = new Image();
+      img.onload = () => { try { const n = 128, c = document.createElement('canvas'); c.width = c.height = n; const w = img.naturalWidth || n, h = img.naturalHeight || n, k = Math.min(n / w, n / h);
+        c.getContext('2d').drawImage(img, (n - w * k) / 2, (n - h * k) / 2, w * k, h * k); resolve(c.toDataURL('image/png')); } catch (e) { resolve(null); } };
+      img.onerror = () => resolve(null);
+      img.src = 'data:' + type + ';base64,' + b64;
+    });
+    let chain = Promise.resolve(), made = 0;
+    big.forEach(t => { chain = chain.then(() => { const m = String(kept[t.id]).match(/^data:([^;]+);base64,(.*)$/); return m ? icon(m[1], m[2]) : null; })
+      .then(data => data ? APP.api('logoStore', { team: t.id, data }).then(() => { made++; }) : null).catch(() => {}).then(() => { tried[t.id] = 'big' + t.logo.value; APP.save('logoTried', tried); }); });
+    todo.forEach(t => { chain = chain.then(() => APP.api('logoFetch', { team: t.id }).then(r => icon(r.type, r.data)).then(data => data ? APP.api('logoStore', { team: t.id, data }).then(() => { made++; }) : null)
+      .catch(() => {}).then(() => { tried[t.id] = t.logo.value; APP.save('logoTried', tried); })); });
+    chain.then(() => { APP._making = false; if (made) APP.refresh(true); });
+  };
+  APP.signedIn = (r, keep) => {
+    APP.state.token = r.token; APP.state.me = r.me;
+    if (keep === false) { sess('token', r.token); APP.save('token', null); } else { APP.save('token', r.token); sess('token', null); }
+    APP.save('me', r.me);
+  };
+  APP.signedOut = () => { APP.state.token = ''; APP.state.me = null; APP.save('token', null); sess('token', null); APP.save('me', null); };
+
+  // ---- Who am I, and which team am I looking at
+  APP.me = () => APP.state.me;
+  APP.isCommish = () => !!(APP.state.me && APP.state.me.role === 'commish');
+  APP.myTeam = () => {
+    const me = APP.state.me, b = APP.state.boot;
+    if (!me || !b) return null;
+    const pick = APP.load('team');
+    const mine = me.teams && me.teams.length ? me.teams : (me.role === 'commish' ? b.teams.map(t => t.id) : []);
+    return mine.indexOf(pick) > -1 ? pick : mine[0] || null;
+  };
+  APP.team = (id) => (APP.state.boot.teams || []).filter(t => t.id === id)[0] || { id, name: 'Team', logo: null };
+  APP.settings = () => LH.settings.normalize((APP.state.boot || {}).settings);
+  // A league that plays on ESPN: this app shows everything, and moves are made in the ESPN app
+  APP.onEspn = () => APP.settings().league.mode === 'espn';
+  APP.espnNote = (what) => '<div class="notice">Your league plays on ESPN, so ' + what + ' in the ESPN Fantasy app. Changes show up here within a few minutes.</div>';
+
+  // ---- The league's look: colors, light/dark, text size, and its logo as the tab icon and home-screen icon
+  APP.applyLook = () => {
+    const b = APP.state.boot, p = APP.prefs(), root = document.documentElement;
+    const s = b && b.settings ? b.settings : { brand: { color: (C.product || {}).color || '#ffb612', theme: 'auto', textSize: 'normal' } };
+    const theme = p.theme || s.brand.theme || 'auto';
+    if (theme === 'auto') root.removeAttribute('data-theme'); else root.setAttribute('data-theme', theme);
+    root.setAttribute('data-size', p.textSize || s.brand.textSize || 'normal');
+    const dark = theme === 'dark' || (theme === 'auto' && !(window.matchMedia && matchMedia('(prefers-color-scheme: light)').matches));
+    const color = s.brand.color || '#ffb612', bg = dark ? '#161c23' : '#eef1f4';
+    root.style.setProperty('--brand', color);
+    root.style.setProperty('--brand-text', LH.brand.readable(color, dark ? '#1e262f' : '#ffffff'));
+    root.style.setProperty('--on-brand', LH.brand.textOn(color));
+    // The league's own color in place of the gold (the gold itself keeps the league site's exact shades)
+    ['--gold', '--gold-text', '--on-gold'].forEach(k => root.style.removeProperty(k));
+    if (String(color).toLowerCase() !== '#ffb612') {
+      root.style.setProperty('--gold', color);
+      root.style.setProperty('--gold-text', LH.brand.readable(color, dark ? '#1e262f' : '#ffffff'));
+      root.style.setProperty('--on-gold', LH.brand.textOn(color));
+    }
+    const meta = document.querySelector('meta[name="theme-color"]'); if (meta) meta.setAttribute('content', bg);
+    if (!b || !b.settings) return;
+    const name = s.league.name, logo = s.brand.logo, short = s.brand.appName || name;
+    document.title = (APP.state.title ? APP.state.title + ' – ' : '') + name;
+    // the built-in icons already show the edition's own logo; only a league with its own logo needs new ones
+    const P = C.product || {};
+    if (C.api && JSON.stringify(logo) === JSON.stringify(P.logo) && color === P.color) return;
+    const href = LH.brand.dataUrl(logo, color);
+    const setLink = (rel, h) => { let l = document.querySelector('link[rel="' + rel + '"]'); if (!l) { l = document.createElement('link'); l.rel = rel; document.head.appendChild(l); } if (l.href !== h) l.href = h; };
+    if (APP._logoFor !== href) {
+      APP._logoFor = href;
+      setLink('icon', href);
+      APP.pngIcon(logo, color, 180).then(png => { if (png) setLink('apple-touch-icon', png); });
+      APP.pngIcon(logo, color, 512).then(png => {
+        const m = { name, short_name: short, start_url: APP.homeUrl(), display: 'standalone', background_color: bg, theme_color: bg, icons: png ? [{ src: png, sizes: '512x512', type: 'image/png' }] : [] };
+        setLink('manifest', URL.createObjectURL(new Blob([JSON.stringify(m)], { type: 'application/manifest+json' })));
+      });
+      const t = document.querySelector('meta[name="apple-mobile-web-app-title"]'); if (t) t.setAttribute('content', short);
+    }
+  };
+  // The logo as a PNG (phones want PNG home-screen icons)
+  APP.pngIcon = (logo, color, size) => new Promise(resolve => {
+    try {
+      const img = new Image(); img.crossOrigin = 'anonymous';
+      img.onload = () => { try { const c = document.createElement('canvas'); c.width = c.height = size; const x = c.getContext('2d'); x.fillStyle = color; x.fillRect(0, 0, size, size); x.drawImage(img, 0, 0, size, size); resolve(c.toDataURL('image/png')); } catch (e) { resolve(null); } };
+      img.onerror = () => resolve(null);
+      img.src = logo && logo.type === 'url' ? logo.value : 'data:image/svg+xml,' + encodeURIComponent(LH.brand.svg(logo, color, size).replace('rx="14"', 'rx="0"'));
+    } catch (e) { resolve(null); }
+  });
+
+  // ---- Pages
+  // Phones: a tab bar at the bottom. Computers: the same pages in the header (no bottom bar), like the league site.
+  const TABS = [['home', 'This Week', 'week'], ['team', 'My Team', 'team'], ['players', 'Players', 'players'], ['standings', 'Standings', 'standings'], ['more', 'More', 'more']];
+  const DESK = [['home', 'This Week'], ['team', 'My Team'], ['players', 'Players'], ['standings', 'Standings'], ['messages', 'Messages'], ['more', 'More']];
+  const OPEN = { login: 1, join: 1, forgot: 1, setup: 1, connect: 1, install: 1 };
+  APP.MORE = ['more', 'trades', 'draft', 'activity', 'money', 'settings', 'commish', 'install', 'history', 'rules', 'keepers', 'league'];
+  const SECTION = { m: 'home', teamview: 'standings', points: 'standings', playoffs: 'standings' };
+  APP.route = () => { const h = location.hash.replace(/^#/, ''); const parts = h.split('/'); return { name: parts[0] || 'home', args: parts.slice(1).map(decodeURIComponent) }; };
+  APP.go = (hash) => { if (location.hash === hash) APP.render(); else location.hash = hash; };
+  window.addEventListener('hashchange', () => { APP.closeDialog && APP.closeDialog(); APP.closeCard && APP.closeCard(); APP.render(); window.scrollTo(0, 0); });
+  // Things a page does once it's on screen (the Top Scores strip starts moving, long lines get fitted…)
+  APP.after = [];
+  APP.onScreen = (fn) => { APP.after.push(fn); };
+
+  APP.render = () => {
+    const b = APP.state.boot, r = APP.route();
+    APP.applyLook();
+    const el = document.getElementById('app');
+    const show = (html, tab) => { APP.after = APP.after || []; el.innerHTML = APP.frame(html, tab); const list = APP.after; APP.after = []; list.forEach(f => { try { f(); } catch (e) { console.error(e); } }); };
+    const qsSetup = APP.param('setup');
+    if (qsSetup && r.name !== 'setup') { location.hash = '#setup/' + qsSetup; return; }
+    APP.after = [];
+    if (!APP.apiUrl() && r.name !== 'setup') return show(APP.views.connect());
+    if (!b && !OPEN[r.name]) return show(APP.state.err ? '<div class="err">' + U.esc(APP.state.err) + '</div><button class="btn gold" data-act="reload">Try Again</button>' : '<div class="loading"><span class="spin"></span>Loading the league…</div>');
+    if (b && b.setup && r.name !== 'setup') return show('<h1>Almost Ready</h1><p class="lede">This league hasn’t been created yet. Open the link from the spreadsheet’s League menu (League, then Set Up) to create it.</p>');
+    if (!APP.state.token && !OPEN[r.name]) return show(APP.views.login());
+    if (APP.state.me && APP.state.me.mustChange && r.name !== 'settings') return show(APP.views.mustChange());
+    const view = APP.views[r.name] || APP.views.home;
+    let html;
+    APP.state.title = '';
+    try { html = view.apply(null, r.args); } catch (e) { console.error(e); html = '<div class="err">This page had a problem: ' + U.esc(e.message) + '</div>'; }
+    show(html, SECTION[r.name] || (APP.MORE.indexOf(r.name) > -1 ? 'more' : r.name));
+  };
+  const unreadCount = () => { const u = (APP.state.me || {}).unread || {}; return (u.board || 0) + (u.dms || 0); };
+  const dot = (n) => n ? '<span class="dot" aria-label="' + n + ' new">' + (n > 99 ? '99+' : n) + '</span>' : '';
+  APP.frame = (inner, tab) => {
+    const b = APP.state.boot, s = b && b.settings, P = C.product || {};
+    const color = s ? s.brand.color : P.color;
+    const logo = s ? s.brand.logo : P.logo;
+    const name = s ? s.league.name : P.name || 'League';
+    const signed = !!(APP.state.token && b && !b.setup);
+    const n = signed ? unreadCount() : 0;
+    const wk = b && b.week, draftLive = b && b.draft && b.draft.status === 'live';
+    const title = !b || b.setup ? '' : draftLive ? 'Draft' : wk && wk.shown ? 'Week ' + wk.shown : 'Offseason';
+    const updated = b && b.at ? 'Updated ' + APP.ago(b.at) : '';
+    const cur = (t) => tab === t ? ' aria-current="page"' : '';
+    const desk = signed ? '<nav class="desk-nav" aria-label="Pages">' + DESK.map(t => '<a href="#' + t[0] + '"' + cur(t[0]) + '>' + t[1] + (t[0] === 'messages' ? dot(n) : '') + '</a>').join('') + '</nav>' : '';
+    const bar = signed ? '<nav class="tabbar" aria-label="Pages">' + TABS.map(t => '<a href="#' + t[0] + '"' + (tab === t[0] || (t[0] === 'more' && tab === 'messages') ? ' aria-current="page"' : '') + '>' + APP.icon(t[2]) + t[1] + (t[0] === 'more' ? dot(n) : '') + '</a>').join('') + '</nav>' : '';
+    const banner = APP.demo ? '<div class="banner"><p><span>A demo with a made-up league. Look around: nothing you change is saved.</span>' + (P.docsUrl ? '<a href="' + U.esc(P.docsUrl) + '" target="_blank" rel="noopener">Set Up Your Own League</a>' : '') + '</p></div>' : APP.state.err && b ? '<div class="banner"><p><span>Couldn’t reach the league. Showing the scores from ' + U.esc(U.when(b.at)) + '.</span><button type="button" data-act="reload">Try Again</button></p></div>' : '';
+    return '<header class="top"><div class="top-in"><a class="brand" href="#home" aria-label="' + U.esc(name) + ' home"><img class="lg" alt="" src="' + U.esc(LH.brand.dataUrl(logo, color)) + '">' +
+      '<div class="wordmark">' + U.esc(name) + '<span>Fantasy Football</span></div></a>' + desk +
+      (title ? '<div class="status" id="status" aria-live="polite"><b>' + U.esc(title) + '</b><small>' + U.esc(updated) + '</small></div>' : '<div class="status"></div>') +
+      (b && !b.setup ? '<button class="refresh' + (APP.state.busy ? ' spin' : '') + '" type="button" data-act="reload" aria-label="Refresh">' + APP.icon('refresh') + '</button>' : '') + '</div></header>' +
+      banner + '<main id="main">' + inner + '</main>' + bar;
+  };
+  APP.paintStatus = () => { const btn = document.querySelector('.refresh'); if (btn) btn.classList.add('spin'); };
+
+  // ---- Clicks: data-go="#page" moves, data-act="name" runs APP.actions[name](element)
+  document.addEventListener('click', (e) => {
+    const go = e.target.closest('[data-go]');
+    if (go) { e.preventDefault(); APP.go(go.getAttribute('data-go')); return; }
+    const act = e.target.closest('[data-act]');
+    if (act && APP.actions[act.getAttribute('data-act')]) { e.preventDefault(); APP.actions[act.getAttribute('data-act')](act, e); }
+  });
+  document.addEventListener('submit', (e) => {
+    const f = e.target.closest('form[data-form]');
+    if (f && APP.forms[f.getAttribute('data-form')]) { e.preventDefault(); APP.forms[f.getAttribute('data-form')](f); }
+  });
+  document.addEventListener('change', (e) => { const c = e.target.closest('[data-change]'); if (c && APP.actions[c.getAttribute('data-change')]) APP.actions[c.getAttribute('data-change')](c, e); });
+  document.addEventListener('keydown', (e) => { if (e.key === 'Escape' && APP.closeDialog) APP.closeDialog(); });
+  APP.forms = {};
+  APP.actions.reload = () => APP.refresh();
+
+  // ---- The demo: answers from the made-up league kept in the page (demo-data.js); changes aren't saved
+  APP.demoAnswer = (req) => {
+    const D = window.LH_DEMO || { answers: {} }, A = D.answers || {}, a = req.a, copy = (x) => JSON.parse(JSON.stringify(x));
+    const ok = (x) => Promise.resolve(Object.assign({ ok: true }, copy(x)));
+    if (a === 'boot') return ok(Object.assign({}, A.boot, { at: Date.now() }));
+    if (a === 'login' || a === 'me') return ok({ token: 'demo', me: (A.me || {}).me });
+    if (a === 'dm') return ok({ with: req.with, msgs: (D.dms || {})[req.with] || [] });
+    if (a === 'players') {
+      let list = D.players || [];
+      if (req.pos) list = list.filter(p => p.pos === req.pos);
+      if (req.q) list = list.filter(p => p.n.toLowerCase().indexOf(String(req.q).toLowerCase()) > -1);
+      if (req.show !== 'all') list = list.filter(p => p.status === 'free' || p.status === 'waivers');
+      return ok({ players: list.slice(0, 100) });
+    }
+    if (a === 'logout') return ok({});
+    if (A[a]) return ok(A[a]);
+    return Promise.resolve({ ok: false, error: 'This is a demo, so changes aren’t saved. Set up your own league to try everything for real.' });
+  };
+
+  // ---- Start
+  APP.start = () => {
+    if (APP.demo && !APP.state.token) { APP.state.token = 'demo'; APP.state.me = ((window.LH_DEMO || {}).answers || {}).me ? window.LH_DEMO.answers.me.me : null; }
+    const saved = APP.load('boot');
+    if (saved && saved.ok) { APP.state.boot = saved; APP.state.me = APP.load('me'); }
+    APP.render();
+    APP.refresh(true);
+    if ('serviceWorker' in navigator && location.protocol === 'https:' && !APP.selfHosted && !APP.demo) navigator.serviceWorker.register('sw.js').catch(() => {});
+  };
+  const once = () => { if (APP._started) return; APP._started = true; APP.start(); };
+  document.addEventListener('DOMContentLoaded', once);
+  if (document.readyState !== 'loading') setTimeout(once, 0);
+})();

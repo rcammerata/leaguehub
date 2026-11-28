@@ -1,0 +1,287 @@
+/*
+ * League engine, part 8: player moves. Free-agent pickups, drops, waiver claims and processing, trades, pickup limits
+ * and fees, and commissioner moves. Everything works on the league's state object:
+ *   st.rosters  { teamId: [{ id, slot, at, how }] }
+ *   st.waivers  { playerId: { until, from, at, byeDrop: { team, week } } }   (players on waivers)
+ *   st.claims   [{ id, team, add, drop, bid, rank, at, status, note }]
+ *   st.trades   [{ id, from, to, give, get, dropFrom, dropTo, status, at, … }]
+ *   st.tx       [{ id, at, week, type, team, adds, drops, fee, by, note }]   (the transaction log)
+ *   st.faab     { teamId: dollars left }    st.order [teamIds] (waiver priority, first = first in line)
+ * ctx has info(id) → { n, pos, inj, tm }, locked(id) → game started this week, byeWeek(id), now, week, by (user id).
+ */
+(function (root) {
+  const LH = root.LH, U = LH.util, S = LH.settings, L = LH.lineup;
+  const M = LH.moves = {};
+
+  M.init = (st, s, teams) => {
+    st.rosters = st.rosters || {}; st.waivers = st.waivers || {}; st.claims = st.claims || []; st.trades = st.trades || []; st.tx = st.tx || [];
+    st.faab = st.faab || {}; st.order = st.order && st.order.length ? st.order : teams.map(t => t.id);
+    teams.forEach(t => { st.rosters[t.id] = st.rosters[t.id] || []; if (st.faab[t.id] == null) st.faab[t.id] = s.waivers.budget; });
+    return st;
+  };
+  M.owner = (st, pid) => { const ids = Object.keys(st.rosters); for (let i = 0; i < ids.length; i++) if (st.rosters[ids[i]].some(e => String(e.id) === String(pid))) return ids[i]; return ''; };
+  // The next time waivers are processed, at or after `ms` (every day at the league's hour, Eastern time)
+  M.nextRun = (s, ms) => { const p = U.et(ms); let t = U.etToMs(p.y, p.m, p.d, s.waivers.hour, 0); if (t < ms) t += U.DAY; return t; };
+  // 'free', 'waivers' or the team that has him
+  M.status = (st, s, pid, ctx) => {
+    const team = M.owner(st, pid);
+    if (team) return team;
+    const w = st.waivers[pid];
+    if (w && w.until > ctx.now) return 'waivers';
+    if (s.waivers.gameLock && ctx.locked(pid)) return 'waivers';   // his game started: no picking him up after he scored
+    return 'free';
+  };
+  M.waiverUntil = (st, s, pid, ctx) => {
+    const w = st.waivers[pid];
+    if (w && w.until > ctx.now) return w.until;
+    return s.waivers.gameLock && ctx.locked(pid) ? M.nextRun(s, ctx.weekEnds || ctx.now) : 0;
+  };
+
+  // ---- Checks shared by every way of adding a player
+  const fail = (msg) => { throw new Error(msg); };
+  const name = (ctx, pid) => (ctx.info(pid) || {}).n || 'That player';
+  M.checkRoster = (s, roster, ctx) => {
+    const active = roster.filter(e => e.slot !== 'IR');
+    const max = S.rosterSize(s);
+    if (active.length > max) fail('That would put you at ' + active.length + ' players. The most is ' + max + ' (plus IR), so pick someone to drop.');
+    const irMax = s.roster.slots.IR || 0;
+    if (roster.filter(e => e.slot === 'IR').length > irMax) fail('Your IR spots are full.');
+    const count = U.groupBy(active, e => (ctx.info(e.id) || {}).pos);
+    S.POSITIONS.forEach(p => { const lim = s.roster.limits[p]; if (lim && (count[p] || []).length > lim) fail('You can have at most ' + lim + ' ' + S.posLabel(s, p) + (lim === 1 ? '' : 's') + '.'); });
+  };
+  M.addsCount = (st, team, week) => {
+    const mine = st.tx.filter(t => t.team === team && (t.type === 'add' || t.type === 'claim') && !t.undone);
+    return { week: mine.filter(t => t.week === week).length, season: mine.length };
+  };
+  const checkLimits = (st, s, team, ctx) => {
+    const c = M.addsCount(st, team, ctx.week);
+    if (s.waivers.addsPerWeek && c.week >= s.waivers.addsPerWeek) fail('You’ve used all ' + s.waivers.addsPerWeek + ' pickups for this week.');
+    if (s.waivers.addsPerSeason && c.season >= s.waivers.addsPerSeason) fail('You’ve used all ' + s.waivers.addsPerSeason + ' pickups for the season.');
+  };
+  M.moveFee = (st, s, team) => {
+    if (!s.money.enabled || !s.money.moveFee) return 0;
+    return M.addsCount(st, team).season >= s.money.freeMoves ? s.money.moveFee : 0;
+  };
+  const checkDrop = (st, team, drop, ctx) => {
+    if (!drop) return;
+    if (M.owner(st, drop) !== team) fail(name(ctx, drop) + ' isn’t on your team anymore.');
+    if (ctx.locked(drop)) fail(name(ctx, drop) + '’s game has started, so he can’t be dropped until next week.');
+  };
+  const log = (st, ctx, t) => { const tx = Object.assign({ id: U.id('x'), at: ctx.now, week: ctx.week, by: ctx.by || '' }, t); st.tx.push(tx); return tx; };
+
+  // Drops a player: he goes on waivers. If he's a K or D/ST on his bye week and the league uses bye-week protection,
+  // his old team gets first dibs on him when he clears.
+  const release = (st, s, team, pid, ctx) => {
+    st.rosters[team] = st.rosters[team].filter(e => String(e.id) !== String(pid));
+    const p = ctx.info(pid) || {};
+    const until = s.waivers.days > 0 ? M.nextRun(s, ctx.now + s.waivers.days * U.DAY) : 0;
+    const bye = s.waivers.byeDrop && (p.pos === 'K' || p.pos === 'DST') && ctx.byeWeek && ctx.byeWeek(pid) === ctx.week;
+    if (until || bye) st.waivers[pid] = { until: Math.max(until, bye ? M.nextRun(s, ctx.now) : 0), from: team, at: ctx.now, byeDrop: bye ? { team, week: ctx.week } : null };
+    else delete st.waivers[pid];
+  };
+  const take = (st, team, pid, how, ctx) => { st.rosters[team].push({ id: Number(pid), slot: 'BN', at: ctx.now, how }); delete st.waivers[pid]; };
+
+  // ---- Free agent pickup (right away). Optionally drops someone in the same move.
+  M.addFree = (st, s, team, add, drop, ctx) => {
+    const status = M.status(st, s, add, ctx);
+    if (status === 'waivers') fail(name(ctx, add) + ' is on waivers. Put in a claim instead.');
+    if (status !== 'free') fail(name(ctx, add) + ' is already on a team.');
+    checkDrop(st, team, drop, ctx);
+    checkLimits(st, s, team, ctx);
+    const after = st.rosters[team].filter(e => String(e.id) !== String(drop)).concat([{ id: add, slot: 'BN' }]);
+    M.checkRoster(s, after, ctx);
+    const fee = M.moveFee(st, s, team);
+    if (drop) release(st, s, team, drop, ctx);
+    take(st, team, add, 'add', ctx);
+    return log(st, ctx, { type: 'add', team, adds: [Number(add)], drops: drop ? [Number(drop)] : [], fee });
+  };
+  M.drop = (st, s, team, drop, ctx) => {
+    checkDrop(st, team, drop, ctx);
+    release(st, s, team, drop, ctx);
+    return log(st, ctx, { type: 'drop', team, adds: [], drops: [Number(drop)], fee: 0 });
+  };
+
+  // ---- Waiver claims
+  M.claim = (st, s, team, add, drop, bid, ctx) => {
+    if (M.status(st, s, add, ctx) !== 'waivers') fail(name(ctx, add) + ' isn’t on waivers' + (M.owner(st, add) ? '.' : '. You can pick him up right away.'));
+    if (drop) checkDrop(st, team, drop, ctx);
+    if (st.claims.some(c => c.status === 'pending' && c.team === team && String(c.add) === String(add) && String(c.drop || '') === String(drop || ''))) fail('You already have that claim in.');
+    bid = s.waivers.type === 'faab' ? U.round(Number(bid) || 0, 0) : 0;
+    if (s.waivers.type === 'faab') {
+      if (bid < (s.waivers.zeroBids ? 0 : 1)) fail('Bids start at ' + U.money(s.waivers.zeroBids ? 0 : 1) + '.');
+      if (bid > U.num(st.faab[team])) fail('You only have ' + U.money(U.num(st.faab[team])) + ' left to bid.');
+    }
+    const mine = st.claims.filter(c => c.team === team && c.status === 'pending');
+    const c = { id: U.id('c'), team, add: Number(add), drop: drop ? Number(drop) : null, bid, rank: mine.length + 1, at: ctx.now, status: 'pending', by: ctx.by || '' };
+    st.claims.push(c);
+    return c;
+  };
+  M.cancelClaim = (st, team, id) => { const c = st.claims.filter(x => x.id === id && x.team === team && x.status === 'pending')[0]; if (!c) fail('That claim already went through or was canceled.'); c.status = 'cancelled'; return c; };
+  M.rankClaims = (st, team, ids) => { ids.forEach((id, i) => { const c = st.claims.filter(x => x.id === id && x.team === team)[0]; if (c) c.rank = i + 1; }); };
+
+  // Waiver priority for the 'reverse' type: each week it resets to the reverse of the standings
+  M.newWeek = (st, s, standings) => {
+    if (s.waivers.type === 'reverse' && standings && standings.length) st.order = standings.slice().reverse().map(r => r.id);
+  };
+
+  // Processes every claim on players whose waiver time is up. Returns what happened, for notifications.
+  M.processWaivers = (st, s, ctx) => {
+    const due = {};
+    st.claims.filter(c => c.status === 'pending').forEach(c => {
+      const w = st.waivers[c.add];
+      const locked = !w && s.waivers.gameLock && ctx.locked(c.add);
+      if ((w && w.until <= ctx.now) || (!w && !locked && !M.owner(st, c.add))) due[c.add] = true;
+    });
+    const results = [];
+    const order = () => st.order.slice();
+    const valid = (c) => {
+      if (c.status !== 'pending' || !due[c.add] || M.owner(st, c.add)) return false;
+      if (c.drop && M.owner(st, c.drop) !== c.team) { c.status = 'lost'; c.note = 'The player you were dropping is no longer on your team.'; results.push(c); return false; }
+      if (s.waivers.type === 'faab' && c.bid > U.num(st.faab[c.team])) { c.status = 'lost'; c.note = 'You no longer have enough left to bid that much.'; results.push(c); return false; }
+      try {
+        checkLimits(st, s, c.team, ctx);
+        M.checkRoster(s, st.rosters[c.team].filter(e => String(e.id) !== String(c.drop)).concat([{ id: c.add, slot: 'BN' }]), ctx);
+      } catch (e) { c.status = 'lost'; c.note = e.message; results.push(c); return false; }
+      return true;
+    };
+    const award = (c, why) => {
+      const fee = M.moveFee(st, s, c.team);
+      if (c.drop) release(st, s, c.team, c.drop, ctx);
+      take(st, c.team, c.add, 'claim', ctx);
+      if (s.waivers.type === 'faab') st.faab[c.team] = U.round(U.num(st.faab[c.team]) - c.bid, 2);
+      else { st.order = order().filter(t => t !== c.team).concat([c.team]); }
+      c.status = 'won'; c.note = why || ''; c.doneAt = ctx.now;
+      log(st, ctx, { type: 'claim', team: c.team, adds: [c.add], drops: c.drop ? [c.drop] : [], fee, bid: c.bid, by: c.by });
+      st.claims.forEach(o => { if (o !== c && o.status === 'pending' && String(o.add) === String(c.add)) { o.status = 'lost'; o.note = 'Another team got him.'; o.wonBy = c.team; results.push(o); } });
+      results.push(c);
+    };
+    // Bye-week protection first: the team that dropped its K or D/ST on his bye gets him back if it claimed him
+    Object.keys(due).forEach(pid => {
+      const w = st.waivers[pid], bd = w && w.byeDrop;
+      if (!bd) return;
+      const mine = st.claims.filter(c => String(c.add) === String(pid) && c.team === bd.team).sort((a, b) => a.rank - b.rank).filter(valid)[0];
+      if (mine) award(mine, 'Bye-week protection: you dropped him on his bye.');
+    });
+    // Then everyone else: FAAB by highest bid (ties to waiver priority), otherwise by waiver priority
+    for (let guard = 0; guard < 500; guard++) {
+      const open = st.claims.filter(valid);
+      if (!open.length) break;
+      let pick;
+      if (s.waivers.type === 'faab') {
+        const rankOf = (t) => order().indexOf(t);
+        open.sort((a, b) => (b.bid - a.bid) || (rankOf(a.team) - rankOf(b.team)) || (a.rank - b.rank) || (a.at - b.at));
+        // a team's own preference comes first: only its top-ranked open claim is in play
+        pick = open.filter(c => open.filter(o => o.team === c.team).sort((x, y) => x.rank - y.rank)[0] === c)[0];
+      } else {
+        const ord = order();
+        for (let i = 0; i < ord.length && !pick; i++) pick = open.filter(c => c.team === ord[i]).sort((a, b) => a.rank - b.rank)[0];
+      }
+      if (!pick) break;
+      award(pick);
+    }
+    Object.keys(due).forEach(pid => { if (st.waivers[pid] && st.waivers[pid].until <= ctx.now) delete st.waivers[pid]; });
+    return results;
+  };
+
+  // ---- Trades
+  M.propose = (st, s, from, to, give, get, ctx, opts) => {
+    if (!s.trades.allowed) fail('Trades are turned off in this league.');
+    if (s.trades.deadlineWeek && ctx.week > s.trades.deadlineWeek) fail('The trade deadline has passed.');
+    if (from === to) fail('Pick another team to trade with.');
+    give = (give || []).map(Number); get = (get || []).map(Number);
+    if (!give.length && !get.length) fail('Add at least one player.');
+    give.forEach(p => { if (M.owner(st, p) !== from) fail(name(ctx, p) + ' isn’t on your team.'); });
+    get.forEach(p => { if (M.owner(st, p) !== to) fail(name(ctx, p) + ' isn’t on their team.'); });
+    const t = { id: U.id('t'), from, to, give, get, dropFrom: (opts && opts.dropFrom) || [], dropTo: [], note: String((opts && opts.note) || '').slice(0, 300), status: 'offered', at: ctx.now, by: ctx.by || '', votes: {} };
+    M.tradeRosterCheck(st, s, t, ctx, true);
+    st.trades.push(t);
+    return t;
+  };
+  // Would both rosters still be legal? `partial` lets the other team's drops be chosen when they accept.
+  M.tradeRosterCheck = (st, s, t, ctx, partial) => {
+    const after = (team, out, inn, drops) => st.rosters[team].filter(e => out.indexOf(Number(e.id)) < 0 && drops.indexOf(Number(e.id)) < 0).concat(inn.map(id => ({ id, slot: 'BN' })));
+    try { M.checkRoster(s, after(t.from, t.give, t.get, t.dropFrom), ctx); } catch (e) { fail('You’d have too many players. Choose who to drop as part of the trade. (' + e.message + ')'); }
+    if (!partial) { try { M.checkRoster(s, after(t.to, t.get, t.give, t.dropTo), ctx); } catch (e) { fail('They’d have too many players and need to choose who to drop. (' + e.message + ')'); } }
+  };
+  M.respond = (st, s, team, id, accept, ctx, dropTo) => {
+    const t = st.trades.filter(x => x.id === id)[0];
+    if (!t || t.status !== 'offered') fail('That trade offer isn’t open anymore.');
+    if (t.to !== team) fail('That offer isn’t yours to answer.');
+    if (!accept) { t.status = 'rejected'; t.doneAt = ctx.now; return t; }
+    t.dropTo = (dropTo || []).map(Number);
+    t.dropTo.forEach(p => checkDrop(st, team, p, ctx));
+    M.tradeRosterCheck(st, s, t, ctx, false);
+    t.acceptedAt = ctx.now;
+    if (s.trades.review === 'commish') t.status = 'review';
+    else if (s.trades.review === 'vote') { t.status = 'review'; t.reviewUntil = ctx.now + s.trades.reviewHours * U.HOUR; }
+    else return M.processTrade(st, s, t, ctx);
+    return t;
+  };
+  M.cancelTrade = (st, team, id, ctx) => { const t = st.trades.filter(x => x.id === id)[0]; if (!t || t.from !== team || t.status !== 'offered') fail('That offer can’t be canceled now.'); t.status = 'cancelled'; t.doneAt = ctx.now; return t; };
+  M.vote = (st, s, team, id, veto, ctx) => {
+    const t = st.trades.filter(x => x.id === id)[0];
+    if (!t || t.status !== 'review' || s.trades.review !== 'vote') fail('That trade isn’t up for a vote.');
+    if (team === t.from || team === t.to) fail('Teams in the trade can’t vote on it.');
+    t.votes[team] = veto ? 'veto' : 'ok';
+    if (Object.keys(t.votes).filter(k => t.votes[k] === 'veto').length >= s.trades.vetoVotes) { t.status = 'vetoed'; t.doneAt = ctx.now; }
+    return t;
+  };
+  M.review = (st, s, id, approve, ctx) => {
+    const t = st.trades.filter(x => x.id === id)[0];
+    if (!t || (t.status !== 'review' && t.status !== 'waiting')) fail('That trade isn’t waiting for a decision.');
+    if (!approve) { t.status = 'vetoed'; t.doneAt = ctx.now; return t; }
+    return M.processTrade(st, s, t, ctx);
+  };
+  // Puts a trade through. A player whose game has already started this week finishes the week with his old team,
+  // so the trade waits until the week is over.
+  M.processTrade = (st, s, t, ctx) => {
+    const all = t.give.concat(t.get, t.dropFrom, t.dropTo);
+    if (all.some(p => ctx.locked(p))) { t.status = 'waiting'; t.note2 = 'Goes through when this week’s games are over (a player in it has already played).'; return t; }
+    t.give.forEach(p => { if (M.owner(st, p) !== t.from) fail(name(ctx, p) + ' isn’t on ' + t.from + ' anymore.'); });
+    t.get.forEach(p => { if (M.owner(st, p) !== t.to) fail(name(ctx, p) + ' isn’t on ' + t.to + ' anymore.'); });
+    M.tradeRosterCheck(st, s, t, ctx, false);
+    t.dropFrom.forEach(p => release(st, s, t.from, p, ctx));
+    t.dropTo.forEach(p => release(st, s, t.to, p, ctx));
+    const move = (p, a, b) => { const e = st.rosters[a].filter(x => Number(x.id) === p)[0]; st.rosters[a] = st.rosters[a].filter(x => Number(x.id) !== p); st.rosters[b].push({ id: p, slot: 'BN', at: ctx.now, how: 'trade' }); return e; };
+    t.give.forEach(p => move(p, t.from, t.to));
+    t.get.forEach(p => move(p, t.to, t.from));
+    const fee = s.money.enabled ? s.money.tradeFee : 0;
+    log(st, ctx, { type: 'trade', team: t.from, other: t.to, adds: t.get, drops: t.give.concat(t.dropFrom), fee, tradeId: t.id });
+    log(st, ctx, { type: 'trade', team: t.to, other: t.from, adds: t.give, drops: t.get.concat(t.dropTo), fee, tradeId: t.id, mirror: true });
+    t.status = 'done'; t.doneAt = ctx.now;
+    return t;
+  };
+  // Trades whose vote is over, and trades waiting for the week to end
+  M.settleTrades = (st, s, ctx) => {
+    const out = [];
+    st.trades.forEach(t => {
+      try {
+        if (t.status === 'review' && t.reviewUntil && t.reviewUntil <= ctx.now) out.push(M.processTrade(st, s, t, ctx));
+        else if (t.status === 'waiting') out.push(M.processTrade(st, s, t, ctx));
+      } catch (e) { t.status = 'failed'; t.note2 = e.message; out.push(t); }
+    });
+    return out.filter(t => t.status !== 'waiting' && t.status !== 'review');
+  };
+
+  // ---- Commissioner moves: no waivers, limits or fees. Every one is logged with a note.
+  M.commishMove = (st, s, team, adds, drops, ctx, note) => {
+    (drops || []).forEach(p => { if (M.owner(st, p) !== team) fail(name(ctx, p) + ' isn’t on that team.'); });
+    (adds || []).forEach(p => { const o = M.owner(st, p); if (o) st.rosters[o] = st.rosters[o].filter(e => Number(e.id) !== Number(p)); });
+    (drops || []).forEach(p => { st.rosters[team] = st.rosters[team].filter(e => Number(e.id) !== Number(p)); delete st.waivers[p]; });
+    (adds || []).forEach(p => take(st, team, p, 'commish', ctx));
+    return log(st, ctx, { type: 'commish', team, adds: (adds || []).map(Number), drops: (drops || []).map(Number), fee: 0, note: note || '' });
+  };
+  // Undoes a pickup or claim if the players are still where the move left them
+  M.undo = (st, s, txId, ctx) => {
+    const t = st.tx.filter(x => x.id === txId)[0];
+    if (!t || t.undone) fail('That move can’t be undone.');
+    if (t.type === 'trade') fail('To undo a trade, make the reverse trade as the commissioner.');
+    t.adds.forEach(p => { if (M.owner(st, p) !== t.team) fail(name(ctx, p) + ' isn’t on that team anymore, so this can’t be undone.'); });
+    t.drops.forEach(p => { if (M.owner(st, p)) fail(name(ctx, p) + ' has been picked up since, so this can’t be undone.'); });
+    t.adds.forEach(p => { st.rosters[t.team] = st.rosters[t.team].filter(e => Number(e.id) !== Number(p)); });
+    t.drops.forEach(p => take(st, t.team, p, 'commish', ctx));
+    if (t.type === 'claim' && s.waivers.type === 'faab') st.faab[t.team] = U.round(U.num(st.faab[t.team]) + U.num(t.bid), 2);
+    t.undone = true; t.undoneAt = ctx.now;
+    return log(st, ctx, { type: 'undo', team: t.team, adds: t.drops, drops: t.adds, fee: 0, note: 'Undid a move from ' + U.when(t.at, { date: true }) });
+  };
+})(typeof globalThis !== 'undefined' ? globalThis : this);

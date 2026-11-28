@@ -1,0 +1,186 @@
+// The app in a real browser (Chromium), on a phone-sized screen and a computer-sized one, against the stand-in Google
+// side with real ESPN data: create the league, draft, then open every page and try the main buttons. Fails on any
+// script error, a page that shows "This page had a problem", or a page wider than the screen.
+//   node tests/web_test.js [shotsDir]      (needs the internet for ESPN's data)
+const assert = require('assert'), fs = require('fs'), path = require('path'), os = require('os');
+const { chromium } = require('playwright');
+const dev = require('../tools/dev');
+const SHOTS = process.argv[2] || '';
+let failed = 0;
+const check = async (label, fn) => { try { await fn(); console.log('ok  ' + label); } catch (e) { failed++; console.log('FAIL ' + label + '\n     ' + String(e.stack || e.message).split('\n').slice(0, 5).join('\n     ')); } };
+
+(async () => {
+  const PRODUCT = require('./product');
+  const s = await dev.start({ product: PRODUCT.id, port: 8793 });
+  const LH = s.LH;
+  const call = (a, body) => { const r = JSON.parse(LH.api.doPost({ postData: { contents: JSON.stringify(Object.assign({ a }, body || {})) } }).getContent()); if (!r.ok) throw new Error(a + ': ' + r.error); return r; };
+  const browser = await chromium.launch();
+  const errors = [];
+  const watch = (page, who) => {
+    page.on('pageerror', e => errors.push(who + ' ' + e.message));
+    page.on('console', m => { if (m.type() === 'error' && !/fonts\.g|favicon|Failed to load resource/.test(m.text())) errors.push(who + ' console: ' + m.text()); });
+  };
+  const phone = await browser.newContext({ viewport: { width: 390, height: 844 }, deviceScaleFactor: 1, isMobile: true, hasTouch: true });
+  const page = await phone.newPage(); watch(page, 'phone');
+  const shot = async (p, name) => { if (SHOTS) { fs.mkdirSync(SHOTS, { recursive: true }); await p.screenshot({ path: path.join(SHOTS, name + '.png'), fullPage: true }); } };
+  const settle = (p) => p.waitForFunction(() => !document.querySelector('#main .loading') && !document.querySelector('[data-act="reload"] .spin'), null, { timeout: 30000 }).catch(() => {});
+  const visit = async (p, hash, name) => {
+    await p.evaluate(h => { location.hash = h; }, hash); await p.waitForTimeout(150); await settle(p);
+    const info = await p.evaluate(() => ({ problem: (document.querySelector('#main .err') || {}).textContent || '', wide: document.documentElement.scrollWidth - window.innerWidth, h1: (document.querySelector('#main h1') || {}).textContent || '' }));
+    await shot(p, name);
+    assert.ok(!/This page had a problem/.test(info.problem), hash + ': ' + info.problem);
+    assert.ok(info.wide <= 1, hash + ' is ' + info.wide + 'px wider than the screen');
+    return info;
+  };
+
+  await check('setup screen creates the league and signs the commissioner in', async () => {
+    await page.goto(s.url + '?setup=' + LH.setup.code());
+    await page.waitForSelector('form[data-form="setup"]');
+    await shot(page, '00-setup');
+    await page.fill('[name=name]', 'Pat Commish'); await page.fill('[name=username]', 'pat'); await page.fill('[name=password]', 'secret123');
+    if (!(await page.$('[name=mode]:checked'))) await page.check('[name=mode][value=standalone]');
+    if (!(await page.inputValue('[name=leagueName]'))) await page.fill('[name=leagueName]', 'Sunday Funday League');
+    await page.click('form[data-form="setup"] button[type=submit]');
+    await page.waitForFunction(() => location.hash === '#commish' && document.querySelector('#main h1') && /Commissioner/.test(document.querySelector('#main h1').textContent), null, { timeout: 60000 });
+    await settle(page);
+    await shot(page, '01-commish');
+  });
+  const T = await page.evaluate((k) => JSON.parse(localStorage.getItem(k) || '""'), 'lh2_' + PRODUCT.id + '_token');
+  const pw = {};
+  await check('managers and a full draft (made through the server)', async () => {
+    for (let i = 2; i <= 12; i++) pw['t' + i] = call('addUser', { t: T, name: 'Manager ' + i, username: 'mgr' + i, team: 't' + i }).password;
+    call('settings', { t: T, changes: { 'draft.clock': 0 } });
+    call('draftSetup', { t: T, order: Array.from({ length: 12 }, (_, i) => 't' + (i + 1)) });
+    call('draftControl', { t: T, action: 'start' });
+    const ranked = call('draftPlayers', { t: T }).ranked, uni = LH.data.universe(LH.league.load().settings.league.season).p;
+    for (let guard = 0; guard < 300; guard++) {
+      const d = call('draft', { t: T }).draft; if (d.status === 'done') break;
+      const cur = LH.draft.current(d);
+      call('draftPick', { t: T, team: cur.team, player: LH.draft.choose(d, LH.league.load().settings, cur.team, ranked, (id) => { const u = uni[id]; return u && { n: u[0], pos: u[1], tm: u[2] }; }), asCommish: true });
+    }
+    LH.api.changed();
+  });
+
+  const routes = ['#home', '#team', '#players', '#standings', '#standings/division', '#points', '#playoffs', '#more', '#trades', '#trades/new/t2', '#draft', '#draft/board', '#league', '#activity', '#money', '#settings', '#install', '#teamview/t2', '#history', '#rules', '#keepers', '#messages', '#messages/dm', '#messages/dm/t2', '#commish/season',
+    '#commish', ...LH.settings.SECTIONS.map(x => '#commish/' + x.id), '#commish/teams', '#commish/managers', '#commish/moves', '#commish/process', '#commish/games', '#commish/payments', '#commish/announce', '#commish/espn', '#commish/status'];
+  await page.reload(); await settle(page);
+  await check('a matchup page opens from This Week', async () => {
+    await visit(page, '#home', '10-home');
+    await page.click('#main a.match'); await settle(page);
+    const h = await page.evaluate(() => location.hash); assert.match(h, /^#m\//);
+    await visit(page, h, '11-matchup');
+  });
+  for (const r of routes) await check('phone: ' + r, () => visit(page, r, 'p-' + r.slice(1).replace(/\//g, '_')));
+
+  // ---- Buttons
+  await check('player card opens from a matchup', async () => {
+    await visit(page, '#home', 'home');
+    await page.click('#main a.match'); await settle(page);
+    await page.click('#main .lr .pl[data-pc]'); await page.waitForSelector('#pcard .pc', { timeout: 5000 });
+    await shot(page, '20-card'); await page.keyboard.press('Escape');
+    assert.ok(!(await page.$('#pcard .pc')), 'Escape closes the card');
+  });
+  await check('lineup: tap a player, then a spot (or get a plain reason)', async () => {
+    await visit(page, '#team', 'team');
+    const free = page.locator('#main [data-act="moveStart"]:not(:has(.lock))');
+    if (!(await free.count())) return;
+    await free.first().click(); await page.waitForSelector('#main [data-act="moveTo"]', { timeout: 5000 });
+    await shot(page, '22-moving');
+    await page.locator('#main [data-act="moveTo"]').first().click(); await page.waitForTimeout(1500); await settle(page);
+    await shot(page, '23-moved');
+  });
+  await check('players: search and the add dialog', async () => {
+    await visit(page, '#players', 'players');
+    await page.waitForSelector('#main [data-act="addStart"]', { timeout: 60000 });
+    await page.click('#main [data-act="addStart"]'); await page.waitForSelector('form[data-form="addGo"]');
+    await shot(page, '21-add'); await page.keyboard.press('Escape');
+  });
+  await check('commissioner: a settings section saves', async () => {
+    const before = LH.league.load().settings.waivers.type;
+    await visit(page, '#commish/waivers', 'cw');
+    await page.click('form[data-form="settings"] button[type=submit]'); await page.waitForTimeout(500);
+    assert.strictEqual(LH.league.load().settings.waivers.type, before);
+  });
+  await check('commissioner: make a login, then that manager signs in and picks a password', async () => {
+    const ctx2 = await browser.newContext({ viewport: { width: 390, height: 844 } }); const p2 = await ctx2.newPage(); watch(p2, 'manager');
+    await p2.goto(s.url + '#login'); await p2.waitForSelector('form[data-form="login"]');
+    await p2.fill('[name=login]', 'mgr2'); await p2.fill('[name=password]', pw.t2); await p2.click('form[data-form="login"] button');
+    await p2.waitForSelector('form[data-form="newpw"]', { timeout: 20000 }); await shot(p2, '30-mustchange');
+    await p2.fill('[name=password]', 'newpass2'); await p2.click('form[data-form="newpw"] button'); await p2.waitForTimeout(800); await settle(p2);
+    const h1 = await p2.evaluate(() => (document.querySelector('#main h1') || {}).textContent); assert.ok(!/New Password/.test(h1), h1);
+    await visit(p2, '#home', '31-mgr-home'); await visit(p2, '#team', '32-mgr-team');
+    const more = await visit(p2, '#more', '33-mgr-more'); assert.ok(!(await p2.$('[data-go="#commish"]')), 'a manager should not see the commissioner screen');
+    await ctx2.close();
+  });
+
+  await check('team logos: a picture link becomes an icon kept in the league (on the commissioner\'s device, by itself)', async () => {
+    LH.store.locked(() => { const lg = LH.league.load(); lg.teams[2].logo = { type: 'url', value: 'https://a.espncdn.com/i/teamlogos/nfl/500/pit.png' }; LH.store.put('league', lg); });
+    LH.api.changed();
+    await page.evaluate(() => { localStorage.removeItem(Object.keys(localStorage).filter(k => /logoTried$/.test(k))[0] || 'x'); });
+    await page.reload(); await settle(page);
+    for (let i = 0; i < 40 && LH.league.load().teams[2].logo.type !== 'stored'; i++) await page.waitForTimeout(500);
+    assert.strictEqual(LH.league.load().teams[2].logo.type, 'stored', 'the logo was kept');
+    await page.waitForTimeout(1500); await visit(page, '#standings', 'logos');
+    const src = await page.evaluate(() => [...document.querySelectorAll('#main img.tl')].map(i => i.getAttribute('src')).filter(x => /^data:image\/png/.test(x)).length);
+    assert.ok(src >= 1, 'the stored icon shows');
+  });
+
+  // ---- A computer-sized screen
+  const desk = await browser.newContext({ viewport: { width: 1280, height: 900 } });
+  const dp = await desk.newPage(); watch(dp, 'desktop');
+  await dp.goto(s.url); await dp.evaluate(([k, t]) => { localStorage.setItem(k, JSON.stringify(t)); }, ['lh2_' + PRODUCT.id + '_token', T]); await dp.reload(); await settle(dp);
+  for (const r of ['#home', '#team', '#players', '#standings', '#draft', '#commish', '#settings']) await check('computer: ' + r, () => visit(dp, r, 'd-' + r.slice(1).replace(/\//g, '_')));
+
+  await check('computer: the pages are in the header, with no tab bar at the bottom', async () => {
+    await visit(dp, '#home', 'd-home2');
+    const v = await dp.evaluate(() => ({ bar: !!document.querySelector('.tabbar') && getComputedStyle(document.querySelector('.tabbar')).display, desk: getComputedStyle(document.querySelector('.desk-nav')).display }));
+    assert.strictEqual(v.bar, 'none'); assert.strictEqual(v.desk, 'flex');
+  });
+  await check('phone: the tab bar shows and the header menu doesn\'t', async () => {
+    await visit(page, '#home', 'p-home2');
+    const v = await page.evaluate(() => ({ bar: getComputedStyle(document.querySelector('.tabbar')).display, desk: getComputedStyle(document.querySelector('.desk-nav')).display }));
+    assert.strictEqual(v.bar, 'flex'); assert.strictEqual(v.desk, 'none');
+  });
+  await check('messages: post on the board, reply, and message a team', async () => {
+    await visit(page, '#messages', 'msg0');
+    await page.waitForSelector('form[data-form="postBoard"] textarea');
+    await page.fill('form[data-form="postBoard"] textarea', 'Good luck this week, everyone'); await page.click('form[data-form="postBoard"] button[type=submit]');
+    await page.waitForSelector('.post .txt', { timeout: 20000 });
+    await page.click('[data-act="replyTo"]'); await page.fill('form[data-form="postReply"] textarea', 'Thanks!'); await page.click('form[data-form="postReply"] button[type=submit]');
+    await page.waitForSelector('.reply .txt', { timeout: 20000 }); await shot(page, '40-board');
+    await visit(page, '#messages/dm/t2', 'msg1');
+    await page.waitForSelector('form[data-form="postDm"] textarea'); await page.fill('form[data-form="postDm"] textarea', 'Want to trade?'); await page.click('form[data-form="postDm"] button[type=submit]');
+    await page.waitForSelector('.bub.me', { timeout: 20000 }); await shot(page, '41-dm');
+    const d = LH.extras.msgs(); assert.strictEqual(d.board.length, 1); assert.strictEqual(d.board[0].replies.length, 1); assert.strictEqual(Object.keys(d.dms).length, 1);
+  });
+  await check('sign in: "Keep me signed in" off keeps the sign-in only for this visit', async () => {
+    const ctx3 = await browser.newContext({ viewport: { width: 390, height: 844 } }); const p3 = await ctx3.newPage(); watch(p3, 'keep');
+    await p3.goto(s.url + '#login'); await p3.waitForSelector('form[data-form="login"]');
+    await p3.fill('[name=login]', 'mgr2'); await p3.fill('[name=password]', 'newpass2'); await p3.uncheck('[name=keep]'); await p3.click('form[data-form="login"] button');
+    await p3.waitForTimeout(1500);
+    const where = await p3.evaluate((k) => ({ local: localStorage.getItem(k), session: sessionStorage.getItem(k) }), 'lh2_' + PRODUCT.id + '_token');
+    assert.ok(!where.local && where.session, JSON.stringify(where));
+    await ctx3.close();
+  });
+  // Editions whose league's own Google web app serves the app: the page works on its own, with requests going
+  // through Google (google.script.run) instead of the internet address
+  if (LH.APP_PAGE) await check('self-hosted: the page from the league\'s Google web address signs in and shows the league', async () => {
+    const ctx4 = await browser.newContext({ viewport: { width: 390, height: 844 } }); const p4 = await ctx4.newPage(); watch(p4, 'selfhost');
+    await p4.exposeFunction('__lhApi', (body) => JSON.stringify(LH.api.call(JSON.parse(body))));
+    await p4.addInitScript(() => {
+      const run = { withSuccessHandler(f) { const r = Object.create(run); r._s = f; r._f = this._f; return r; }, withFailureHandler(f) { const r = Object.create(run); r._f = f; r._s = this._s; return r; }, lhApi(b) { window.__lhApi(b).then(this._s, this._f); } };
+      window.google = { script: { run } };
+    });
+    const html = LH.api.doGet({ parameter: { go: 'standings' } }).getContent();
+    await p4.route('https://selfhost.test/**', r => r.fulfill({ status: 200, contentType: 'text/html', body: html }));
+    await p4.goto('https://selfhost.test/exec'); await p4.waitForSelector('form[data-form="login"]', { timeout: 20000 });
+    await p4.fill('[name=login]', 'mgr2'); await p4.fill('[name=password]', 'newpass2'); await p4.click('form[data-form="login"] button');
+    await p4.waitForSelector('#main a.match', { timeout: 30000 }); await shot(p4, '50-selfhost');
+    assert.ok(await p4.evaluate(() => window.APP.selfHosted), 'it knows it runs inside the Google web app');
+    await ctx4.close();
+  });
+  await check('no script errors anywhere', () => assert.deepStrictEqual(errors, []));
+  await browser.close(); s.server.close();
+  console.log(failed ? '\n' + failed + ' check(s) failed' : '\nall checks passed');
+  process.exit(failed ? 1 : 0);
+})().catch(e => { console.error(e); process.exit(1); });

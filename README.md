@@ -1,0 +1,86 @@
+<a href="https://rcammerata.github.io/leaguehub/demo/"><img src="docs/images/social-preview.png" width="100%" alt="League Hub: run your fantasy football league, or add it to your ESPN league. Draft, lineups, waivers and trades, live scores, money."></a>
+
+**League Hub runs your whole fantasy football league:** the draft, lineups, waivers, trades, live scores, a message board, and league money, in an app your league opens on their phones. It's free, it runs in your own Google account, and there's no website to host and no code to write. Setup takes about 10 minutes.
+
+Or keep playing on ESPN and add League Hub alongside for live win chances, money, history, and more.
+
+**[Try the Demo](https://rcammerata.github.io/leaguehub/demo/)** | **[Set it Up](docs/setup.md)** | [Every Setting](docs/settings.md) | [All Guides](#guides)
+
+<p>
+  <img src="docs/images/phone-week.png" width="240" alt="This Week: every matchup with live scores, Projected points, and win chances">
+  <img src="docs/images/phone-matchup.png" width="240" alt="A matchup: both lineups side by side">
+  <img src="docs/images/phone-team.png" width="240" alt="My Team: tap a player, then tap where he should go">
+</p>
+
+## Two Ways to Use It
+
+| | **Run your league here** | **Keep playing on ESPN** |
+| --- | --- | --- |
+| Draft, lineups, pickups, waivers, trades | In League Hub | On ESPN |
+| Live scores, win chances, standings, playoffs | Yes | Yes |
+| Message board, money, history, your own rules | Yes | Yes |
+| Who needs an ESPN account | Nobody | Everyone (as now) |
+
+You can bring your ESPN league in either way: settings, scoring, teams, schedule, rosters, and results so far. See [Leagues on ESPN](docs/espn.md).
+
+## What Your League Gets
+
+- **This Week**: every matchup with live scores, Projected points that follow the game clock, and a win probability, plus a Top Scores strip.
+- **Matchups**: both lineups side by side with each player's game, stat line, injury tag, points, and projection. Click a player for his card: photo, score details, and bye week.
+- **My Team**: tap a player, then tap where he should go. **Set My Best Lineup** in one tap, or turn on automatic lineups and never start a player who's out or on a bye.
+- **Players**: search, filter by position, add free agents, and put in waiver claims (with a drop and a bid when needed).
+- **Trades**: offers, counteroffers by tapping players, commissioner approval or league votes, and a deadline if you want one.
+- **The Draft**: snake, same order every round, third-round reversal, or auction. Live on everyone's phones with a pick clock and queues, or in person with the commissioner typing picks.
+- **Keepers**: what each player would cost to keep (by the round he was drafted), picking next season's keepers once the season is over, and keeper fees.
+- **Messages**: a league-wide message board with replies, and direct messages to any team, with phone or email alerts for whoever wants them.
+- **Standings, Points, and Playoffs**: divisions, tiebreakers, byes, re-seeding, a third-place game, and an optional extra game against the league median.
+- **League History and League Rules**: champions and the points race for every season (add past seasons yourself), and the rules written from your settings, with what every stat is worth.
+- **Money** (optional): entry and keeper fees, pickup and trade fees, weekly prizes, payouts, and who has paid.
+- **Your rules**: about 60 settings, from lineup spots and every scoring stat to waiver type, bye-week drop protection, and playoff weeks where the bench counts. [Every setting](docs/settings.md).
+- **Your look**: your league's colors and logo. Managers pick their own team logos (letters, an emoji, an icon, or a picture link).
+- **Logins people manage themselves**: invite links, forgotten-password codes by email, temporary passwords from the commissioner, and "Keep me signed in."
+- **Easy to read**: three text sizes, light and dark mode, and plain words everywhere. On a computer the pages are across the top; on a phone, at the bottom.
+
+## What You Need
+
+- A Google account (a free Gmail account is fine). Only the commissioner needs one.
+- About 10 minutes on a computer. After that, everything (rules, teams, managers, the draft) is done in the app, on a phone or a computer.
+
+## Set it Up
+
+Every click is in **[the setup guide](docs/setup.md)**. In short:
+
+1. Make a Google Sheet ([sheets.new](https://sheets.new)), open **Extensions**, then **Apps Script**, and paste [Loader.gs](dist/Loader.gs).
+2. **Deploy** it as a web app (Execute as: Me, Who has access: Anyone).
+3. Back in the sheet, click **League**, then **Set up**, and create your league. (No **League** menu? In Apps Script, pick **lhSetup** in the list at the top and click **Run**, then go back to the sheet, reload it, and click **League**, then **Set up**.)
+4. That web app's address is your league's app. **League**, then **Get the app link** shows it, with a short link to send your league.
+
+## Guides
+
+| Guide | What's in It |
+| --- | --- |
+| [Setup](docs/setup.md) | Every step, including Google's "unverified app" screen |
+| [Your League's Link](docs/your-link.md) | The app's address, a short link, and putting it on phones |
+| [Every Setting](docs/settings.md) | Every rule and option the commissioner can change |
+| [Leagues on ESPN](docs/espn.md) | Bringing your ESPN league in, keeping play on ESPN, private league codes |
+| [Phones and Notifications](docs/phones.md) | The home-screen app, email, and phone notifications |
+| [Troubleshooting](docs/troubleshooting.md) | What to do when something doesn't look right |
+| [How it Works](docs/how-it-works.md) | The parts, the 10-minute timer, scores and win chances, Google's limits, privacy |
+| [Development](docs/development.md) | The code, the tests, the demo, and how a version is built |
+
+## Privacy
+
+- League Hub runs in **your** Google account: there's no League Hub server, no League Hub website, and no League Hub account. Your league's data stays in your Google Sheet.
+- Passwords are never stored, only a salted fingerprint. ESPN codes stay in the script's private storage and only ever go to ESPN.
+- Anyone with your league's link can see scores, standings, and rosters. Making changes needs a login, and messages are only for people signed in. Manager names can be shortened ("Jordan B.") or hidden.
+- League Hub can only open the spreadsheet it's in, and it never sees your ESPN password.
+
+## Good to Know
+
+- NFL stats and schedules come from ESPN's public data, read the same way ESPN's own website does. ESPN doesn't document it or promise it won't change. If ESPN changes something, League Hub may need an update (it updates itself).
+- Google limits what a free account's scripts can do each day. League Hub stays far below those limits (see [How it Works](docs/how-it-works.md)).
+- League Hub isn't affiliated with, endorsed by, or connected to ESPN.
+
+## License
+
+[MIT](LICENSE)

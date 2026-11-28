@@ -1,0 +1,3404 @@
+/* League Hub app, built 2026-11-28 18:03 */
+;
+window.LH_CONFIG = {"api":"","product":{"id":"leaguehub","name":"League Hub","shortName":"League Hub","color":"#2f81f7","logo":{"type":"preset","value":"football","color":"#2f81f7"},"marks":{},"defaults":{"brand.color":"#2f81f7","brand.logo":{"type":"preset","value":"football","color":"#2f81f7"}},"appUrl":"","docsUrl":"https://github.com/rcammerata/leaguehub/blob/main/docs/setup.md","history":[],"iconUrl":"https://raw.githubusercontent.com/rcammerata/leaguehub/main/docs/images/icon-192.png","selfHost":true},"version":"2026-11-28 18:03","demo":true};
+;
+/*
+ * League engine, part 1: shared helpers.
+ * The engine runs in two places with the same code: the league's Google Apps Script (the server) and the
+ * web app (the browser). Everything hangs off one global, LH, so the files can simply be joined together.
+ * No modern-only syntax (no ?. or ??) so it runs on older phones and in Apps Script.
+ */
+(function (root) {
+  const LH = root.LH = root.LH || {};
+  const U = LH.util = {};
+
+  U.round = (x, d) => {
+    const m = Math.pow(10, d == null ? 2 : d), n = Number(x) || 0;
+    return Math.round(n * m + (n >= 0 ? 1e-7 : -1e-7)) / m;
+  };
+  U.num = (x) => { const n = Number(x); return isFinite(n) ? n : 0; };
+  U.clone = (x) => x == null ? x : JSON.parse(JSON.stringify(x));
+  U.sum = (list, fn) => (list || []).reduce((s, x) => s + (fn ? fn(x) : x), 0);
+  U.byKey = (list, key) => { const o = {}; (list || []).forEach(x => { o[typeof key === 'function' ? key(x) : x[key]] = x; }); return o; };
+  U.groupBy = (list, key) => { const o = {}; (list || []).forEach(x => { const k = typeof key === 'function' ? key(x) : x[key]; (o[k] = o[k] || []).push(x); }); return o; };
+  U.clamp = (x, lo, hi) => Math.max(lo, Math.min(hi, x));
+  U.uniq = (list) => list.filter((x, i) => list.indexOf(x) === i);
+  U.shuffle = (list, rand) => { const a = list.slice(), r = rand || Math.random; for (let i = a.length - 1; i > 0; i--) { const j = Math.floor(r() * (i + 1)); const t = a[i]; a[i] = a[j]; a[j] = t; } return a; };
+  // Deterministic random numbers (schedules and coin flips must come out the same every time)
+  U.seeded = (seed) => { let s = 0; String(seed).split('').forEach(c => { s = (s * 31 + c.charCodeAt(0)) >>> 0; }); s = s || 1;
+    return () => { s ^= s << 13; s >>>= 0; s ^= s >> 17; s ^= s << 5; s >>>= 0; return s / 4294967296; }; };
+  U.id = (prefix) => (prefix || '') + Date.now().toString(36) + Math.random().toString(36).slice(2, 8);
+  U.esc = (s) => String(s == null ? '' : s).replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
+  U.plural = (n, one, many) => n + ' ' + (n === 1 ? one : (many || one + 's'));
+  U.money = (n) => (n < 0 ? '−$' : '$') + Math.abs(U.round(n, 2)).toLocaleString('en-US', { minimumFractionDigits: Math.abs(n) % 1 ? 2 : 0, maximumFractionDigits: 2 });
+  U.ordinal = (n) => { const s = ['th', 'st', 'nd', 'rd'], v = n % 100; return n + (s[(v - 20) % 10] || s[v] || s[0]); };
+  U.deepGet = (o, path, dflt) => { const parts = String(path).split('.'); let x = o; for (let i = 0; i < parts.length; i++) { if (x == null) return dflt; x = x[parts[i]]; } return x == null ? dflt : x; };
+  U.deepSet = (o, path, v) => { const parts = String(path).split('.'); let x = o; for (let i = 0; i < parts.length - 1; i++) { if (x[parts[i]] == null || typeof x[parts[i]] !== 'object') x[parts[i]] = {}; x = x[parts[i]]; } x[parts[parts.length - 1]] = v; return o; };
+  // Fills in anything missing from `dflt` without touching what's there (settings saved by an older version)
+  U.defaults = (o, dflt) => {
+    if (o == null) return U.clone(dflt);
+    if (typeof dflt !== 'object' || dflt == null || Array.isArray(dflt)) return o;
+    Object.keys(dflt).forEach(k => { o[k] = (k in o) ? U.defaults(o[k], dflt[k]) : U.clone(dflt[k]); });
+    return o;
+  };
+
+  // ---- Eastern time without a time-zone library (the NFL runs on it). DST: 2nd Sunday of March to 1st Sunday of Nov.
+  const HOUR = 3600000, DAY = 24 * HOUR;
+  U.HOUR = HOUR; U.DAY = DAY; U.MIN = 60000;
+  const nthSunday = (y, month, n) => { const d = new Date(Date.UTC(y, month, 1)); const first = (7 - d.getUTCDay()) % 7; return 1 + first + (n - 1) * 7; };
+  U.etOffset = (ms) => {   // hours to add to UTC to get Eastern time (−4 in summer, −5 in winter)
+    const y = new Date(ms).getUTCFullYear();
+    const start = Date.UTC(y, 2, nthSunday(y, 2, 2), 7);      // 2 AM EST = 7 UTC
+    const end = Date.UTC(y, 10, nthSunday(y, 10, 1), 6);      // 2 AM EDT = 6 UTC
+    return ms >= start && ms < end ? -4 : -5;
+  };
+  U.et = (ms) => {          // { y, m (1-12), d, h, min, dow (0 = Sunday) } in Eastern time
+    const t = new Date(ms + U.etOffset(ms) * HOUR);
+    return { y: t.getUTCFullYear(), m: t.getUTCMonth() + 1, d: t.getUTCDate(), h: t.getUTCHours(), min: t.getUTCMinutes(), dow: t.getUTCDay() };
+  };
+  U.etToMs = (y, m, d, h, min) => {   // Eastern wall-clock time → ms
+    const guess = Date.UTC(y, m - 1, d, h, min || 0) + 5 * HOUR;
+    const off = U.etOffset(guess);
+    return Date.UTC(y, m - 1, d, h, min || 0) - off * HOUR;
+  };
+  // The next time it's `dow` (0 = Sunday) at `hour` Eastern, at or after ms
+  U.nextEt = (ms, dow, hour) => {
+    const p = U.et(ms);
+    for (let i = 0; i < 8; i++) {
+      const day = new Date(Date.UTC(p.y, p.m - 1, p.d + i));
+      if (day.getUTCDay() !== dow) continue;
+      const t = U.etToMs(day.getUTCFullYear(), day.getUTCMonth() + 1, day.getUTCDate(), hour, 0);
+      if (t >= ms) return t;
+    }
+    return ms + 7 * DAY;
+  };
+  const DOW = ['Sunday', 'Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday'];
+  U.DOW = DOW;
+  U.when = (ms, opts) => {  // "Sun 1:00 PM", or with { date: true } "Sun, Nov 29, 1:00 PM"
+    if (!ms) return '';
+    const p = U.et(ms), h = p.h % 12 || 12, mon = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'][p.m - 1];
+    const time = h + ':' + String(p.min).padStart(2, '0') + ' ' + (p.h < 12 ? 'AM' : 'PM');
+    return DOW[p.dow].slice(0, 3) + (opts && opts.date ? ', ' + mon + ' ' + p.d + ',' : '') + ' ' + time;
+  };
+})(typeof globalThis !== 'undefined' ? globalThis : this);
+
+;
+/*
+ * League engine, part 3: scoring. Points = each stat × the league's points for it, the same way ESPN does it,
+ * using ESPN's stat numbers (yardage buckets like "Every 25 Passing Yards" and the defense's points-allowed tiers
+ * come from ESPN already counted, so nothing is rounded twice).
+ */
+(function (root) {
+  const LH = root.LH, U = LH.util;
+  const SC = LH.scoring = {};
+  // statId → [label, group]
+  SC.STATS = {"0":["Each Pass Attempted","Passing"],"1":["Each Pass Completed","Passing"],"2":["Each Incomplete Pass","Passing"],"3":["Passing Yards","Passing"],"4":["TD Pass","Passing"],"5":["Every 5 Passing Yards","Passing"],"6":["Every 10 Passing Yards","Passing"],"7":["Every 20 Passing Yards","Passing"],"8":["Every 25 Passing Yards","Passing"],"9":["Every 50 Passing Yards","Passing"],"10":["Every 100 Passing Yards","Passing"],"11":["Every 5 Pass Completions","Passing"],"12":["Every 10 Pass Completions","Passing"],"13":["Every 5 Pass Incompletions","Passing"],"14":["Every 10 Pass Incompletions","Passing"],"15":["40+ Yard TD Pass Bonus","Passing"],"16":["50+ Yard TD Pass Bonus","Passing"],"17":["300-399 Yard Passing Game","Passing"],"18":["400+ Yard Passing Game","Passing"],"19":["2pt Passing Conversion","Passing"],"20":["Interceptions Thrown","Passing"],"21":["Passing Completion Pct","Passing"],"22":["Passing Yards per Game","Passing"],"23":["Rushing Attempts","Rushing"],"24":["Rushing Yards","Rushing"],"25":["TD Rush","Rushing"],"26":["2pt Rushing Conversion","Rushing"],"27":["Every 5 Rushing Yards","Rushing"],"28":["Every 10 Rushing Yards","Rushing"],"29":["Every 20 Rushing Yards","Rushing"],"30":["Every 25 Rushing Yards","Rushing"],"31":["Every 50 Rushing Yards","Rushing"],"32":["Every 100 Rushing Yards","Rushing"],"33":["Every 5 Rush Attempts","Rushing"],"34":["Every 10 Rush Attempts","Rushing"],"35":["40+ Yard TD Rush Bonus","Rushing"],"36":["50+ Yard TD Rush Bonus","Rushing"],"37":["100-199 Yard Rushing Game","Rushing"],"38":["200+ Yard Rushing Game","Rushing"],"39":["Rushing Yards per Attempt","Rushing"],"40":["Rushing Yards per Game","Rushing"],"41":["Receptions","Receiving"],"42":["Receiving Yards","Receiving"],"43":["TD Reception","Receiving"],"44":["2pt Receiving Conversion","Receiving"],"45":["40+ Yard TD Rec Bonus","Receiving"],"46":["50+ Yard TD Rec Bonus","Receiving"],"47":["Every 5 Receiving Yards","Receiving"],"48":["Every 10 Receiving Yards","Receiving"],"49":["Every 20 Receiving Yards","Receiving"],"50":["Every 25 Receiving Yards","Receiving"],"51":["Every 50 Receiving Yards","Receiving"],"52":["Every 100 Receiving Yards","Receiving"],"53":["Each Reception","Receiving"],"54":["Every 5 Receptions","Receiving"],"55":["Every 10 Receptions","Receiving"],"56":["100-199 Yard Receiving Game","Receiving"],"57":["200+ Yard Receiving Game","Receiving"],"58":["Receiving Target","Receiving"],"59":["Receiving Yards After Catch","Receiving"],"60":["Receiving Yards per Catch","Receiving"],"61":["Receiving Yards per Game","Receiving"],"62":["Total 2pt Conversions","Other"],"63":["Fumble Recovered for TD","Other"],"64":["Sacked","Other"],"65":["Passing Fumbles","Other"],"66":["Rushing Fumbles","Other"],"67":["Receiving Fumbles","Other"],"68":["Total Fumbles","Other"],"69":["Passing Fumbles Lost","Other"],"70":["Rushing Fumbles Lost","Other"],"71":["Receiving Fumbles Lost","Other"],"72":["Total Fumbles Lost","Other"],"73":["Total Turnovers","Other"],"74":["FG Made (50+ Yards)","Kicking"],"75":["FG Attempted (50+ Yards)","Kicking"],"76":["FG Missed (50+ Yards)","Kicking"],"77":["FG Made (40-49 Yards)","Kicking"],"78":["FG Attempted (40-49 Yards)","Kicking"],"79":["FG Missed (40-49 Yards)","Kicking"],"80":["FG Made (0-39 Yards)","Kicking"],"81":["FG Attempted (0-39 Yards)","Kicking"],"82":["FG Missed (0-39 Yards)","Kicking"],"83":["Total FG Made","Kicking"],"84":["Total FG Attempted","Kicking"],"85":["Total FG Missed","Kicking"],"86":["Each PAT Made","Kicking"],"87":["Each PAT Attempted","Kicking"],"88":["Each PAT Missed","Kicking"],"89":["0 Points Allowed","Team Defense"],"90":["1-6 Points Allowed","Team Defense"],"91":["7-13 Points Allowed","Team Defense"],"92":["14-17 Points Allowed","Team Defense"],"93":["Blocked Punt or FG Return for TD","Team Defense"],"94":["Fumble or INT Return for TD","Team Defense"],"95":["Each Interception","Team Defense"],"96":["Each Fumble Recovered","Team Defense"],"97":["Blocked Punt, PAT or FG","Team Defense"],"98":["Each Safety","Team Defense"],"99":["Each Sack","Team Defense"],"100":["1/2 Sack","Team Defense"],"101":["Kickoff Return TD","Team Defense"],"102":["Punt Return TD","Team Defense"],"103":["Interception Return TD","Team Defense"],"104":["Fumble Return TD","Team Defense"],"105":["Total Return TD","Team Defense"],"106":["Each Fumble Forced","Team Defense"],"107":["Assisted Tackles","Team Defense"],"108":["Solo Tackles","Team Defense"],"109":["Total Tackles","Team Defense"],"110":["Every 3 Total Tackles","Team Defense"],"111":["Every 5 Total Tackles","Team Defense"],"112":["Stuffs","Team Defense"],"113":["Passes Defensed","Team Defense"],"114":["Kickoff Return Yards","Team Defense"],"115":["Punt Return Yards","Team Defense"],"116":["Every 10 Kickoff Return Yards","Team Defense"],"117":["Every 25 Kickoff Return Yards","Team Defense"],"118":["Every 10 Punt Return Yards","Team Defense"],"119":["Every 25 Punt Return Yards","Team Defense"],"120":["Points Allowed","Team Defense"],"121":["18-21 Points Allowed","Team Defense"],"122":["22-27 Points Allowed","Team Defense"],"123":["28-34 Points Allowed","Team Defense"],"124":["35-45 Points Allowed","Team Defense"],"125":["46+ Points Allowed","Team Defense"],"126":["Points Allowed per Game","Team Defense"],"127":["Yards Allowed","Team Defense"],"128":["Less Than 100 Total Yards Allowed","Team Defense"],"129":["100-199 Total Yards Allowed","Team Defense"],"130":["200-299 Total Yards Allowed","Team Defense"],"131":["300-349 Total Yards Allowed","Team Defense"],"132":["350-399 Total Yards Allowed","Team Defense"],"133":["400-449 Total Yards Allowed","Team Defense"],"134":["450-499 Total Yards Allowed","Team Defense"],"135":["500-549 Total Yards Allowed","Team Defense"],"136":["550+ Total Yards Allowed","Team Defense"],"137":["Yards Allowed per Game","Team Defense"],"138":["Net Punts","Punting"],"139":["Punt Yards","Punting"],"140":["Punts Inside the 10","Punting"],"141":["Punts Inside the 20","Punting"],"142":["Blocked Punts","Punting"],"143":["Punts Returned","Punting"],"144":["Punt Return Yards","Punting"],"145":["Touchbacks","Punting"],"146":["Fair Catches","Punting"],"147":["Punt Average","Punting"],"148":["Punt Average 44.0+","Punting"],"149":["Punt Average 42.0-43.9","Punting"],"150":["Punt Average 40.0-41.9","Punting"],"151":["Punt Average 38.0-39.9","Punting"],"152":["Punt Average 36.0-37.9","Punting"],"153":["Punt Average 34.0-35.9","Punting"],"154":["Punt Average 33.9 or Less","Punting"],"155":["Team Win","Head Coach"],"156":["Team Loss","Head Coach"],"157":["Team Tie","Head Coach"],"158":["Points Scored","Head Coach"],"159":["Points Scored per Game","Head Coach"],"160":["Margin of Victory","Head Coach"],"161":["25+ Point Win Margin","Head Coach"],"162":["20-24 Point Win Margin","Head Coach"],"163":["15-19 Point Win Margin","Head Coach"],"164":["10-14 Point Win Margin","Head Coach"],"165":["5-9 Point Win Margin","Head Coach"],"166":["1-4 Point Win Margin","Head Coach"],"167":["1-4 Point Loss Margin","Head Coach"],"168":["5-9 Point Loss Margin","Head Coach"],"169":["10-14 Point Loss Margin","Head Coach"],"170":["15-19 Point Loss Margin","Head Coach"],"171":["20-24 Point Loss Margin","Head Coach"],"172":["25+ Point Loss Margin","Head Coach"],"173":["Margin of Victory per Game","Head Coach"],"174":["Winning Pct","Head Coach"],"175":["0-9 Yd TD Pass Bonus","Passing"],"176":["10-19 Yd TD Pass Bonus","Passing"],"177":["20-29 Yd TD Pass Bonus","Passing"],"178":["30-39 Yd TD Pass Bonus","Passing"],"179":["0-9 Yd TD Rush Bonus","Rushing"],"180":["10-19 Yd TD Rush Bonus","Rushing"],"181":["20-29 Yd TD Rush Bonus","Rushing"],"182":["30-39 Yd TD Rush Bonus","Rushing"],"183":["0-9 Yd TD Rec Bonus","Receiving"],"184":["10-19 Yd TD Rec Bonus","Receiving"],"185":["20-29 Yd TD Rec Bonus","Receiving"],"186":["30-39 Yd TD Rec Bonus","Receiving"],"187":["D/ST Points Allowed","Team Defense"],"188":["D/ST 0 Points Allowed","Team Defense"],"189":["D/ST 1-6 Points Allowed","Team Defense"],"190":["D/ST 7-13 Points Allowed","Team Defense"],"191":["D/ST 14-17 Points Allowed","Team Defense"],"192":["D/ST 18-21 Points Allowed","Team Defense"],"193":["D/ST 22-27 Points Allowed","Team Defense"],"194":["D/ST 28-34 Points Allowed","Team Defense"],"195":["D/ST 35-45 Points Allowed","Team Defense"],"196":["D/ST 46+ Points Allowed","Team Defense"],"197":["D/ST Points Allowed per Game","Team Defense"],"198":["FG Made (50-59 Yards)","Kicking"],"199":["FG Attempted (50-59 Yards)","Kicking"],"200":["FG Missed (50-59 Yards)","Kicking"],"201":["FG Made (60+ Yards)","Kicking"],"202":["FG Attempted (60+ Yards)","Kicking"],"203":["FG Missed (60+ Yards)","Kicking"],"204":["Offensive 2pt Return","Other"],"205":["Defensive 2pt Return","Other"],"206":["2pt Return","Other"],"207":["Offensive 1pt Safety","Other"],"208":["Defensive 1pt Safety","Other"],"209":["1pt Safety","Other"],"210":["Games Played","Other"],"211":["Passing First Down","Passing"],"212":["Rushing First Down","Rushing"],"213":["Receiving First Down","Receiving"],"214":["FG Made Yards","Kicking"],"215":["FG Missed Yards","Kicking"],"216":["FG Attempt Yards","Kicking"],"217":["Every 5 FG Made Yards","Kicking"],"218":["Every 10 FG Made Yards","Kicking"],"219":["Every 20 FG Made Yards","Kicking"],"220":["Every 25 FG Made Yards","Kicking"],"221":["Every 50 FG Made Yards","Kicking"],"222":["Every 100 FG Made Yards","Kicking"],"223":["Every 5 FG Missed Yards","Kicking"],"224":["Every 10 FG Missed Yards","Kicking"],"225":["Every 20 FG Missed Yards","Kicking"],"226":["Every 25 FG Missed Yards","Kicking"],"227":["Every 50 FG Missed Yards","Kicking"],"228":["Every 100 FG Missed Yards","Kicking"],"229":["Every 5 FG Attempt Yards","Kicking"],"230":["Every 10 FG Attempt Yards","Kicking"],"231":["Every 20 FG Attempt Yards","Kicking"],"232":["Every 25 FG Attempt Yards","Kicking"],"233":["Every 50 FG Attempt Yards","Kicking"],"234":["Every 100 FG Attempt Yards","Kicking"]};
+  SC.GROUPS = ['Passing', 'Rushing', 'Receiving', 'Kicking', 'Team Defense', 'Other', 'Punting', 'Head Coach'];
+
+  const base = {
+    3: 0.04, 4: 4, 20: -2, 19: 2,                  // passing: yards, TD, interception, 2-pt
+    24: 0.1, 25: 6, 26: 2,                         // rushing
+    42: 0.1, 43: 6, 44: 2,                         // receiving
+    72: -2, 63: 6,                                 // fumbles lost, fumble recovered for a TD
+    80: 3, 77: 4, 198: 5, 201: 5, 85: -1, 86: 1,   // kicking: FG 0-39, 40-49, 50-59, 60+, missed FG, PAT
+    99: 1, 95: 2, 96: 2, 97: 2, 98: 2,             // defense: sack, interception, fumble recovery, blocked kick, safety
+    93: 6, 101: 6, 102: 6, 103: 6, 104: 6,         // defense TDs: blocked kick return, kickoff, punt, interception, fumble
+    89: 5, 90: 4, 91: 3, 92: 1, 121: 0, 122: -1, 123: -3, 124: -5, 125: -5,               // points allowed
+    128: 5, 129: 3, 130: 2, 131: 0, 132: -1, 133: -3, 134: -5, 135: -6, 136: -7           // yards allowed
+  };
+  const strip = (o) => { const out = {}; Object.keys(o).forEach(k => { if (o[k]) out[k] = o[k]; }); return out; };
+  SC.PRESETS = {
+    standard: strip(base),
+    half: strip(Object.assign({}, base, { 53: 0.5 })),
+    ppr: strip(Object.assign({}, base, { 53: 1 }))
+  };
+
+  // Fantasy points from one player's stats for one week ({ statId: value }) and the league's points per stat
+  SC.points = (stats, items) => {
+    let total = 0;
+    Object.keys(items || {}).forEach(k => { const v = stats ? Number(stats[k]) : 0; if (v) total += v * items[k]; });
+    return U.round(total, 2);
+  };
+  // What each scoring stat was worth: [[statId, count, points], …], non-zero only, in ESPN's order
+  SC.breakdown = (stats, items) => Object.keys(items || {}).map(Number).sort((a, b) => a - b)
+    .map(k => { const c = stats ? Number(stats[k]) || 0 : 0; return [k, U.round(c, 2), U.round(c * items[k], 2)]; })
+    .filter(r => r[2] !== 0);
+  SC.label = (id) => (SC.STATS[id] || ['Stat ' + id])[0];
+})(typeof globalThis !== 'undefined' ? globalThis : this);
+
+;
+/*
+ * League engine, part 4: logos and colors. A logo is one of:
+ *   { type: 'preset', value: 'trophy' }              a built-in icon on the league's color
+ *   { type: 'initials', value: 'NL', color: '#…' }   letters on a colored badge (the default for teams)
+ *   { type: 'emoji', value: '🦅', color: '#…' }      an emoji on a colored badge
+ *   { type: 'url', value: 'https://…' }              a link to a picture
+ * The same description draws the logo in the app, the browser tab, the home-screen icon and notifications.
+ */
+(function (root) {
+  const LH = root.LH, U = LH.util;
+  const B = LH.brand = {};
+
+  // Simple icons on a 64×64 grid (white on the badge color)
+  B.ICONS = {
+    trophy: '<path d="M20 12h24v8c0 9-5 15-12 16-7-1-12-7-12-16z"/><path d="M20 15h-7c0 8 3 12 9 13M44 15h7c0 8-3 12-9 13" fill="none" stroke="#fff" stroke-width="3.5" stroke-linecap="round"/><path d="M28 36h8v8h-8zM22 46h20v6H22z"/>',
+    football: '<ellipse cx="32" cy="32" rx="22" ry="13" transform="rotate(-35 32 32)"/><path d="M24 40l16-16M27 31l3 3M30 28l3 3M33 25l3 3M36 34l-3-3" stroke="#BADGE" stroke-width="2.5" stroke-linecap="round"/>',
+    helmet: '<path d="M12 36c0-14 10-23 23-23 10 0 17 6 17 15v6H38v9H20c-5 0-8-3-8-7z"/><path d="M38 34h16v4H44v8h-4" fill="none" stroke="#fff" stroke-width="3" stroke-linejoin="round"/><circle cx="30" cy="30" r="3" fill="#BADGE"/>',
+    shield: '<path d="M32 8l20 7v14c0 13-8 22-20 27-12-5-20-14-20-27V15z"/>',
+    star: '<path d="M32 8l7 15 16 2-12 11 3 16-14-8-14 8 3-16L9 25l16-2z"/>',
+    crown: '<path d="M10 22l11 9 11-15 11 15 11-9-5 24H15z"/><path d="M15 50h34v5H15z"/>',
+    bolt: '<path d="M36 6L14 36h14l-4 22 22-30H32z"/>',
+    flame: '<path d="M32 6c3 10 14 14 14 28a14 14 0 01-28 0c0-7 4-11 7-14 0 5 2 8 5 9-2-8 0-16 2-23z"/>',
+    goalpost: '<path d="M18 10v20h28V10M32 30v24" fill="none" stroke="#fff" stroke-width="5" stroke-linecap="round" stroke-linejoin="round"/>',
+    target: '<circle cx="32" cy="32" r="22" fill="none" stroke="#fff" stroke-width="5"/><circle cx="32" cy="32" r="12" fill="none" stroke="#fff" stroke-width="5"/><circle cx="32" cy="32" r="4"/>',
+    mountain: '<path d="M6 52l18-30 10 15 7-10 17 25z"/>',
+    anchor: '<circle cx="32" cy="14" r="5" fill="none" stroke="#fff" stroke-width="4"/><path d="M32 19v34M22 28h20M12 38c2 9 10 15 20 15s18-6 20-15" fill="none" stroke="#fff" stroke-width="4" stroke-linecap="round"/>'
+  };
+  B.ICON_NAMES = Object.keys(B.ICONS);
+  B.EMOJI = ['🦅', '🐻', '🦁', '🐺', '🐯', '🦈', '🐍', '🐝', '🦬', '🐴', '🐶', '🐱', '🔥', '⚡', '💀', '👑', '🍀', '🚀', '🍕', '🍺', '💰', '🎯', '🏆', '🏈'];
+  B.COLORS = ['#ffb612', '#e4572e', '#c0392b', '#d81b60', '#8e44ad', '#5e35b1', '#1e88e5', '#00897b', '#2e7d32', '#7cb342', '#6d4c41', '#546e7a'];
+
+  B.rgb = (hex) => { const m = /^#?([0-9a-f]{6})$/i.exec(String(hex || '')); const n = m ? parseInt(m[1], 16) : 0xffb612; return [(n >> 16) & 255, (n >> 8) & 255, n & 255]; };
+  B.hex = (rgb) => '#' + rgb.map(x => U.clamp(Math.round(x), 0, 255).toString(16).padStart(2, '0')).join('');
+  B.mix = (a, b, t) => { const x = B.rgb(a), y = B.rgb(b); return B.hex(x.map((v, i) => v + (y[i] - v) * t)); };
+  B.luminance = (hex) => { const c = B.rgb(hex).map(v => { v /= 255; return v <= 0.03928 ? v / 12.92 : Math.pow((v + 0.055) / 1.055, 2.4); }); return 0.2126 * c[0] + 0.7152 * c[1] + 0.0722 * c[2]; };
+  B.contrast = (a, b) => { const x = B.luminance(a), y = B.luminance(b); return (Math.max(x, y) + 0.05) / (Math.min(x, y) + 0.05); };
+  B.textOn = (bg) => B.contrast(bg, '#111111') >= B.contrast(bg, '#ffffff') ? '#111111' : '#ffffff';
+  // A version of the color that reads well as text on a dark or light page
+  B.readable = (color, pageBg) => {
+    let c = color;
+    for (let i = 0; i < 10 && B.contrast(c, pageBg) < 4.5; i++) c = B.mix(c, B.luminance(pageBg) < 0.5 ? '#ffffff' : '#000000', 0.15);
+    return c;
+  };
+
+  B.initials = (name) => {
+    const words = String(name || '').replace(/[^A-Za-z0-9 ]/g, ' ').trim().split(/\s+/).filter(Boolean);
+    if (!words.length) return '?';
+    return (words.length === 1 ? words[0].slice(0, 2) : words.slice(0, 3).map(w => /^\d+$/.test(w) ? w : w[0]).join('').slice(0, 3)).toUpperCase();
+  };
+
+  // Checks a logo someone picked; throws a plain message when it can't be used
+  // An edition's own logo shapes (like a league's own letter), drawn on a 64 by 64 square
+  B.marks = () => Object.assign({}, ((root.LH_CONFIG || {}).product || {}).marks, (root.LH.PRODUCT || {}).marks);
+  B.cleanImage = (v) => {
+    if (!v || typeof v !== 'object') throw new Error('Pick a logo.');
+    const color = v.color && /^#[0-9a-f]{6}$/i.test(v.color) ? v.color.toLowerCase() : undefined;
+    if (v.type === 'preset') { if (!B.ICONS[v.value]) throw new Error('Pick one of the logos.'); return { type: 'preset', value: v.value, color }; }
+    if (v.type === 'mark') { if (!B.marks()[v.value]) throw new Error('Pick one of the logos.'); return { type: 'mark', value: v.value, color }; }
+    if (v.type === 'stored') return { type: 'stored', value: String(v.value || '').replace(/[^0-9]/g, '').slice(0, 16), color };
+    if (v.type === 'initials') { const t = String(v.value || '').replace(/[^A-Za-z0-9]/g, '').slice(0, 3).toUpperCase(); if (!t) throw new Error('Type 1 to 3 letters.'); return { type: 'initials', value: t, color }; }
+    if (v.type === 'emoji') { const t = String(v.value || '').trim(); if (!t || t.length > 8) throw new Error('Pick an emoji.'); return { type: 'emoji', value: t, color }; }
+    if (v.type === 'url') {
+      const u = String(v.value || '').trim();
+      if (!/^https:\/\/[^\s"'<>]+$/i.test(u) || u.length > 600) throw new Error('Paste a link that starts with https:// (right-click a picture online and choose "Copy image address").');
+      return { type: 'url', value: u };
+    }
+    throw new Error('Pick a logo.');
+  };
+
+  // The logo as an SVG picture (not for 'url' logos, which are just the link)
+  B.svg = (logo, fallbackColor, size) => {
+    const lg = logo || { type: 'preset', value: 'trophy' };
+    const bg = lg.color || fallbackColor || '#ffb612', fg = B.textOn(bg);
+    const s = size || 64;
+    let inner;
+    if (lg.type === 'initials') {
+      const t = U.esc(lg.value || '?'), fs = t.length >= 3 ? 22 : t.length === 2 ? 28 : 34;
+      inner = '<text x="32" y="33" text-anchor="middle" dominant-baseline="central" font-family="Archivo,Arial,Helvetica,sans-serif" font-weight="800" font-size="' + fs + '" fill="' + fg + '">' + t + '</text>';
+    } else if (lg.type === 'emoji') {
+      inner = '<text x="32" y="35" text-anchor="middle" dominant-baseline="central" font-size="36">' + U.esc(lg.value) + '</text>';
+    } else if (lg.type === 'mark' && B.marks()[lg.value]) {
+      inner = '<g fill="' + fg + '" stroke="none">' + B.marks()[lg.value] + '</g>';
+    } else {
+      inner = '<g fill="' + fg + '" stroke="none">' + (B.ICONS[lg.value] || B.ICONS.trophy).replace(/#fff/g, fg).replace(/#BADGE/g, bg) + '</g>';
+    }
+    return '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64" width="' + s + '" height="' + s + '"><rect width="64" height="64" rx="14" fill="' + bg + '"/>' + inner + '</svg>';
+  };
+  B.dataUrl = (logo, fallbackColor) => logo && logo.type === 'url' ? logo.value : 'data:image/svg+xml,' + encodeURIComponent(B.svg(logo && logo.type === 'stored' ? null : logo, fallbackColor));
+  B.teamLogo = (team, leagueColor) => team && team.logo ? team.logo : { type: 'initials', value: B.initials(team && team.name), color: leagueColor };
+})(typeof globalThis !== 'undefined' ? globalThis : this);
+
+;
+/*
+ * League engine, part 2: every league setting in one place.
+ * The commissioner screens are drawn from SECTIONS (labels and help in plain words), the engine reads the same
+ * settings, and the rules page is written from them, so the three never disagree. Nothing about any one league
+ * is hard-coded: a league is just a set of values, and PRESETS are starting points (Standard, PPR, Half PPR, Superflex, Best Ball).
+ */
+(function (root) {
+  const LH = root.LH, U = LH.util;
+  const S = LH.settings = {};
+
+  // Positions (ESPN's ids, since that's where the player data comes from)
+  S.POSITIONS = ['QB', 'RB', 'WR', 'TE', 'K', 'DST'];
+  S.POS_ESPN = { 1: 'QB', 2: 'RB', 3: 'WR', 4: 'TE', 5: 'K', 16: 'DST' };
+  S.POS_NAME = { QB: 'Quarterback', RB: 'Running Back', WR: 'Wide Receiver', TE: 'Tight End', K: 'Kicker', DST: 'Team Defense' };
+  // Lineup spots: who can play there. `espn` is ESPN's lineupSlotId (used when importing a league from ESPN).
+  S.SLOTS = [
+    { key: 'QB', espn: 0, label: 'QB', fits: ['QB'] },
+    { key: 'RB', espn: 2, label: 'RB', fits: ['RB'] },
+    { key: 'RBWR', espn: 3, label: 'RB/WR', fits: ['RB', 'WR'] },
+    { key: 'WR', espn: 4, label: 'WR', fits: ['WR'] },
+    { key: 'WRTE', espn: 5, label: 'WR/TE', fits: ['WR', 'TE'] },
+    { key: 'TE', espn: 6, label: 'TE', fits: ['TE'] },
+    { key: 'FLEX', espn: 23, label: 'FLEX', fits: ['RB', 'WR', 'TE'] },
+    { key: 'OP', espn: 7, label: 'OP', fits: ['QB', 'RB', 'WR', 'TE'] },
+    { key: 'DST', espn: 16, label: 'D/ST', fits: ['DST'] },
+    { key: 'K', espn: 17, label: 'K', fits: ['K'] },
+    { key: 'BN', espn: 20, label: 'Bench', bench: true },
+    { key: 'IR', espn: 21, label: 'IR', ir: true }
+  ];
+  S.SLOT = U.byKey(S.SLOTS, 'key');
+  S.SLOT_BY_ESPN = U.byKey(S.SLOTS, 'espn');
+
+  // ---- Every setting. type: text | longtext | number | money | toggle | choice | color | image | slots | scoring |
+  // payouts | fees | dayhour. `when` shows a field only when another setting has a value ("waivers.type=faab").
+  const DOW_OPTS = U.DOW.map((d, i) => [i, d]);
+  const HOURS = Array.from({ length: 24 }, (_, h) => [h, (h % 12 || 12) + ':00 ' + (h < 12 ? 'AM' : 'PM')]);
+  S.SECTIONS = [
+    { id: 'league', title: 'League', help: 'The basics.', fields: [
+      { key: 'league.name', label: 'League name', type: 'text', max: 40, dflt: 'My League' },
+      { key: 'league.mode', label: 'Where your league plays', type: 'choice', dflt: 'standalone', options: [
+        ['standalone', 'Right here', 'Draft, lineups, waivers, trades and scoring all happen in this app. NFL stats come from ESPN, but nobody needs an ESPN account.'],
+        ['espn', 'On ESPN, with this app alongside', 'Your league keeps playing on ESPN. This app shows scores, standings and extras like money and history.']] },
+      { key: 'league.season', label: 'Season', type: 'number', min: 2020, max: 2100, dflt: new Date().getFullYear() },
+      { key: 'league.rolloverDay', label: 'New week starts on', type: 'choice', options: DOW_OPTS, dflt: 2, help: 'After the last game of the week. Waivers and lineups move to the next week then.' },
+      { key: 'league.rolloverHour', label: 'At', type: 'choice', options: HOURS, dflt: 3 },
+      { key: 'league.champLabel', label: 'The title game is called', type: 'text', max: 24, dflt: 'Championship', help: 'Shown in League History, like “Super Bowl” or “Championship.”' },
+      { key: 'league.founded', label: 'Year the league started', type: 'number', min: 0, max: 2100, dflt: 0, help: 'For League History. Leave 0 if you’d rather not say.' }
+    ]},
+    { id: 'look', title: 'Look & Branding', help: 'Your logo and colors show everywhere: the app, the browser tab, the home-screen icon and notifications.', fields: [
+      { key: 'brand.logo', label: 'League logo', type: 'image', dflt: { type: 'preset', value: 'trophy' }, help: 'Pick one, or paste a link to a picture (a square picture works best).' },
+      { key: 'brand.appName', label: 'Home-screen name', type: 'text', max: 14, dflt: '', help: 'The short name under the icon on phones. Leave blank to use the league name.' },
+      { key: 'brand.color', label: 'Main color', type: 'color', dflt: '#ffb612' },
+      { key: 'brand.theme', label: 'Light or dark', type: 'choice', dflt: 'auto', options: [['auto', 'Match the phone or computer'], ['dark', 'Always dark'], ['light', 'Always light']], help: 'Each person can change this for themselves.' },
+      { key: 'brand.textSize', label: 'Text size', type: 'choice', dflt: 'normal', options: [['normal', 'Normal'], ['large', 'Large'], ['larger', 'Larger']], help: 'The starting size. Each person can change this for themselves.' },
+      { key: 'display.dstLabel', label: 'Team defense is called', type: 'choice', dflt: 'D/ST', options: [['D/ST', 'D/ST'], ['DEF', 'DEF']] },
+      { key: 'display.managerNames', label: 'Show managers as', type: 'choice', dflt: 'short', options: [['full', 'Full names'], ['short', 'First name and last initial'], ['hidden', 'Team names only']] },
+      { key: 'display.winProb', label: 'Show win probability', type: 'toggle', dflt: true },
+      { key: 'display.holdLastWeek', label: 'Keep showing last week until', type: 'toggle', dflt: false, help: 'After the week ends, This Week keeps showing the finished week for a while so everyone can see the results.' },
+      { key: 'display.holdDay', label: 'Day', type: 'choice', options: DOW_OPTS, dflt: 2, when: 'display.holdLastWeek=true' },
+      { key: 'display.holdHour', label: 'Time', type: 'choice', options: HOURS, dflt: 17, when: 'display.holdLastWeek=true' }
+    ]},
+    { id: 'roster', title: 'Rosters & Lineups', fields: [
+      { key: 'roster.slots', label: 'Lineup spots', type: 'slots', dflt: { QB: 1, RB: 2, RBWR: 0, WR: 2, WRTE: 0, TE: 1, FLEX: 1, OP: 0, DST: 1, K: 1, BN: 7, IR: 1 },
+        help: 'FLEX takes a RB, WR or TE. OP (sometimes called Superflex) takes a QB, RB, WR or TE.' },
+      { key: 'roster.limits', label: 'Most players allowed at each position', type: 'limits', dflt: { QB: 0, RB: 0, WR: 0, TE: 0, K: 0, DST: 0 }, help: '0 means no limit.' },
+      { key: 'roster.irWho', label: 'Who can go on IR', type: 'choice', dflt: 'out', options: [['out', 'Players marked Out, IR or Suspended'], ['ir', 'Only players on IR']] },
+      { key: 'lineup.lock', label: 'When players lock', type: 'choice', dflt: 'player', options: [
+        ['player', 'Each player locks when his own game starts'], ['week', 'Everyone locks when the week’s first game starts']] },
+      { key: 'lineup.autoAllowed', label: 'Let managers turn on automatic lineups', type: 'toggle', dflt: true, help: 'The app sets their best lineup by projection before each game, skipping players who are out or on a bye.' },
+      { key: 'lineup.bestBall', label: 'Bench counts (best possible lineup)', type: 'choice', dflt: 'off', options: [
+        ['off', 'Never: the lineup you set is what counts'], ['playoffs', 'In the playoffs'], ['all', 'All season']],
+        help: 'In those weeks lineups set themselves: during the week by projection, and at the end the best possible lineup counts, so a bench player who outscores a starter at a spot he can fill takes that spot.' }
+    ]},
+    { id: 'scoring', title: 'Scoring', fields: [
+      { key: 'scoring.preset', label: 'Scoring', type: 'choice', dflt: 'standard', options: [
+        ['standard', 'Standard', 'No points for catches.'], ['half', 'Half PPR', 'Half a point per catch.'], ['ppr', 'PPR', 'A point per catch.'], ['custom', 'Custom', 'Set every number yourself.']] },
+      { key: 'scoring.items', label: 'Points for each stat', type: 'scoring', dflt: null, help: 'Every stat ESPN tracks. Leave a stat at 0 to ignore it.' }
+    ]},
+    { id: 'schedule', title: 'Schedule & Playoffs', fields: [
+      { key: 'schedule.regularWeeks', label: 'Regular season weeks', type: 'number', min: 1, max: 17, dflt: 14 },
+      { key: 'schedule.startWeek', label: 'First week (NFL week)', type: 'number', min: 1, max: 17, dflt: 1 },
+      { key: 'schedule.type', label: 'Matchups', type: 'choice', dflt: 'random', options: [['random', 'Everyone plays everyone, in a random order'], ['division', 'Play your division twice']] },
+      { key: 'schedule.median', label: 'Extra game against the league median', type: 'toggle', dflt: false, help: 'Each week you also get a win if you beat half the league’s scores.' },
+      { key: 'schedule.tiebreak', label: 'Standings ties are broken by', type: 'choice', dflt: 'points', options: [['points', 'Total points'], ['h2h', 'Head-to-head record, then total points'], ['division', 'Division record, then total points']] },
+      { key: 'playoffs.teams', label: 'Playoff teams', type: 'number', min: 2, max: 16, dflt: 6 },
+      { key: 'playoffs.weeksPerRound', label: 'Weeks per playoff round', type: 'choice', dflt: 1, options: [[1, 'One'], [2, 'Two (scores add up)']] },
+      { key: 'playoffs.byes', label: 'Top seeds get a bye', type: 'toggle', dflt: true, help: 'Only matters when the number of playoff teams isn’t 2, 4, 8 or 16.' },
+      { key: 'playoffs.reseed', label: 'Re-seed after each round', type: 'toggle', dflt: false, help: 'The best remaining seed always plays the worst.' },
+      { key: 'playoffs.divisionWinners', label: 'Division winners get the top seeds', type: 'toggle', dflt: false },
+      { key: 'playoffs.thirdPlace', label: 'Third-place game', type: 'toggle', dflt: true },
+      { key: 'playoffs.consolation', label: 'Teams out of the playoffs still get a matchup', type: 'toggle', dflt: true, help: 'Just for fun. Points still count toward total points either way.' },
+      { key: 'playoffs.tie', label: 'A tied playoff game goes to', type: 'choice', dflt: 'seed', options: [['seed', 'The higher seed'], ['bench', 'The team with more bench points']] }
+    ]},
+    { id: 'waivers', title: 'Waivers & Free Agents', fields: [
+      { key: 'waivers.type', label: 'Who gets a player when two teams want him', type: 'choice', dflt: 'rolling', options: [
+        ['rolling', 'Waiver order', 'Starts in reverse draft order. Whoever gets a player moves to the back of the line.'],
+        ['reverse', 'Reverse standings each week', 'Each week the order resets to the reverse of the standings. Whoever gets a player moves to the back for the rest of the week.'],
+        ['faab', 'Blind bidding (FAAB)', 'Each team has a budget for the season. The highest bid wins.']] },
+      { key: 'waivers.budget', label: 'Bidding budget for the season', type: 'money', dflt: 100, when: 'waivers.type=faab' },
+      { key: 'waivers.zeroBids', label: 'Allow $0 bids', type: 'toggle', dflt: true, when: 'waivers.type=faab' },
+      { key: 'waivers.days', label: 'Days a dropped player stays on waivers', type: 'number', min: 0, max: 7, dflt: 2 },
+      { key: 'waivers.hour', label: 'Waivers are processed at', type: 'choice', options: HOURS, dflt: 3, help: 'Eastern time.' },
+      { key: 'waivers.gameLock', label: 'Free agents go on waivers once their game starts', type: 'toggle', dflt: true, help: 'So nobody can pick up a player after he’s already scored.' },
+      { key: 'waivers.byeDrop', label: 'Bye-week drop protection for K and D/ST', type: 'toggle', dflt: false,
+        help: 'If you drop your kicker or defense during their bye week, you get first priority to pick them back up for the following week.' },
+      { key: 'waivers.addsPerWeek', label: 'Most pickups per week', type: 'number', min: 0, max: 50, dflt: 0, help: '0 means no limit.' },
+      { key: 'waivers.addsPerSeason', label: 'Most pickups per season', type: 'number', min: 0, max: 200, dflt: 0, help: '0 means no limit.' }
+    ]},
+    { id: 'trades', title: 'Trades', fields: [
+      { key: 'trades.allowed', label: 'Allow trades', type: 'toggle', dflt: true },
+      { key: 'trades.review', label: 'After a trade is accepted', type: 'choice', dflt: 'none', when: 'trades.allowed=true', options: [
+        ['none', 'It goes through right away'], ['commish', 'The commissioner approves it'], ['vote', 'The league can vote to veto it']] },
+      { key: 'trades.reviewHours', label: 'Hours to vote', type: 'number', min: 1, max: 96, dflt: 24, when: 'trades.review=vote' },
+      { key: 'trades.vetoVotes', label: 'Votes needed to veto', type: 'number', min: 1, max: 15, dflt: 4, when: 'trades.review=vote' },
+      { key: 'trades.deadlineWeek', label: 'Trade deadline (last week trades are allowed)', type: 'number', min: 0, max: 17, dflt: 0, help: '0 means no deadline.', when: 'trades.allowed=true' }
+    ]},
+    { id: 'draft', title: 'Draft & Keepers', fields: [
+      { key: 'draft.type', label: 'Draft type', type: 'choice', dflt: 'snake', options: [
+        ['snake', 'Snake', 'The order flips every round.'], ['linear', 'Same order every round'],
+        ['3rr', 'Snake with a third-round flip', 'Like snake, but round 3 goes in the same order as round 2.'], ['auction', 'Auction', 'Everyone bids on players with a budget.']] },
+      { key: 'draft.when', label: 'Draft date and time', type: 'datetime', dflt: null },
+      { key: 'draft.style', label: 'How you draft', type: 'choice', dflt: 'live', options: [
+        ['live', 'Live in the app', 'Everyone picks from their phone or computer.'], ['offline', 'In person', 'The commissioner types in each pick.']] },
+      { key: 'draft.clock', label: 'Seconds per pick', type: 'number', min: 0, max: 600, dflt: 90, help: '0 means no clock. When the clock runs out, the app picks the best available player.' },
+      { key: 'draft.budget', label: 'Auction budget', type: 'money', dflt: 200, when: 'draft.type=auction' },
+      { key: 'draft.order', label: 'Draft order', type: 'choice', dflt: 'random', options: [['random', 'Random'], ['manual', 'Set by the commissioner'],
+        ['reverseStandings', 'Reverse of last season’s standings'], ['reverseTotal', 'Reverse of last season’s total points']] },
+      { key: 'keepers.max', label: 'Keepers per team', type: 'number', min: 0, max: 10, dflt: 0, help: '0 means no keepers.' },
+      { key: 'keepers.cost', label: 'A keeper uses the team’s pick in', type: 'choice', dflt: 'round', when: 'keepers.max>0', options: [
+        ['round', 'The round he was drafted in last year'], ['earlier', 'One round earlier than last year'], ['first', 'The first round'], ['last', 'The last round'], ['none', 'No pick: keepers are extra']] },
+      { key: 'keepers.undraftedRound', label: 'Undrafted keepers count as round', type: 'number', min: 1, max: 30, dflt: 10, when: 'keepers.max>0' },
+      { key: 'keepers.noRepeat', label: 'A team can’t keep the same player two years in a row', type: 'toggle', dflt: false, when: 'keepers.max>0', help: 'Another team can still keep him (as if he went in round 1).' }
+    ]},
+    { id: 'money', title: 'Money', help: 'Optional. Entry fees, fees for pickups and trades, prizes, and who has paid.', fields: [
+      { key: 'money.enabled', label: 'Track money', type: 'toggle', dflt: false },
+      { key: 'money.entry', label: 'Entry fee', type: 'money', dflt: 0, when: 'money.enabled=true' },
+      { key: 'money.keeperFees', label: 'Keeper fee by last year’s round', type: 'fees', dflt: [], when: 'money.enabled=true', help: 'Round 1 first. A player kept last year counts as round 1.' },
+      { key: 'money.freeMoves', label: 'Free pickups per team', type: 'number', min: 0, max: 100, dflt: 0, when: 'money.enabled=true' },
+      { key: 'money.moveFee', label: 'Fee per pickup after that', type: 'money', dflt: 0, when: 'money.enabled=true' },
+      { key: 'money.tradeFee', label: 'Fee per trade (each team)', type: 'money', dflt: 0, when: 'money.enabled=true' },
+      { key: 'money.weeklyPrize', label: 'Weekly high score prize', type: 'money', dflt: 0, when: 'money.enabled=true', help: 'Ties split it.' },
+      { key: 'money.feesTo', label: 'Keeper, pickup and trade fees go to', type: 'choice', dflt: 'pot', when: 'money.enabled=true', options: [
+        ['pot', 'The prize pot', 'Split by the prize percentages below.'], ['winners', 'The two winners', 'Half to the champion and half to the total points winner.']] },
+      { key: 'money.payouts', label: 'Prizes', type: 'payouts', dflt: { champion: [60, 30, 10], points: [] }, when: 'money.enabled=true',
+        help: 'Percent of what’s left after weekly prizes. Super Bowl places, then total points places.' }
+    ]},
+    { id: 'notify', title: 'Notifications', fields: [
+      { key: 'notify.email', label: 'Send emails', type: 'toggle', dflt: true, help: 'Each person picks which emails they want. Google allows about 100 emails a day.' },
+      { key: 'notify.emailTest', label: 'Test mode: send every email to the commissioner instead', type: 'toggle', dflt: false, when: 'notify.email=true' },
+      { key: 'notify.push', label: 'Offer phone notifications (ntfy app)', type: 'toggle', dflt: true, help: 'Free. Each person turns them on in their settings.' },
+      { key: 'notify.ntfyServer', label: 'ntfy server', type: 'text', dflt: 'https://ntfy.sh', when: 'notify.push=true', advanced: true }
+    ]},
+    { id: 'rules', title: 'House Rules', fields: [
+      { key: 'rules.notes', label: 'Anything else', type: 'longtext', dflt: '', help: 'Shown at the end of the rules page. One rule per line.' }
+    ]}
+  ];
+  S.FIELDS = [];
+  S.SECTIONS.forEach(sec => sec.fields.forEach(f => { f.section = sec.id; S.FIELDS.push(f); }));
+  S.FIELD = U.byKey(S.FIELDS, 'key');
+
+  // Settings that aren't on the commissioner screens (filled in by the app)
+  const HIDDEN = {
+    data: { source: 'espn', espnLeagueId: '', mirror: false },
+    schedule: { weeks: null },           // { "1": [["t1","t2"], …], … } once made
+    playoffs: { startWeek: null },       // worked out from regular season weeks unless set
+    version: 1
+  };
+
+  S.defaults = () => {
+    const out = U.clone(HIDDEN);
+    S.FIELDS.forEach(f => U.deepSet(out, f.key, U.clone(f.dflt)));
+    out.scoring.items = U.clone(LH.scoring.PRESETS.standard);
+    return out;
+  };
+
+  // A league's settings, with anything missing filled in (settings saved by an older version keep working)
+  // Settings that are a whole list or table (the scoring table, the lineup spots, a logo…) are kept exactly as saved:
+  // filling them in from the defaults would add stats a league chose not to score
+  const WHOLE = { scoring: 1, slots: 1, limits: 1, payouts: 1, fees: 1, image: 1 };
+  S.normalize = (s) => {
+    const out = U.defaults(U.clone(s || {}), S.defaults());
+    if (s) Object.keys(S.FIELD).forEach(k => { const f = S.FIELD[k]; if (WHOLE[f.type]) { const v = U.deepGet(s, k); if (v != null) U.deepSet(out, k, U.clone(v)); } });
+    if (out.scoring.preset !== 'custom' && LH.scoring.PRESETS[out.scoring.preset]) out.scoring.items = U.clone(LH.scoring.PRESETS[out.scoring.preset]);
+    if (!out.playoffs.startWeek) out.playoffs.startWeek = out.schedule.startWeek + out.schedule.regularWeeks;
+    return out;
+  };
+
+  S.playoffWeeks = (s) => {
+    const rounds = Math.ceil(Math.log2(Math.max(2, s.playoffs.teams)));
+    const out = [];
+    for (let i = 0; i < rounds * s.playoffs.weeksPerRound; i++) out.push(s.playoffs.startWeek + i);
+    return out;
+  };
+  S.lastWeek = (s) => { const w = S.playoffWeeks(s); return w[w.length - 1]; };
+  S.isPlayoffWeek = (s, week) => week >= s.playoffs.startWeek && week <= S.lastWeek(s);
+  S.bestBallWeek = (s, week) => s.lineup.bestBall === 'all' || (s.lineup.bestBall === 'playoffs' && S.isPlayoffWeek(s, week));
+  S.starterSlots = (s) => { const out = []; S.SLOTS.forEach(sl => { if (sl.bench || sl.ir) return; for (let i = 0; i < (s.roster.slots[sl.key] || 0); i++) out.push(sl.key); }); return out; };
+  S.rosterSize = (s) => S.starterSlots(s).length + (s.roster.slots.BN || 0);   // IR spots are extra
+  S.slotLabel = (s, key) => key === 'DST' ? s.display.dstLabel : S.SLOT[key].label;
+  S.posLabel = (s, pos) => pos === 'DST' ? s.display.dstLabel : pos;
+
+  // Whether a field is showing, given the other settings ("waivers.type=faab", "keepers.max>0")
+  S.visible = (s, f) => {
+    if (!f.when) return true;
+    const m = /^([\w.]+)(=|>)(.*)$/.exec(f.when);
+    if (!m) return true;
+    const v = U.deepGet(s, m[1]);
+    return m[2] === '>' ? Number(v) > Number(m[3]) : String(v) === m[3];
+  };
+
+  // Checks and cleans one change from the commissioner screens; returns the value to save or throws a plain message
+  S.clean = (f, v) => {
+    switch (f.type) {
+      case 'text': case 'longtext': { const t = String(v == null ? '' : v).trim(); if (f.max && t.length > f.max) throw new Error(f.label + ' can be at most ' + f.max + ' characters.'); if (f.key === 'league.name' && !t) throw new Error('The league needs a name.'); return t; }
+      case 'number': case 'money': { const n = Number(v); if (!isFinite(n)) throw new Error(f.label + ' needs a number.'); if (f.min != null && n < f.min) throw new Error(f.label + ' can’t be less than ' + f.min + '.'); if (f.max != null && n > f.max) throw new Error(f.label + ' can’t be more than ' + f.max + '.'); return f.type === 'money' ? U.round(n, 2) : n; }
+      case 'toggle': return v === true || v === 'true';
+      case 'choice': { const hit = f.options.filter(o => String(o[0]) === String(v))[0]; if (!hit) throw new Error('Pick one of the choices for ' + f.label + '.'); return hit[0]; }
+      case 'color': if (!/^#[0-9a-f]{6}$/i.test(String(v))) throw new Error('Colors look like #ffb612.'); return String(v).toLowerCase();
+      case 'image': return LH.brand.cleanImage(v);
+      case 'datetime': return v ? Number(v) || null : null;
+      case 'slots': { const out = {}; S.SLOTS.forEach(sl => { const n = Math.floor(Number((v || {})[sl.key]) || 0); if (n < 0 || n > 10) throw new Error('Each lineup spot can have 0 to 10.'); out[sl.key] = n; });
+        if (!S.SLOTS.some(sl => !sl.bench && !sl.ir && out[sl.key] > 0)) throw new Error('A lineup needs at least one spot.'); return out; }
+      case 'limits': { const out = {}; S.POSITIONS.forEach(p => { out[p] = Math.max(0, Math.floor(Number((v || {})[p]) || 0)); }); return out; }
+      case 'scoring': { const out = {}; Object.keys(v || {}).forEach(k => { const n = Number(v[k]); if (isFinite(n) && n !== 0 && LH.scoring.STATS[k]) out[k] = U.round(n, 4); }); return out; }
+      case 'fees': return (Array.isArray(v) ? v : []).map(x => Math.max(0, U.round(Number(x) || 0, 2))).slice(0, 30);
+      case 'payouts': { const clean = (a) => (Array.isArray(a) ? a : []).map(x => Math.max(0, Number(x) || 0)).slice(0, 10);
+        const out = { champion: clean(v && v.champion), points: clean(v && v.points) };
+        const total = U.sum(out.champion) + U.sum(out.points); if (total && Math.abs(total - 100) > 0.01) throw new Error('Prizes need to add up to 100% (they add up to ' + U.round(total, 2) + '%).'); return out; }
+    }
+    return v;
+  };
+
+  // Applies a batch of changes { "waivers.type": "faab", … } and returns the new settings (or throws a plain message)
+  S.apply = (s, changes) => {
+    const out = S.normalize(s);
+    Object.keys(changes || {}).forEach(k => {
+      const f = S.FIELD[k];
+      if (!f) throw new Error('Unknown setting: ' + k);
+      U.deepSet(out, k, S.clean(f, changes[k]));
+      if (k === 'scoring.items') out.scoring.preset = 'custom';
+    });
+    return S.normalize(out);
+  };
+
+  // ---- Presets: starting points the commissioner can pick, then change anything
+  S.PRESETS = {
+    standard: { label: 'Standard ESPN-style league', values: {} },
+    ppr: { label: 'PPR league', values: { 'scoring.preset': 'ppr' } },
+    half: { label: 'Half PPR league', values: { 'scoring.preset': 'half' } },
+    superflex: { label: 'Superflex league', values: { 'scoring.preset': 'ppr', 'roster.slots': { QB: 1, RB: 2, RBWR: 0, WR: 2, WRTE: 0, TE: 1, FLEX: 1, OP: 1, DST: 1, K: 1, BN: 7, IR: 1 } } },
+    bestball: { label: 'Best ball (lineups set themselves all season)', values: { 'lineup.bestBall': 'all', 'scoring.preset': 'half' } }
+  };
+  S.fromPreset = (name, extra) => {
+    const p = S.PRESETS[name] || S.PRESETS.standard;
+    return S.apply(S.defaults(), Object.assign({}, p.values, extra || {}));
+  };
+})(typeof globalThis !== 'undefined' ? globalThis : this);
+
+;
+/*
+ * League engine, part 5: lineups. Who fits each spot, checking a lineup someone sets, players locking when their
+ * game starts, the best lineup for a set of numbers (used for automatic lineups and for "bench counts" weeks).
+ *
+ * A roster is a list of { id, slot } (slot is a key from LH.settings.SLOTS: 'QB', 'FLEX', 'BN', 'IR', …).
+ * `info(id)` gives a player's { pos, inj, tm } and `locked(id)` says whether his game has started.
+ */
+(function (root) {
+  const LH = root.LH, U = LH.util, S = LH.settings;
+  const L = LH.lineup = {};
+
+  L.fits = (pos, slotKey) => { const sl = S.SLOT[slotKey]; return !!sl && (sl.bench || sl.ir || (sl.fits || []).indexOf(pos) > -1); };
+  L.irOk = (s, inj) => s.roster.irWho === 'ir' ? inj === 'IR' : ['O', 'IR', 'SSPD'].indexOf(inj) > -1;
+  L.isStarter = (slotKey) => !!S.SLOT[slotKey] && !S.SLOT[slotKey].bench && !S.SLOT[slotKey].ir;
+
+  // Checks a lineup change. `next` is the whole roster with new slots. Throws a plain-language message.
+  L.check = (s, prev, next, info, locked) => {
+    const prevSlot = U.byKey(prev, 'id');
+    const counts = {};
+    if (prev.length !== next.length || next.some(e => !prevSlot[e.id])) throw new Error('Your roster changed. Refresh and try again.');
+    next.forEach(e => {
+      const p = info(e.id) || {}, sl = S.SLOT[e.slot], was = prevSlot[e.id].slot;
+      if (!sl) throw new Error('That isn’t a lineup spot.');
+      if (e.slot !== was && locked(e.id)) throw new Error((p.n || 'That player') + '’s game has started, so he can’t be moved until next week.');
+      if (!L.fits(p.pos, e.slot)) throw new Error((p.n || 'That player') + ' can’t play ' + S.slotLabel(s, e.slot) + '.');
+      if (sl.ir && e.slot !== was && !L.irOk(s, p.inj)) throw new Error((p.n || 'That player') + ' can only go on IR when he’s ' + (s.roster.irWho === 'ir' ? 'on IR' : 'out, on IR or suspended') + '.');
+      counts[e.slot] = (counts[e.slot] || 0) + 1;
+    });
+    S.SLOTS.forEach(sl => {
+      const max = sl.bench ? Infinity : (s.roster.slots[sl.key] || 0);
+      if ((counts[sl.key] || 0) > max) throw new Error(max ? 'You can only have ' + U.plural(max, 'player') + ' at ' + S.slotLabel(s, sl.key) + '.' : 'Your league doesn’t use ' + S.slotLabel(s, sl.key) + '.');
+    });
+    // Someone who's locked keeps his spot, so nobody can take it
+    return next;
+  };
+
+  // ---- Best assignment of players to the starting spots (the Hungarian method, so FLEX and friends come out right)
+  const hungarian = (cost) => {   // rows ≤ columns; returns the column for each row, lowest total cost
+    const n = cost.length, m = cost[0].length, INF = 1e18;
+    const u = new Array(n + 1).fill(0), v = new Array(m + 1).fill(0), p = new Array(m + 1).fill(0), way = new Array(m + 1).fill(0);
+    for (let i = 1; i <= n; i++) {
+      p[0] = i; let j0 = 0;
+      const minv = new Array(m + 1).fill(INF), used = new Array(m + 1).fill(false);
+      do {
+        used[j0] = true;
+        const i0 = p[j0]; let delta = INF, j1 = 0;
+        for (let j = 1; j <= m; j++) {
+          if (used[j]) continue;
+          const cur = cost[i0 - 1][j - 1] - u[i0] - v[j];
+          if (cur < minv[j]) { minv[j] = cur; way[j] = j0; }
+          if (minv[j] < delta) { delta = minv[j]; j1 = j; }
+        }
+        for (let j = 0; j <= m; j++) { if (used[j]) { u[p[j]] += delta; v[j] -= delta; } else minv[j] -= delta; }
+        j0 = j1;
+      } while (p[j0] !== 0);
+      do { const j1 = way[j0]; p[j0] = p[j1]; j0 = j1; } while (j0);
+    }
+    const out = new Array(n).fill(-1);
+    for (let j = 1; j <= m; j++) if (p[j]) out[p[j] - 1] = j - 1;
+    return out;
+  };
+
+  // Puts the players with the highest values into `slots` (starter keys, repeats allowed). Returns { id: slot } for
+  // the players who start; everyone else sits. value(id) may return null for "don't start him".
+  L.best = (slots, ids, info, value) => {
+    if (!slots.length || !ids.length) return {};
+    const BIG = 1e6, NO = 1e9;
+    const cols = slots.length + ids.length;    // every starter spot, plus a bench seat for each player
+    const cost = ids.map(id => {
+      const p = info(id) || {}, val = value(id);
+      const row = [];
+      for (let j = 0; j < cols; j++) {
+        if (j >= slots.length) { row.push(BIG); continue; }
+        row.push(val == null || !L.fits(p.pos, slots[j]) ? NO : BIG - val - 1e-6);   // a hair better than sitting
+      }
+      return row;
+    });
+    const pick = hungarian(cost), out = {};
+    pick.forEach((j, i) => { if (j > -1 && j < slots.length && cost[i][j] < NO) out[ids[i]] = slots[j]; });
+    // Equal totals can come out more than one way: put the better player in the narrower spot (RB over FLEX)
+    const width = (k) => (S.SLOT[k].fits || []).length, starters = Object.keys(out);
+    for (let pass = 0; pass < 5; pass++) {
+      let swapped = false;
+      starters.forEach(x => starters.forEach(y => {
+        const sx = out[x], sy = out[y];
+        if (x === y || width(sx) >= width(sy)) return;
+        const px = info(x) || {}, py = info(y) || {};
+        if (L.fits(px.pos, sy) && L.fits(py.pos, sx) && U.num(value(y)) > U.num(value(x))) { out[x] = sy; out[y] = sx; swapped = true; }
+      }));
+      if (!swapped) break;
+    }
+    return out;
+  };
+
+  // Sets the best lineup by `value` without moving anyone who's locked. Returns the new roster.
+  L.autoSet = (s, roster, info, locked, value) => {
+    const open = S.starterSlots(s).slice();
+    const out = roster.map(e => Object.assign({}, e));
+    out.forEach(e => { if (locked(e.id) && L.isStarter(e.slot)) open.splice(open.indexOf(e.slot), 1); });
+    const free = out.filter(e => !locked(e.id) && e.slot !== 'IR');
+    const best = L.best(open, free.map(e => e.id), info, id => { const p = info(id) || {}; return p.out ? null : value(id); });
+    free.forEach(e => { e.slot = best[e.id] || 'BN'; });
+    return out;
+  };
+
+  // "Bench counts" weeks: the best possible lineup from everyone not on IR. Returns { starters: { id: slot }, total }.
+  L.bestBall = (s, roster, info, points) => {
+    const ids = roster.filter(e => e.slot !== 'IR').map(e => e.id);
+    const best = L.best(S.starterSlots(s), ids, info, id => U.num(points(id)));
+    return { starters: best, total: U.round(U.sum(Object.keys(best), id => U.num(points(id))), 2) };
+  };
+
+  // The starters as a list in lineup order, with empty spots: [{ slot, id|null }]
+  L.ordered = (s, starters) => {
+    const left = Object.keys(starters).slice();
+    return S.starterSlots(s).map(slot => {
+      const i = left.findIndex(id => starters[id] === slot);
+      const id = i > -1 ? Number(left.splice(i, 1)[0]) : null;
+      return { slot, id };
+    });
+  };
+  L.startersOf = (roster) => { const o = {}; roster.forEach(e => { if (L.isStarter(e.slot)) o[e.id] = e.slot; }); return o; };
+})(typeof globalThis !== 'undefined' ? globalThis : this);
+
+;
+/*
+ * League engine, part 6: live projections and win probability (checked against ESPN's own numbers).
+ *   Offense:  live = points so far + (share of game left × projection)
+ *   Defense:  live = (1 − share left) × points so far + share left × projection, plus a small mid-game bump
+ *   Team:     the starters' live numbers added up, never below the points already scored (unless a defense is
+ *             still playing, since a defense can lose points)
+ *   Win %:    each team's final is a bell curve around its live projection that can't go below its floor; the spread
+ *             starts wide before anyone plays and narrows to each position's own swing as the games are played.
+ * A player row here is { pos, a (points so far), p (projection for the week), r (share of his game left, 0 to 1) }.
+ */
+(function (root) {
+  const LH = root.LH, U = LH.util;
+  const V = LH.live = {};
+  V.DST_BIAS = 0.25; V.TAPER = 0.12;
+  V.WP_K = 1.15;
+  V.SPREAD = { QB: 0.37, RB: 0.6, WR: 0.65, TE: 0.7, K: 0.5, DST: 0.85 };
+  V.FLOOR = { QB: -4, RB: -2, WR: -2, TE: -2, K: -1 };
+
+  const plateau = (x, a) => {
+    a = U.clamp(a, 0, 0.5); x = U.clamp(x, 0, 1);
+    if (a === 0) return x > 0 && x < 1 ? 1 : 0;
+    if (x < a) return 0.5 * (1 - Math.cos(Math.PI * (x / a)));
+    if (x > 1 - a) return 0.5 * (1 - Math.cos(Math.PI * ((1 - x) / a)));
+    return 1;
+  };
+  const left = (p) => p.r == null ? 1 : U.clamp(U.num(p.r), 0, 1);
+
+  V.player = (p) => {
+    const A = U.num(p.a), P = U.num(p.p), r = left(p);
+    if (p.pos !== 'DST') return A + r * P;
+    let live = (1 - r) * A + r * P;
+    if (p.started && r > 0 && r < 1) live += V.DST_BIAS * plateau(1 - r, V.TAPER);
+    return live;
+  };
+  // { actual, proj } for a list of starters
+  V.team = (starters) => {
+    let actual = 0, proj = 0, defensePlaying = false;
+    (starters || []).forEach(p => {
+      actual += U.num(p.a); proj += V.player(p);
+      if (p.pos === 'DST' && p.started && left(p) > 0) defensePlaying = true;
+    });
+    return { actual: U.round(actual, 2), proj: U.round(defensePlaying ? proj : Math.max(actual, proj), 2) };
+  };
+
+  const normCdf = (z) => {
+    const t = 1 / (1 + 0.2316419 * Math.abs(z)), d = 0.3989423 * Math.exp(-z * z / 2);
+    const p = d * t * (0.3193815 + t * (-0.3565638 + t * (1.781478 + t * (-1.821256 + t * 1.330274))));
+    return z > 0 ? 1 - p : p;
+  };
+  V.normCdf = normCdf;
+  const variance = (starters, w) => U.sum(starters, p => { const c = V.SPREAD[p.pos] || 0.65; return Math.pow((c + (V.WP_K - c) * w * w) * U.num(p.p), 2) * left(p); });
+  const floor = (actual, starters) => (starters || []).reduce((f, p) => {
+    if (!(left(p) > 0)) return f;
+    const lose = p.pos === 'DST' ? null : V.FLOOR[p.pos];
+    return lose == null ? -Infinity : f + lose;
+  }, U.num(actual));
+
+  // Chance team A beats team B. a and b are { actual, proj, final, starters: [player rows] }.
+  V.winProb = (a, b) => {
+    if (a.final && b.final) return a.actual > b.actual ? 1 : a.actual < b.actual ? 0 : 0.5;
+    const all = U.num(a.proj) + U.num(b.proj);
+    const leftPts = U.sum((a.starters || []).concat(b.starters || []), p => U.num(p.p) * left(p));
+    const w = all > 0 ? U.clamp(leftPts / all, 0, 1) : 1;
+    const A = { m: U.num(a.proj), s: Math.sqrt(variance(a.starters || [], w)), f: floor(a.actual, a.starters) };
+    const B = { m: U.num(b.proj), s: Math.sqrt(variance(b.starters || [], w)), f: floor(b.actual, b.starters) };
+    const sd = Math.sqrt(A.s * A.s + B.s * B.s), diff = A.m - B.m;
+    if (sd < 0.01) return diff > 0 ? 1 : diff < 0 ? 0 : 0.5;
+    const above = (t, x) => {
+      if (t.s < 0.01) return t.m > x ? 1 : 0;
+      if (x <= t.f) return 1;
+      return (1 - normCdf((x - t.m) / t.s)) / Math.max(1e-12, 1 - normCdf((t.f - t.m) / t.s));
+    };
+    if ((A.f - A.m) / (A.s || 1) < -8 && (B.f - B.m) / (B.s || 1) < -8) return normCdf(diff / sd);
+    if (B.s < 0.01) return above(A, B.m);
+    if (A.s < 0.01) return 1 - above(B, A.m);
+    const lo = Math.max(B.f, B.m - 8 * B.s), hi = B.m + 8 * B.s, n = 400, h = (hi - lo) / n;
+    const zb = Math.max(1e-12, 1 - normCdf((lo - B.m) / B.s));
+    let sum = 0;
+    for (let i = 0; i <= n; i++) {
+      const t = lo + i * h, z = (t - B.m) / B.s;
+      sum += (i === 0 || i === n ? 1 : i % 2 ? 4 : 2) * (Math.exp(-z * z / 2) / (2.5066283 * B.s * zb)) * above(A, t);
+    }
+    return U.clamp(sum * h / 3, 0, 1);
+  };
+  // The number shown: 1–99 until both teams are done
+  V.shownPct = (prob, done) => { const p = Math.round(prob * 100); return done ? p : U.clamp(p, 1, 99); };
+})(typeof globalThis !== 'undefined' ? globalThis : this);
+
+;
+/*
+ * League engine, part 7: the season. Making a schedule, standings with tiebreakers, and the playoff bracket.
+ * Teams are ids ('t1', 't2', …). A week's results are { teamId: points }.
+ */
+(function (root) {
+  const LH = root.LH, U = LH.util, S = LH.settings;
+  const SE = LH.season = {};
+
+  // ---- Schedule. Returns { "1": [[a, b], …], … } for the regular season weeks.
+  // Round robins by the circle method, so every team plays exactly once a week and everyone meets as evenly as
+  // possible. "Play your division twice" (two divisions of the same even size): each division plays a double round
+  // robin and the other weeks are games against the other division.
+  const circle = (ids) => {   // one full round robin: n − 1 weeks (a 'BYE' sits out if the count is odd)
+    const list = ids.length % 2 ? ids.concat(['BYE']) : ids.slice(), n = list.length, weeks = [];
+    for (let r = 0; r < n - 1; r++) {
+      const games = [];
+      for (let i = 0; i < n / 2; i++) { const a = list[i], b = list[n - 1 - i]; if (a !== 'BYE' && b !== 'BYE') games.push(r % 2 ? [b, a] : [a, b]); }
+      weeks.push(games);
+      list.splice(1, 0, list.pop());
+    }
+    return weeks;
+  };
+  SE.makeSchedule = (s, teams, seed) => {
+    const rand = U.seeded(seed || ('schedule' + s.league.season + teams.map(t => t.id).join(',')));
+    const weeks = s.schedule.regularWeeks, first = s.schedule.startWeek;
+    const ids = U.shuffle(teams.map(t => t.id), rand);
+    const divs = U.groupBy(teams.filter(t => t.division), 'division'), names = Object.keys(divs);
+    let pool;
+    if (s.schedule.type === 'division' && names.length === 2 && divs[names[0]].length === divs[names[1]].length && divs[names[0]].length % 2 === 0
+        && divs[names[0]].length + divs[names[1]].length === teams.length) {
+      const A = U.shuffle(divs[names[0]].map(t => t.id), rand), B = U.shuffle(divs[names[1]].map(t => t.id), rand), n = A.length;
+      const ra = circle(A), rb = circle(B);
+      const divWeeks = ra.map((g, i) => g.concat(rb[i]));
+      const divDouble = divWeeks.concat(divWeeks.map(w => w.map(g => [g[1], g[0]])));
+      const cross = []; for (let r = 0; r < n; r++) cross.push(A.map((a, i) => r % 2 ? [B[(i + r) % n], a] : [a, B[(i + r) % n]]));
+      // Spread the cross-division weeks through the season; the division rematches come in the second half
+      const take = Math.max(0, weeks - divDouble.length), crossUsed = U.shuffle(cross, rand).slice(0, take);
+      pool = []; let ci = 0;
+      const gap = take ? Math.max(1, Math.floor(divDouble.length / take)) : Infinity;
+      divDouble.forEach((w, i) => { pool.push(w); if (ci < crossUsed.length && (i + 1) % gap === 0) pool.push(crossUsed[ci++]); });
+      while (ci < crossUsed.length) pool.push(crossUsed[ci++]);
+      while (pool.length < weeks) pool = pool.concat(divDouble);
+    } else {
+      const once = circle(ids);
+      pool = [];
+      for (let k = 0; pool.length < weeks; k++) pool = pool.concat(k % 2 ? once.map(w => w.map(g => [g[1], g[0]])) : once);
+    }
+    const out = {};
+    for (let w = 0; w < weeks; w++) out[first + w] = pool[w];
+    return out;
+  };
+
+  // ---- Standings from finished weeks. results: { week: { teamId: points } }, schedule: { week: [[a, b]] }
+  SE.standings = (s, teams, schedule, results, upToWeek) => {
+    const row = {}, div = U.byKey(teams, 'id');
+    teams.forEach(t => { row[t.id] = { id: t.id, w: 0, l: 0, t: 0, pf: 0, pa: 0, dw: 0, dl: 0, dt: 0, h2h: {}, streak: '', games: 0 }; });
+    const add = (r, res, opp, pf, pa) => {
+      r[res]++; r.games++;
+      if (opp) {
+        r.h2h[opp] = r.h2h[opp] || { w: 0, l: 0, t: 0 }; r.h2h[opp][res]++;
+        if (div[r.id].division && div[r.id].division === div[opp].division) r['d' + res]++;
+      }
+      const last = r.streak.charAt(0).toLowerCase();
+      r.streak = last === res ? res.toUpperCase() + (Number(r.streak.slice(1)) + 1) : res.toUpperCase() + 1;
+    };
+    Object.keys(schedule || {}).map(Number).sort((a, b) => a - b).forEach(week => {
+      if (week > upToWeek || week >= s.playoffs.startWeek) return;
+      const res = results[week];
+      if (!res) return;
+      Object.keys(res).forEach(id => { if (row[id]) row[id].pf += U.num(res[id]); });
+      schedule[week].forEach(g => {
+        const a = row[g[0]], b = row[g[1]];
+        if (!a || !b) return;
+        const pa = U.num(res[g[0]]), pb = U.num(res[g[1]]);
+        a.pa += pb; b.pa += pa;
+        if (pa > pb) { add(a, 'w', b.id); add(b, 'l', a.id); } else if (pb > pa) { add(a, 'l', b.id); add(b, 'w', a.id); } else { add(a, 't', b.id); add(b, 't', a.id); }
+      });
+      if (s.schedule.median) {
+        const vals = Object.keys(res).map(k => U.num(res[k])).sort((x, y) => x - y);
+        const mid = vals.length % 2 ? vals[(vals.length - 1) / 2] : (vals[vals.length / 2 - 1] + vals[vals.length / 2]) / 2;
+        Object.keys(res).forEach(id => { if (row[id]) add(row[id], U.num(res[id]) > mid ? 'w' : U.num(res[id]) < mid ? 'l' : 't', null); });
+      }
+    });
+    const list = teams.map(t => { const r = row[t.id]; r.pf = U.round(r.pf, 2); r.pa = U.round(r.pa, 2); r.pct = r.games ? (r.w + 0.5 * r.t) / r.games : 0; r.division = t.division || ''; return r; });
+    return SE.sort(s, list);
+  };
+  SE.sort = (s, list) => {
+    const coin = (id) => U.seeded('coin' + id)();
+    const h2hPct = (r, group) => { let w = 0, g = 0; group.forEach(o => { const x = r.h2h[o.id]; if (x) { w += x.w + 0.5 * x.t; g += x.w + x.l + x.t; } }); return g ? w / g : 0.5; };
+    const divPct = (r) => { const g = r.dw + r.dl + r.dt; return g ? (r.dw + 0.5 * r.dt) / g : 0; };
+    const byPct = U.groupBy(list, r => r.pct.toFixed(6));
+    const out = [];
+    Object.keys(byPct).sort((a, b) => Number(b) - Number(a)).forEach(k => {
+      const group = byPct[k];
+      group.sort((a, b) => {
+        if (s.schedule.tiebreak === 'h2h' && group.length > 1) { const d = h2hPct(b, group) - h2hPct(a, group); if (d) return d; }
+        if (s.schedule.tiebreak === 'division') { const d = divPct(b) - divPct(a); if (d) return d; }
+        return (b.pf - a.pf) || (coin(a.id) - coin(b.id));
+      });
+      group.forEach(r => out.push(r));
+    });
+    out.forEach((r, i) => { r.rank = i + 1; });
+    return out;
+  };
+
+  // ---- Playoff seeds: the top teams in the standings (division winners first if the league says so)
+  SE.seeds = (s, standings) => {
+    let order = standings.slice();
+    if (s.playoffs.divisionWinners) {
+      const winners = [], seen = {};
+      order.forEach(r => { if (r.division && !seen[r.division]) { seen[r.division] = 1; winners.push(r); } });
+      order = winners.concat(order.filter(r => winners.indexOf(r) < 0));
+    }
+    return order.slice(0, s.playoffs.teams).map((r, i) => ({ team: r.id, seed: i + 1 }));
+  };
+
+  // The usual bracket order so the top two seeds can only meet in the final: 8 → [1,8,4,5,2,7,3,6]
+  const order = (n) => { let o = [1]; while (o.length < n) { const m = o.length * 2; o = [].concat.apply([], o.map(x => [x, m + 1 - x])); } return o; };
+
+  // ---- The bracket. points(team, weeks) gives a team's total over those weeks (or null if not played yet);
+  // done(weeks) says whether those weeks are finished; benchPts(team, weeks) is used for ties if the league says so.
+  SE.bracket = (s, seeds, points, done, benchPts) => {
+    const n = seeds.length;
+    if (n < 2) return null;
+    const R = Math.ceil(Math.log2(n)), size = Math.pow(2, R), wpr = s.playoffs.weeksPerRound;
+    const bySeed = U.byKey(seeds, 'seed'), TBD = { tbd: true };
+    const rounds = [];
+    let alive = order(size).map(x => bySeed[x] || null);   // null = a bye
+    let thirdPair = null;
+    for (let r = 0; r < R; r++) {
+      const weeks = []; for (let i = 0; i < wpr; i++) weeks.push(s.playoffs.startWeek + r * wpr + i);
+      if (r > 0 && s.playoffs.reseed) {
+        const left = alive.filter(Boolean).sort((a, b) => a.seed - b.seed);
+        alive = []; for (let i = 0; i < left.length / 2; i++) alive.push(left[i], left[left.length - 1 - i]);
+      }
+      const games = [], next = [];
+      const final = r === R - 1;
+      const side = (x) => x === TBD ? { team: '', seed: null, tbd: true } : x ? { team: x.team, seed: x.seed } : null;
+      for (let i = 0; i < alive.length; i += 2) {
+        const a = alive[i], b = alive[i + 1];
+        const g = { kind: final ? 'final' : 'bracket', a: side(a), b: side(b), weeks, winner: '' };
+        if (a === TBD || b === TBD) { next.push(TBD); games.push(g); continue; }
+        if (!a || !b) { g.winner = a ? 'a' : 'b'; g.bye = true; next.push(a || b); games.push(g); continue; }
+        if (done(weeks)) {
+          const pa = U.num(points(a.team, weeks)), pb = U.num(points(b.team, weeks));
+          g.a.score = U.round(pa, 2); g.b.score = U.round(pb, 2);
+          let w = pa > pb ? 'a' : pb > pa ? 'b' : '';
+          if (!w && s.playoffs.tie === 'bench' && benchPts) { const ba = U.num(benchPts(a.team, weeks)), bb = U.num(benchPts(b.team, weeks)); w = ba > bb ? 'a' : bb > ba ? 'b' : ''; }
+          if (!w) w = a.seed < b.seed ? 'a' : 'b';
+          g.winner = w;
+          next.push(w === 'a' ? a : b);
+        } else {
+          const pa = points(a.team, weeks), pb = points(b.team, weeks);
+          if (pa != null) g.a.score = U.round(pa, 2);
+          if (pb != null) g.b.score = U.round(pb, 2);
+          next.push(TBD);
+        }
+        games.push(g);
+      }
+      if (final && thirdPair && s.playoffs.thirdPlace) {
+        const g = { kind: 'third', a: thirdPair[0] ? { team: thirdPair[0].team, seed: thirdPair[0].seed } : { team: '', seed: null, tbd: true }, b: thirdPair[1] ? { team: thirdPair[1].team, seed: thirdPair[1].seed } : { team: '', seed: null, tbd: true }, weeks, winner: '' };
+        if (g.a.tbd || g.b.tbd) games.push(g);
+        else {
+          if (done(weeks)) {
+            const pa = U.num(points(g.a.team, weeks)), pb = U.num(points(g.b.team, weeks));
+            g.a.score = U.round(pa, 2); g.b.score = U.round(pb, 2);
+            g.winner = pa > pb ? 'a' : pb > pa ? 'b' : (g.a.seed < g.b.seed ? 'a' : 'b');
+          } else { const pa = points(g.a.team, weeks), pb = points(g.b.team, weeks); if (pa != null) g.a.score = U.round(pa, 2); if (pb != null) g.b.score = U.round(pb, 2); }
+          games.push(g);
+        }
+      }
+      // The semifinal losers meet for third place
+      if (r === R - 2) thirdPair = games.filter(g => !g.bye).map(g => g.winner ? (g.winner === 'a' ? g.b : g.a) : null).map(x => x && x.seed ? bySeed[x.seed] : null);
+      rounds.push({ round: r + 1, weeks, name: final ? 'Championship' : (r === R - 2 ? 'Semifinals' : r === R - 3 ? 'Quarterfinals' : 'Round ' + (r + 1)), games });
+      alive = next;
+    }
+    const fin = rounds[R - 1].games.filter(g => g.kind === 'final')[0];
+    const champion = fin && fin.winner ? (fin[fin.winner] || {}).team : '';
+    const runnerUp = fin && fin.winner ? (fin[fin.winner === 'a' ? 'b' : 'a'] || {}).team : '';
+    const third = (rounds[R - 1].games.filter(g => g.kind === 'third')[0] || {});
+    return { rounds, champion, runnerUp, third: third.winner ? (third[third.winner] || {}).team : '' };
+  };
+
+  // Who plays whom in a week: regular season from the schedule, playoff weeks from the bracket, and everyone who
+  // isn't in a bracket game paired up by standings (just for fun; points count for total points either way)
+  SE.weekGames = (s, week, schedule, bracket, standings) => {
+    if (week < s.playoffs.startWeek) return ((schedule || {})[week] || []).map(g => ({ a: g[0], b: g[1], kind: 'regular' }));
+    const out = [], busy = {};
+    ((bracket && bracket.rounds) || []).forEach(r => {
+      if (r.weeks.indexOf(week) < 0) return;
+      r.games.forEach(g => {
+        if (g.a && g.b && g.a.team && g.b.team) { out.push({ a: g.a.team, b: g.b.team, kind: g.kind, round: r.name }); busy[g.a.team] = busy[g.b.team] = 1; }
+        else [g.a, g.b].forEach(x => { if (x && x.team) busy[x.team] = 1; });
+      });
+    });
+    if (s.playoffs.consolation !== false) {
+      const rest = (standings || []).filter(r => !busy[r.id]).map(r => r.id);
+      for (let i = 0; i + 1 < rest.length; i += 2) out.push({ a: rest[i], b: rest[i + 1], kind: 'consolation' });
+    }
+    return out;
+  };
+})(typeof globalThis !== 'undefined' ? globalThis : this);
+
+;
+/*
+ * League engine, part 8: player moves. Free-agent pickups, drops, waiver claims and processing, trades, pickup limits
+ * and fees, and commissioner moves. Everything works on the league's state object:
+ *   st.rosters  { teamId: [{ id, slot, at, how }] }
+ *   st.waivers  { playerId: { until, from, at, byeDrop: { team, week } } }   (players on waivers)
+ *   st.claims   [{ id, team, add, drop, bid, rank, at, status, note }]
+ *   st.trades   [{ id, from, to, give, get, dropFrom, dropTo, status, at, … }]
+ *   st.tx       [{ id, at, week, type, team, adds, drops, fee, by, note }]   (the transaction log)
+ *   st.faab     { teamId: dollars left }    st.order [teamIds] (waiver priority, first = first in line)
+ * ctx has info(id) → { n, pos, inj, tm }, locked(id) → game started this week, byeWeek(id), now, week, by (user id).
+ */
+(function (root) {
+  const LH = root.LH, U = LH.util, S = LH.settings, L = LH.lineup;
+  const M = LH.moves = {};
+
+  M.init = (st, s, teams) => {
+    st.rosters = st.rosters || {}; st.waivers = st.waivers || {}; st.claims = st.claims || []; st.trades = st.trades || []; st.tx = st.tx || [];
+    st.faab = st.faab || {}; st.order = st.order && st.order.length ? st.order : teams.map(t => t.id);
+    teams.forEach(t => { st.rosters[t.id] = st.rosters[t.id] || []; if (st.faab[t.id] == null) st.faab[t.id] = s.waivers.budget; });
+    return st;
+  };
+  M.owner = (st, pid) => { const ids = Object.keys(st.rosters); for (let i = 0; i < ids.length; i++) if (st.rosters[ids[i]].some(e => String(e.id) === String(pid))) return ids[i]; return ''; };
+  // The next time waivers are processed, at or after `ms` (every day at the league's hour, Eastern time)
+  M.nextRun = (s, ms) => { const p = U.et(ms); let t = U.etToMs(p.y, p.m, p.d, s.waivers.hour, 0); if (t < ms) t += U.DAY; return t; };
+  // 'free', 'waivers' or the team that has him
+  M.status = (st, s, pid, ctx) => {
+    const team = M.owner(st, pid);
+    if (team) return team;
+    const w = st.waivers[pid];
+    if (w && w.until > ctx.now) return 'waivers';
+    if (s.waivers.gameLock && ctx.locked(pid)) return 'waivers';   // his game started: no picking him up after he scored
+    return 'free';
+  };
+  M.waiverUntil = (st, s, pid, ctx) => {
+    const w = st.waivers[pid];
+    if (w && w.until > ctx.now) return w.until;
+    return s.waivers.gameLock && ctx.locked(pid) ? M.nextRun(s, ctx.weekEnds || ctx.now) : 0;
+  };
+
+  // ---- Checks shared by every way of adding a player
+  const fail = (msg) => { throw new Error(msg); };
+  const name = (ctx, pid) => (ctx.info(pid) || {}).n || 'That player';
+  M.checkRoster = (s, roster, ctx) => {
+    const active = roster.filter(e => e.slot !== 'IR');
+    const max = S.rosterSize(s);
+    if (active.length > max) fail('That would put you at ' + active.length + ' players. The most is ' + max + ' (plus IR), so pick someone to drop.');
+    const irMax = s.roster.slots.IR || 0;
+    if (roster.filter(e => e.slot === 'IR').length > irMax) fail('Your IR spots are full.');
+    const count = U.groupBy(active, e => (ctx.info(e.id) || {}).pos);
+    S.POSITIONS.forEach(p => { const lim = s.roster.limits[p]; if (lim && (count[p] || []).length > lim) fail('You can have at most ' + lim + ' ' + S.posLabel(s, p) + (lim === 1 ? '' : 's') + '.'); });
+  };
+  M.addsCount = (st, team, week) => {
+    const mine = st.tx.filter(t => t.team === team && (t.type === 'add' || t.type === 'claim') && !t.undone);
+    return { week: mine.filter(t => t.week === week).length, season: mine.length };
+  };
+  const checkLimits = (st, s, team, ctx) => {
+    const c = M.addsCount(st, team, ctx.week);
+    if (s.waivers.addsPerWeek && c.week >= s.waivers.addsPerWeek) fail('You’ve used all ' + s.waivers.addsPerWeek + ' pickups for this week.');
+    if (s.waivers.addsPerSeason && c.season >= s.waivers.addsPerSeason) fail('You’ve used all ' + s.waivers.addsPerSeason + ' pickups for the season.');
+  };
+  M.moveFee = (st, s, team) => {
+    if (!s.money.enabled || !s.money.moveFee) return 0;
+    return M.addsCount(st, team).season >= s.money.freeMoves ? s.money.moveFee : 0;
+  };
+  const checkDrop = (st, team, drop, ctx) => {
+    if (!drop) return;
+    if (M.owner(st, drop) !== team) fail(name(ctx, drop) + ' isn’t on your team anymore.');
+    if (ctx.locked(drop)) fail(name(ctx, drop) + '’s game has started, so he can’t be dropped until next week.');
+  };
+  const log = (st, ctx, t) => { const tx = Object.assign({ id: U.id('x'), at: ctx.now, week: ctx.week, by: ctx.by || '' }, t); st.tx.push(tx); return tx; };
+
+  // Drops a player: he goes on waivers. If he's a K or D/ST on his bye week and the league uses bye-week protection,
+  // his old team gets first dibs on him when he clears.
+  const release = (st, s, team, pid, ctx) => {
+    st.rosters[team] = st.rosters[team].filter(e => String(e.id) !== String(pid));
+    const p = ctx.info(pid) || {};
+    const until = s.waivers.days > 0 ? M.nextRun(s, ctx.now + s.waivers.days * U.DAY) : 0;
+    const bye = s.waivers.byeDrop && (p.pos === 'K' || p.pos === 'DST') && ctx.byeWeek && ctx.byeWeek(pid) === ctx.week;
+    if (until || bye) st.waivers[pid] = { until: Math.max(until, bye ? M.nextRun(s, ctx.now) : 0), from: team, at: ctx.now, byeDrop: bye ? { team, week: ctx.week } : null };
+    else delete st.waivers[pid];
+  };
+  const take = (st, team, pid, how, ctx) => { st.rosters[team].push({ id: Number(pid), slot: 'BN', at: ctx.now, how }); delete st.waivers[pid]; };
+
+  // ---- Free agent pickup (right away). Optionally drops someone in the same move.
+  M.addFree = (st, s, team, add, drop, ctx) => {
+    const status = M.status(st, s, add, ctx);
+    if (status === 'waivers') fail(name(ctx, add) + ' is on waivers. Put in a claim instead.');
+    if (status !== 'free') fail(name(ctx, add) + ' is already on a team.');
+    checkDrop(st, team, drop, ctx);
+    checkLimits(st, s, team, ctx);
+    const after = st.rosters[team].filter(e => String(e.id) !== String(drop)).concat([{ id: add, slot: 'BN' }]);
+    M.checkRoster(s, after, ctx);
+    const fee = M.moveFee(st, s, team);
+    if (drop) release(st, s, team, drop, ctx);
+    take(st, team, add, 'add', ctx);
+    return log(st, ctx, { type: 'add', team, adds: [Number(add)], drops: drop ? [Number(drop)] : [], fee });
+  };
+  M.drop = (st, s, team, drop, ctx) => {
+    checkDrop(st, team, drop, ctx);
+    release(st, s, team, drop, ctx);
+    return log(st, ctx, { type: 'drop', team, adds: [], drops: [Number(drop)], fee: 0 });
+  };
+
+  // ---- Waiver claims
+  M.claim = (st, s, team, add, drop, bid, ctx) => {
+    if (M.status(st, s, add, ctx) !== 'waivers') fail(name(ctx, add) + ' isn’t on waivers' + (M.owner(st, add) ? '.' : '. You can pick him up right away.'));
+    if (drop) checkDrop(st, team, drop, ctx);
+    if (st.claims.some(c => c.status === 'pending' && c.team === team && String(c.add) === String(add) && String(c.drop || '') === String(drop || ''))) fail('You already have that claim in.');
+    bid = s.waivers.type === 'faab' ? U.round(Number(bid) || 0, 0) : 0;
+    if (s.waivers.type === 'faab') {
+      if (bid < (s.waivers.zeroBids ? 0 : 1)) fail('Bids start at ' + U.money(s.waivers.zeroBids ? 0 : 1) + '.');
+      if (bid > U.num(st.faab[team])) fail('You only have ' + U.money(U.num(st.faab[team])) + ' left to bid.');
+    }
+    const mine = st.claims.filter(c => c.team === team && c.status === 'pending');
+    const c = { id: U.id('c'), team, add: Number(add), drop: drop ? Number(drop) : null, bid, rank: mine.length + 1, at: ctx.now, status: 'pending', by: ctx.by || '' };
+    st.claims.push(c);
+    return c;
+  };
+  M.cancelClaim = (st, team, id) => { const c = st.claims.filter(x => x.id === id && x.team === team && x.status === 'pending')[0]; if (!c) fail('That claim already went through or was canceled.'); c.status = 'cancelled'; return c; };
+  M.rankClaims = (st, team, ids) => { ids.forEach((id, i) => { const c = st.claims.filter(x => x.id === id && x.team === team)[0]; if (c) c.rank = i + 1; }); };
+
+  // Waiver priority for the 'reverse' type: each week it resets to the reverse of the standings
+  M.newWeek = (st, s, standings) => {
+    if (s.waivers.type === 'reverse' && standings && standings.length) st.order = standings.slice().reverse().map(r => r.id);
+  };
+
+  // Processes every claim on players whose waiver time is up. Returns what happened, for notifications.
+  M.processWaivers = (st, s, ctx) => {
+    const due = {};
+    st.claims.filter(c => c.status === 'pending').forEach(c => {
+      const w = st.waivers[c.add];
+      const locked = !w && s.waivers.gameLock && ctx.locked(c.add);
+      if ((w && w.until <= ctx.now) || (!w && !locked && !M.owner(st, c.add))) due[c.add] = true;
+    });
+    const results = [];
+    const order = () => st.order.slice();
+    const valid = (c) => {
+      if (c.status !== 'pending' || !due[c.add] || M.owner(st, c.add)) return false;
+      if (c.drop && M.owner(st, c.drop) !== c.team) { c.status = 'lost'; c.note = 'The player you were dropping is no longer on your team.'; results.push(c); return false; }
+      if (s.waivers.type === 'faab' && c.bid > U.num(st.faab[c.team])) { c.status = 'lost'; c.note = 'You no longer have enough left to bid that much.'; results.push(c); return false; }
+      try {
+        checkLimits(st, s, c.team, ctx);
+        M.checkRoster(s, st.rosters[c.team].filter(e => String(e.id) !== String(c.drop)).concat([{ id: c.add, slot: 'BN' }]), ctx);
+      } catch (e) { c.status = 'lost'; c.note = e.message; results.push(c); return false; }
+      return true;
+    };
+    const award = (c, why) => {
+      const fee = M.moveFee(st, s, c.team);
+      if (c.drop) release(st, s, c.team, c.drop, ctx);
+      take(st, c.team, c.add, 'claim', ctx);
+      if (s.waivers.type === 'faab') st.faab[c.team] = U.round(U.num(st.faab[c.team]) - c.bid, 2);
+      else { st.order = order().filter(t => t !== c.team).concat([c.team]); }
+      c.status = 'won'; c.note = why || ''; c.doneAt = ctx.now;
+      log(st, ctx, { type: 'claim', team: c.team, adds: [c.add], drops: c.drop ? [c.drop] : [], fee, bid: c.bid, by: c.by });
+      st.claims.forEach(o => { if (o !== c && o.status === 'pending' && String(o.add) === String(c.add)) { o.status = 'lost'; o.note = 'Another team got him.'; o.wonBy = c.team; results.push(o); } });
+      results.push(c);
+    };
+    // Bye-week protection first: the team that dropped its K or D/ST on his bye gets him back if it claimed him
+    Object.keys(due).forEach(pid => {
+      const w = st.waivers[pid], bd = w && w.byeDrop;
+      if (!bd) return;
+      const mine = st.claims.filter(c => String(c.add) === String(pid) && c.team === bd.team).sort((a, b) => a.rank - b.rank).filter(valid)[0];
+      if (mine) award(mine, 'Bye-week protection: you dropped him on his bye.');
+    });
+    // Then everyone else: FAAB by highest bid (ties to waiver priority), otherwise by waiver priority
+    for (let guard = 0; guard < 500; guard++) {
+      const open = st.claims.filter(valid);
+      if (!open.length) break;
+      let pick;
+      if (s.waivers.type === 'faab') {
+        const rankOf = (t) => order().indexOf(t);
+        open.sort((a, b) => (b.bid - a.bid) || (rankOf(a.team) - rankOf(b.team)) || (a.rank - b.rank) || (a.at - b.at));
+        // a team's own preference comes first: only its top-ranked open claim is in play
+        pick = open.filter(c => open.filter(o => o.team === c.team).sort((x, y) => x.rank - y.rank)[0] === c)[0];
+      } else {
+        const ord = order();
+        for (let i = 0; i < ord.length && !pick; i++) pick = open.filter(c => c.team === ord[i]).sort((a, b) => a.rank - b.rank)[0];
+      }
+      if (!pick) break;
+      award(pick);
+    }
+    Object.keys(due).forEach(pid => { if (st.waivers[pid] && st.waivers[pid].until <= ctx.now) delete st.waivers[pid]; });
+    return results;
+  };
+
+  // ---- Trades
+  M.propose = (st, s, from, to, give, get, ctx, opts) => {
+    if (!s.trades.allowed) fail('Trades are turned off in this league.');
+    if (s.trades.deadlineWeek && ctx.week > s.trades.deadlineWeek) fail('The trade deadline has passed.');
+    if (from === to) fail('Pick another team to trade with.');
+    give = (give || []).map(Number); get = (get || []).map(Number);
+    if (!give.length && !get.length) fail('Add at least one player.');
+    give.forEach(p => { if (M.owner(st, p) !== from) fail(name(ctx, p) + ' isn’t on your team.'); });
+    get.forEach(p => { if (M.owner(st, p) !== to) fail(name(ctx, p) + ' isn’t on their team.'); });
+    const t = { id: U.id('t'), from, to, give, get, dropFrom: (opts && opts.dropFrom) || [], dropTo: [], note: String((opts && opts.note) || '').slice(0, 300), status: 'offered', at: ctx.now, by: ctx.by || '', votes: {} };
+    M.tradeRosterCheck(st, s, t, ctx, true);
+    st.trades.push(t);
+    return t;
+  };
+  // Would both rosters still be legal? `partial` lets the other team's drops be chosen when they accept.
+  M.tradeRosterCheck = (st, s, t, ctx, partial) => {
+    const after = (team, out, inn, drops) => st.rosters[team].filter(e => out.indexOf(Number(e.id)) < 0 && drops.indexOf(Number(e.id)) < 0).concat(inn.map(id => ({ id, slot: 'BN' })));
+    try { M.checkRoster(s, after(t.from, t.give, t.get, t.dropFrom), ctx); } catch (e) { fail('You’d have too many players. Choose who to drop as part of the trade. (' + e.message + ')'); }
+    if (!partial) { try { M.checkRoster(s, after(t.to, t.get, t.give, t.dropTo), ctx); } catch (e) { fail('They’d have too many players and need to choose who to drop. (' + e.message + ')'); } }
+  };
+  M.respond = (st, s, team, id, accept, ctx, dropTo) => {
+    const t = st.trades.filter(x => x.id === id)[0];
+    if (!t || t.status !== 'offered') fail('That trade offer isn’t open anymore.');
+    if (t.to !== team) fail('That offer isn’t yours to answer.');
+    if (!accept) { t.status = 'rejected'; t.doneAt = ctx.now; return t; }
+    t.dropTo = (dropTo || []).map(Number);
+    t.dropTo.forEach(p => checkDrop(st, team, p, ctx));
+    M.tradeRosterCheck(st, s, t, ctx, false);
+    t.acceptedAt = ctx.now;
+    if (s.trades.review === 'commish') t.status = 'review';
+    else if (s.trades.review === 'vote') { t.status = 'review'; t.reviewUntil = ctx.now + s.trades.reviewHours * U.HOUR; }
+    else return M.processTrade(st, s, t, ctx);
+    return t;
+  };
+  M.cancelTrade = (st, team, id, ctx) => { const t = st.trades.filter(x => x.id === id)[0]; if (!t || t.from !== team || t.status !== 'offered') fail('That offer can’t be canceled now.'); t.status = 'cancelled'; t.doneAt = ctx.now; return t; };
+  M.vote = (st, s, team, id, veto, ctx) => {
+    const t = st.trades.filter(x => x.id === id)[0];
+    if (!t || t.status !== 'review' || s.trades.review !== 'vote') fail('That trade isn’t up for a vote.');
+    if (team === t.from || team === t.to) fail('Teams in the trade can’t vote on it.');
+    t.votes[team] = veto ? 'veto' : 'ok';
+    if (Object.keys(t.votes).filter(k => t.votes[k] === 'veto').length >= s.trades.vetoVotes) { t.status = 'vetoed'; t.doneAt = ctx.now; }
+    return t;
+  };
+  M.review = (st, s, id, approve, ctx) => {
+    const t = st.trades.filter(x => x.id === id)[0];
+    if (!t || (t.status !== 'review' && t.status !== 'waiting')) fail('That trade isn’t waiting for a decision.');
+    if (!approve) { t.status = 'vetoed'; t.doneAt = ctx.now; return t; }
+    return M.processTrade(st, s, t, ctx);
+  };
+  // Puts a trade through. A player whose game has already started this week finishes the week with his old team,
+  // so the trade waits until the week is over.
+  M.processTrade = (st, s, t, ctx) => {
+    const all = t.give.concat(t.get, t.dropFrom, t.dropTo);
+    if (all.some(p => ctx.locked(p))) { t.status = 'waiting'; t.note2 = 'Goes through when this week’s games are over (a player in it has already played).'; return t; }
+    t.give.forEach(p => { if (M.owner(st, p) !== t.from) fail(name(ctx, p) + ' isn’t on ' + t.from + ' anymore.'); });
+    t.get.forEach(p => { if (M.owner(st, p) !== t.to) fail(name(ctx, p) + ' isn’t on ' + t.to + ' anymore.'); });
+    M.tradeRosterCheck(st, s, t, ctx, false);
+    t.dropFrom.forEach(p => release(st, s, t.from, p, ctx));
+    t.dropTo.forEach(p => release(st, s, t.to, p, ctx));
+    const move = (p, a, b) => { const e = st.rosters[a].filter(x => Number(x.id) === p)[0]; st.rosters[a] = st.rosters[a].filter(x => Number(x.id) !== p); st.rosters[b].push({ id: p, slot: 'BN', at: ctx.now, how: 'trade' }); return e; };
+    t.give.forEach(p => move(p, t.from, t.to));
+    t.get.forEach(p => move(p, t.to, t.from));
+    const fee = s.money.enabled ? s.money.tradeFee : 0;
+    log(st, ctx, { type: 'trade', team: t.from, other: t.to, adds: t.get, drops: t.give.concat(t.dropFrom), fee, tradeId: t.id });
+    log(st, ctx, { type: 'trade', team: t.to, other: t.from, adds: t.give, drops: t.get.concat(t.dropTo), fee, tradeId: t.id, mirror: true });
+    t.status = 'done'; t.doneAt = ctx.now;
+    return t;
+  };
+  // Trades whose vote is over, and trades waiting for the week to end
+  M.settleTrades = (st, s, ctx) => {
+    const out = [];
+    st.trades.forEach(t => {
+      try {
+        if (t.status === 'review' && t.reviewUntil && t.reviewUntil <= ctx.now) out.push(M.processTrade(st, s, t, ctx));
+        else if (t.status === 'waiting') out.push(M.processTrade(st, s, t, ctx));
+      } catch (e) { t.status = 'failed'; t.note2 = e.message; out.push(t); }
+    });
+    return out.filter(t => t.status !== 'waiting' && t.status !== 'review');
+  };
+
+  // ---- Commissioner moves: no waivers, limits or fees. Every one is logged with a note.
+  M.commishMove = (st, s, team, adds, drops, ctx, note) => {
+    (drops || []).forEach(p => { if (M.owner(st, p) !== team) fail(name(ctx, p) + ' isn’t on that team.'); });
+    (adds || []).forEach(p => { const o = M.owner(st, p); if (o) st.rosters[o] = st.rosters[o].filter(e => Number(e.id) !== Number(p)); });
+    (drops || []).forEach(p => { st.rosters[team] = st.rosters[team].filter(e => Number(e.id) !== Number(p)); delete st.waivers[p]; });
+    (adds || []).forEach(p => take(st, team, p, 'commish', ctx));
+    return log(st, ctx, { type: 'commish', team, adds: (adds || []).map(Number), drops: (drops || []).map(Number), fee: 0, note: note || '' });
+  };
+  // Undoes a pickup or claim if the players are still where the move left them
+  M.undo = (st, s, txId, ctx) => {
+    const t = st.tx.filter(x => x.id === txId)[0];
+    if (!t || t.undone) fail('That move can’t be undone.');
+    if (t.type === 'trade') fail('To undo a trade, make the reverse trade as the commissioner.');
+    t.adds.forEach(p => { if (M.owner(st, p) !== t.team) fail(name(ctx, p) + ' isn’t on that team anymore, so this can’t be undone.'); });
+    t.drops.forEach(p => { if (M.owner(st, p)) fail(name(ctx, p) + ' has been picked up since, so this can’t be undone.'); });
+    t.adds.forEach(p => { st.rosters[t.team] = st.rosters[t.team].filter(e => Number(e.id) !== Number(p)); });
+    t.drops.forEach(p => take(st, t.team, p, 'commish', ctx));
+    if (t.type === 'claim' && s.waivers.type === 'faab') st.faab[t.team] = U.round(U.num(st.faab[t.team]) + U.num(t.bid), 2);
+    t.undone = true; t.undoneAt = ctx.now;
+    return log(st, ctx, { type: 'undo', team: t.team, adds: t.drops, drops: t.adds, fee: 0, note: 'Undid a move from ' + U.when(t.at, { date: true }) });
+  };
+})(typeof globalThis !== 'undefined' ? globalThis : this);
+
+;
+/*
+ * League engine, part 9: the draft. Snake, same order every round, snake with a third-round flip, and auction.
+ * Keepers fill their team's pick in the round they cost (or are extra). A pick clock with auto-pick from the team's
+ * queue or the best player left. "In person" drafts let the commissioner type in every pick.
+ *   d = { status: 'setup'|'live'|'paused'|'done', type, order: [teamIds], rounds, picks: [{ n, round, team, player, at,
+ *         keeper, auto, price }], deadline, queues: { team: [ids] }, auction: { … } }
+ */
+(function (root) {
+  const LH = root.LH, U = LH.util, S = LH.settings;
+  const D = LH.draft = {};
+  const fail = (msg) => { throw new Error(msg); };
+
+  D.create = (s, teams, order) => {
+    const ids = order && order.length ? order.slice() : teams.map(t => t.id);
+    return { status: 'setup', type: s.draft.type, order: ids, rounds: S.rosterSize(s), picks: [], queues: {}, keepers: [], clock: s.draft.clock,
+      auction: s.draft.type === 'auction' ? { budgets: ids.reduce((o, t) => { o[t] = s.draft.budget; return o; }, {}), nominator: 0, player: null, bid: 0, bidder: '', deadline: 0 } : null };
+  };
+  // Who picks n-th overall (0-based)
+  D.teamAt = (d, n) => {
+    const k = d.order.length, round = Math.floor(n / k) + 1, i = n % k;
+    let rev = false;
+    if (d.type === 'snake') rev = round % 2 === 0;
+    else if (d.type === '3rr') rev = round === 2 || round === 3 || (round > 3 && round % 2 === 1);
+    return { n, round, slot: i + 1, team: d.order[rev ? k - 1 - i : i] };
+  };
+  D.total = (d) => d.order.length * d.rounds;
+  D.taken = (d) => { const o = {}; d.picks.forEach(p => { if (p.player) o[p.player] = p.team; }); (d.keepers || []).forEach(k => { o[k.player] = k.team; }); return o; };
+  // The next open pick (keepers already fill theirs)
+  D.current = (d) => {
+    if (d.type === 'auction') return null;
+    const filled = {}; d.picks.forEach(p => { filled[p.n] = true; });
+    for (let n = 0; n < D.total(d); n++) if (!filled[n]) return D.teamAt(d, n);
+    return null;
+  };
+
+  // Keepers: { team, player, round } – the round comes from the keeper rule (or null when keepers are extra)
+  D.placeKeepers = (d, s, keepers) => {
+    d.keepers = [];
+    (keepers || []).forEach(k => {
+      if (s.keepers.cost === 'none' || d.type === 'auction') { d.keepers.push(Object.assign({}, k, { extra: true })); return; }
+      let round = U.clamp(k.round || s.keepers.undraftedRound, 1, d.rounds);
+      // the team's pick in that round, or the next round it still has
+      for (; round <= d.rounds; round++) {
+        let n = -1;
+        for (let x = (round - 1) * d.order.length; x < round * d.order.length; x++) if (D.teamAt(d, x).team === k.team && !d.picks.some(p => p.n === x)) { n = x; break; }
+        if (n > -1) { d.picks.push({ n, round, team: k.team, player: Number(k.player), keeper: true, at: 0 }); break; }
+      }
+    });
+    d.picks.sort((a, b) => a.n - b.n);
+  };
+  // What a keeper costs under the league's rule, from where he went in last year's draft (0 = undrafted)
+  D.keeperRound = (s, lastRound, keptLastYear) => {
+    const r = lastRound || s.keepers.undraftedRound;
+    switch (s.keepers.cost) {
+      case 'earlier': return Math.max(1, r - 1);
+      case 'first': return 1;
+      case 'last': return null;   // filled in as the team's last pick by placeKeepers' caller
+      case 'none': return null;
+      default: return keptLastYear ? 1 : r;
+    }
+  };
+
+  D.start = (d, now) => { if (d.status === 'done') fail('The draft is over.'); d.status = 'live'; d.startedAt = d.startedAt || now; D.resetClock(d, now); return d; };
+  D.pause = (d, now) => { if (d.status !== 'live') fail('The draft isn’t running.'); d.status = 'paused'; d.left = d.deadline ? Math.max(0, d.deadline - now) : 0; d.deadline = 0; return d; };
+  D.resume = (d, now) => { if (d.status !== 'paused') fail('The draft isn’t paused.'); d.status = 'live'; d.deadline = d.left ? now + d.left : (d.clock ? now + d.clock * 1000 : 0); return d; };
+  D.resetClock = (d, now) => { d.deadline = d.clock ? now + d.clock * 1000 : 0; };
+
+  // Can this team still add a player at this position? (position limits, and room for every starting spot)
+  D.fitsRoster = (s, d, team, pos, info) => {
+    const mine = d.picks.filter(p => p.team === team && p.player).map(p => (info(p.player) || {}).pos).concat((d.keepers || []).filter(k => k.team === team && k.extra).map(k => (info(k.player) || {}).pos));
+    const lim = s.roster.limits[pos];
+    if (lim && mine.filter(x => x === pos).length >= lim) return false;
+    return true;
+  };
+
+  D.pick = (d, s, team, player, ctx) => {
+    if (d.status !== 'live') fail(d.status === 'paused' ? 'The draft is paused.' : 'The draft isn’t running.');
+    const cur = D.current(d);
+    if (!cur) fail('Every pick has been made.');
+    if (cur.team !== team && !ctx.commish) fail('It isn’t your pick.');
+    player = Number(player);
+    if (D.taken(d)[player]) fail((ctx.info(player) || {}).n + ' is already taken.');
+    if (!ctx.info(player)) fail('That player isn’t in the player list.');
+    if (!D.fitsRoster(s, d, cur.team, ctx.info(player).pos, ctx.info)) fail('That team already has the most allowed at that position.');
+    d.picks.push({ n: cur.n, round: cur.round, team: cur.team, player, at: ctx.now, by: ctx.by || '', auto: !!ctx.auto });
+    d.picks.sort((a, b) => a.n - b.n);
+    Object.keys(d.queues).forEach(t => { d.queues[t] = (d.queues[t] || []).filter(p => Number(p) !== player); });
+    if (!D.current(d)) { d.status = 'done'; d.doneAt = ctx.now; d.deadline = 0; } else D.resetClock(d, ctx.now);
+    return d.picks.filter(p => p.n === cur.n)[0];
+  };
+  // Starting spots this team still can't fill with the players it has: { RB: 1, K: 1, … } (by position needed)
+  D.needs = (s, d, team, info) => {
+    const mine = d.picks.filter(p => p.team === team && p.player).map(p => p.player).concat((d.keepers || []).filter(k => k.team === team && k.extra).map(k => k.player));
+    const best = LH.lineup.best(S.starterSlots(s), mine, info, () => 1);
+    const open = S.starterSlots(s).slice();
+    Object.keys(best).forEach(id => { open.splice(open.indexOf(best[id]), 1); });
+    return open;   // the starting spots still empty, like ['QB', 'FLEX', 'K']
+  };
+  // The best player left for a team: its queue first, then the rankings. Kickers and defenses wait for the last rounds,
+  // and once the team has only as many picks left as empty starting spots, it only takes players who fill one.
+  D.choose = (d, s, team, ranked, info) => {
+    const taken = D.taken(d), cur = D.current(d) || { round: d.rounds };
+    const picksLeft = d.rounds - d.picks.filter(p => p.team === team).length;
+    const open = D.needs(s, d, team, info);
+    const fillsOpen = (pos) => open.some(slot => LH.lineup.fits(pos, slot));
+    const must = picksLeft <= open.length;
+    const ok = (id) => { const p = info(id); return p && !taken[id] && D.fitsRoster(s, d, team, p.pos, info) && (!must || fillsOpen(p.pos)); };
+    const queue = (d.queues[team] || []).filter(ok);
+    if (queue.length) return Number(queue[0]);
+    const lateRound = picksLeft <= 2 || must;
+    for (let i = 0; i < ranked.length; i++) {
+      const id = ranked[i], p = info(id);
+      if (!ok(id)) continue;
+      if ((p.pos === 'K' || p.pos === 'DST') && !(lateRound && fillsOpen(p.pos))) continue;
+      return Number(id);
+    }
+    const any = ranked.filter(ok)[0] || ranked.filter(id => !taken[id] && info(id))[0];
+    return any ? Number(any) : null;
+  };
+  // Called whenever anyone looks at the draft: makes the pick when the clock has run out
+  D.tick = (d, s, ctx, ranked) => {
+    const made = [];
+    if (d.type === 'auction') { if (d.status === 'live' && d.auction.player && d.auction.deadline && ctx.now >= d.auction.deadline) made.push(D.sell(d, s, ctx)); return made; }
+    for (let guard = 0; guard < 400 && d.status === 'live' && d.deadline && ctx.now >= d.deadline; guard++) {
+      const cur = D.current(d); if (!cur) break;
+      const p = D.choose(d, s, cur.team, ranked, ctx.info);
+      if (p == null) break;
+      made.push(D.pick(d, s, cur.team, p, Object.assign({}, ctx, { commish: true, auto: true, now: d.deadline })));
+    }
+    return made;
+  };
+  D.undo = (d, ctx) => {
+    const last = d.picks.filter(p => !p.keeper && p.player).sort((a, b) => b.n - a.n)[0];
+    if (!last) fail('There’s no pick to undo.');
+    d.picks = d.picks.filter(p => p !== last);
+    if (d.status === 'done') d.status = 'paused';
+    D.resetClock(d, ctx.now);
+    return last;
+  };
+
+  // ---- Auction: teams take turns nominating; the clock restarts with every bid; the high bid wins when it runs out
+  const spotsLeft = (d, team) => d.rounds - d.picks.filter(p => p.team === team).length;
+  D.maxBid = (d, team) => { const left = spotsLeft(d, team); return left <= 0 ? 0 : d.auction.budgets[team] - (left - 1); };
+  D.nominator = (d) => { const k = d.order.length; for (let i = 0; i < k; i++) { const t = d.order[(d.auction.nominator + i) % k]; if (spotsLeft(d, t) > 0) return t; } return ''; };
+  D.nominate = (d, s, team, player, bid, ctx) => {
+    if (d.status !== 'live') fail('The draft isn’t running.');
+    if (d.auction.player) fail('Finish bidding on the current player first.');
+    if (D.nominator(d) !== team && !ctx.commish) fail('It isn’t your turn to nominate.');
+    player = Number(player); bid = Math.floor(Number(bid) || 1);
+    if (D.taken(d)[player]) fail('That player is already taken.');
+    if (bid < 1 || bid > D.maxBid(d, team)) fail('You can bid from $1 to ' + U.money(D.maxBid(d, team)) + '.');
+    Object.assign(d.auction, { player, bid, bidder: D.nominator(d), nominatedBy: D.nominator(d), deadline: ctx.now + Math.max(15, d.clock || 30) * 1000 });
+    return d.auction;
+  };
+  D.bid = (d, s, team, amount, ctx) => {
+    const a = d.auction;
+    if (d.status !== 'live' || !a.player) fail('Nobody is up for bids right now.');
+    amount = Math.floor(Number(amount) || 0);
+    if (amount <= a.bid) fail('Bid more than ' + U.money(a.bid) + '.');
+    if (amount > D.maxBid(d, team)) fail('The most you can bid is ' + U.money(D.maxBid(d, team)) + ' (you need $1 for each spot left).');
+    a.bid = amount; a.bidder = team; a.deadline = Math.max(a.deadline, ctx.now + 10000);
+    return a;
+  };
+  D.sell = (d, s, ctx) => {
+    const a = d.auction, n = d.picks.length;
+    const pick = { n, round: Math.floor(n / d.order.length) + 1, team: a.bidder, player: a.player, price: a.bid, at: ctx.now };
+    d.picks.push(pick);
+    a.budgets[a.bidder] -= a.bid;
+    a.player = null; a.bid = 0; a.bidder = ''; a.deadline = 0;
+    a.nominator = (d.order.indexOf(a.nominatedBy) + 1) % d.order.length;
+    if (d.order.every(t => spotsLeft(d, t) <= 0)) { d.status = 'done'; d.doneAt = ctx.now; }
+    return pick;
+  };
+
+  // The rosters the draft made (everyone on the bench; the app then sets each team's best lineup)
+  D.rosters = (d) => {
+    const out = {};
+    d.order.forEach(t => { out[t] = []; });
+    d.picks.concat((d.keepers || []).filter(k => k.extra)).forEach(p => { if (p.player && out[p.team]) out[p.team].push({ id: Number(p.player), slot: 'BN', at: p.at || 0, how: p.keeper || p.extra ? 'keeper' : 'draft' }); });
+    return out;
+  };
+  // Draft order from last season: reverse standings or reverse total points
+  D.orderFrom = (s, teams, lastSeason) => {
+    const ids = teams.map(t => t.id);
+    if (s.draft.order === 'random') return U.shuffle(ids, U.seeded('draft' + s.league.season));
+    if (!lastSeason) return ids;
+    if (s.draft.order === 'reverseStandings' && lastSeason.standings) return lastSeason.standings.slice().reverse().map(r => r.id).filter(id => ids.indexOf(id) > -1).concat(ids.filter(id => !lastSeason.standings.some(r => r.id === id)));
+    if (s.draft.order === 'reverseTotal' && lastSeason.points) return ids.slice().sort((a, b) => U.num(lastSeason.points[a]) - U.num(lastSeason.points[b]));
+    return ids;
+  };
+})(typeof globalThis !== 'undefined' ? globalThis : this);
+
+;
+/*
+ * League engine, part 10: weeks and scores. Which NFL week it is, when each player locks, and a team's score for a
+ * week (live during games, final after), including "bench counts" weeks where the best possible lineup counts.
+ *   nfl = { weeks: { "13": { TEAM: { opp, home, at (kickoff ms) } } }, byes: { TEAM: week }, live: { TEAM: { s, d, r, sc } } }
+ *   rows(id) = { pos, a (points), p (projection), r (share of game left), started, out } for this week
+ */
+(function (root) {
+  const LH = root.LH, U = LH.util, S = LH.settings, L = LH.lineup, V = LH.live;
+  const W = LH.week = {};
+  const GAME = 4 * U.HOUR;   // a game is over about 4 hours after kickoff (the scoreboard says for sure)
+
+  // { week: { first, last, rollover, hold } } from the NFL schedule
+  W.calendar = (s, nfl) => {
+    const out = {};
+    Object.keys((nfl && nfl.weeks) || {}).forEach(w => {
+      const times = Object.keys(nfl.weeks[w]).map(t => nfl.weeks[w][t].at).filter(Boolean);
+      if (!times.length) return;
+      const first = Math.min.apply(null, times), last = Math.max.apply(null, times);
+      out[w] = { first, last, rollover: U.nextEt(last + GAME, s.league.rolloverDay, s.league.rolloverHour),
+        hold: s.display.holdLastWeek ? U.nextEt(last + GAME, s.display.holdDay, s.display.holdHour) : 0 };
+    });
+    return out;
+  };
+  // The week the league is in: the first one that hasn't rolled over yet (0 before the season, null after)
+  W.current = (cal, now) => {
+    const weeks = Object.keys(cal).map(Number).sort((a, b) => a - b);
+    for (let i = 0; i < weeks.length; i++) if (now < cal[weeks[i]].rollover) return weeks[i];
+    return null;
+  };
+  // The week This Week shows: the finished week until the hold time, if the league uses it
+  W.shown = (cal, now, current, s) => {
+    if (!current) return current;
+    const prev = cal[current - 1];
+    if (s.display.holdLastWeek && prev && prev.hold && now < prev.hold && current - 1 >= s.schedule.startWeek) return current - 1;
+    return current;
+  };
+  W.game = (nfl, week, tm) => ((nfl && nfl.weeks && nfl.weeks[week]) || {})[tm] || null;
+  W.onBye = (nfl, week, tm) => !!tm && tm !== 'FA' && !W.game(nfl, week, tm) && !!(nfl && nfl.weeks && nfl.weeks[week]);
+  // Whether a player's spot is locked this week
+  W.locked = (s, nfl, cal, week, tm, now) => {
+    if (s.lineup.lock === 'week') { const c = cal[week]; return !!c && now >= c.first; }
+    const g = W.game(nfl, week, tm);
+    return !!g && !!g.at && now >= g.at;
+  };
+  // Share of a team's game left (0 to 1): from the live scoreboard when it's fresh, otherwise by the kickoff time
+  W.gameLeft = (nfl, week, tm, now) => {
+    const g = W.game(nfl, week, tm);
+    if (!g) return 0;                      // bye: nothing left to play
+    const live = nfl.live && nfl.live[tm];
+    if (live && live.week === week) {
+      if (live.s === 'post') return 0;
+      if (live.s === 'pre') return 1;
+      if (live.r != null) return U.clamp(live.r, 0.01, 1);
+    }
+    if (!g.at || now < g.at) return 1;
+    return U.clamp(1 - (now - g.at) / (3.25 * U.HOUR), 0, 1);
+  };
+
+  // A team's score for a week. roster: [{ id, slot }]; rows(id) as above.
+  W.teamScore = (s, week, roster, rows) => {
+    const bestBall = S.bestBallWeek(s, week);
+    const info = (id) => rows(id) || {};
+    let starters;
+    if (bestBall) starters = L.best(S.starterSlots(s), roster.filter(e => e.slot !== 'IR').map(e => e.id), info, id => V.player(info(id)));
+    else starters = L.startersOf(roster);
+    const list = (cond) => roster.filter(cond).map(e => Object.assign({ id: e.id, slot: starters[e.id] || e.slot }, info(e.id)));
+    const st = list(e => starters[e.id] != null), bench = list(e => starters[e.id] == null);
+    const t = V.team(st);
+    const left = st.some(p => U.num(p.r) > 0);
+    return { actual: t.actual, proj: t.proj, done: !left, bestBall, starters: L.ordered(s, starters).map(x => x.id ? Object.assign({}, st.filter(p => p.id === x.id)[0], { slot: x.slot }) : { slot: x.slot, id: null }),
+      bench: bench.map(p => Object.assign(p, { slot: p.slot === 'IR' ? 'IR' : 'BN' })), benchPts: U.round(U.sum(bench, p => U.num(p.a)), 2) };
+  };
+})(typeof globalThis !== 'undefined' ? globalThis : this);
+
+;
+/*
+ * League engine, part 11: money (optional). Entry and keeper fees, pickup and trade fees, weekly high-score prizes,
+ * season prizes, payments, and what each team owes or is owed at the end.
+ */
+(function (root) {
+  const LH = root.LH, U = LH.util;
+  const MO = LH.money = {};
+
+  // results: { week: { teamId: points } } for finished weeks; tx: the transaction log; keepers: [{ team, round, kept }]
+  // places: { champion: [ids], points: [ids] } (1st, 2nd, 3rd…) once the season is over; payments: [{ team, amount }]
+  MO.summary = (s, teams, results, tx, keepers, places, payments) => {
+    const m = s.money, row = {};
+    teams.forEach(t => { row[t.id] = { team: t.id, entry: m.entry, keeper: 0, moves: 0, moveFees: 0, trades: 0, tradeFees: 0, weekly: 0, weeklyWins: [], prizes: 0, paid: 0 }; });
+    (keepers || []).forEach(k => { const r = row[k.team]; if (r) r.keeper += U.num(m.keeperFees[Math.max(0, (k.kept ? 1 : (k.round || 99)) - 1)]); });
+    const counted = {};
+    (tx || []).filter(t => !t.undone).sort((a, b) => a.at - b.at).forEach(t => {
+      const r = row[t.team]; if (!r) return;
+      if (t.type === 'add' || t.type === 'claim') { r.moves++; counted[t.team] = (counted[t.team] || 0) + 1; if (counted[t.team] > m.freeMoves) r.moveFees += m.moveFee; }
+      if (t.type === 'trade') { r.trades++; r.tradeFees += m.tradeFee; }
+    });
+    // Weekly high score: ties split it
+    Object.keys(results || {}).forEach(w => {
+      const res = results[w], ids = Object.keys(res); if (!ids.length || !m.weeklyPrize) return;
+      const top = Math.max.apply(null, ids.map(id => U.num(res[id])));
+      const winners = ids.filter(id => U.num(res[id]) === top);
+      winners.forEach(id => { if (row[id]) { row[id].weekly += m.weeklyPrize / winners.length; row[id].weeklyWins.push(Number(w)); } });
+    });
+    const entries = U.sum(teams, t => row[t.id].entry), keeperFees = U.sum(teams, t => row[t.id].keeper);
+    const fees = U.sum(teams, t => row[t.id].moveFees + row[t.id].tradeFees);
+    const weekly = U.sum(teams, t => row[t.id].weekly);
+    // What the season prizes split: everything left after the weekly prizes, unless fees go straight to the winners
+    const feesToWinners = m.feesTo === 'winners';
+    const prizePool = entries - weekly + (feesToWinners ? 0 : keeperFees + fees);
+    const give = (ids, pcts) => (ids || []).forEach((id, i) => { if (row[id] && pcts[i]) row[id].prizes += prizePool * pcts[i] / 100; });
+    if (places) {
+      give(places.champion, m.payouts.champion);
+      give(places.points, m.payouts.points);
+      if (feesToWinners) [places.champion && places.champion[0], places.points && places.points[0]].forEach(id => { if (row[id]) row[id].prizes += (keeperFees + fees) / 2; });
+    }
+    (payments || []).forEach(p => { if (row[p.team]) row[p.team].paid += U.num(p.amount); });
+    const list = teams.map(t => {
+      const r = row[t.id];
+      r.owes = U.round(r.entry + r.keeper + r.moveFees + r.tradeFees, 2);
+      r.wins = U.round(r.weekly + r.prizes, 2);
+      r.balance = U.round(r.wins - r.owes + r.paid, 2);   // positive: the league owes them; negative: they owe
+      ['weekly', 'prizes', 'paid', 'moveFees', 'tradeFees', 'keeper'].forEach(k => { r[k] = U.round(r[k], 2); });
+      return r;
+    });
+    return { teams: list, pot: U.round(entries + keeperFees + fees, 2), entries, keeperFees, fees: U.round(fees, 2), weekly: U.round(weekly, 2), prizePool: U.round(prizePool, 2) };
+  };
+})(typeof globalThis !== 'undefined' ? globalThis : this);
+
+;
+/*
+ * League engine, part 12: the rules page, written from the settings so it always matches how the app works.
+ */
+(function (root) {
+  const LH = root.LH, U = LH.util, S = LH.settings;
+  LH.rulesText = (s, teamCount) => {
+    const out = [], m = s.money;
+    const scoring = { standard: 'standard scoring (no points per reception)', half: 'half PPR scoring (half a point per catch)', ppr: 'PPR scoring (a point per catch)', custom: 'the league’s own scoring' }[s.scoring.preset];
+    out.push(teamCount + ' teams playing in weekly head to head matchups with ' + scoring + (s.schedule.median ? ', plus a weekly game against the league median' : '') + '.');
+    const counts = {};
+    S.starterSlots(s).forEach(k => { counts[k] = (counts[k] || 0) + 1; });
+    const parts = Object.keys(counts).map(k => (counts[k] > 1 ? counts[k] + ' ' : '') + S.slotLabel(s, k));
+    const last = parts.length > 1 ? parts.slice(0, -1).join(', ') + ', and ' + parts[parts.length - 1] : parts[0];
+    out.push('Starting lineup: ' + last + ', plus ' + U.plural(s.roster.slots.BN || 0, 'bench spot') + ' and ' + (s.roster.slots.IR ? U.plural(s.roster.slots.IR, 'IR spot') : 'no IR') + '.');
+    const draftName = { snake: 'Snake', linear: 'Straight', '3rr': 'Snake (third-round reversal)', auction: 'Auction' }[s.draft.type];
+    out.push(draftName + ' draft' + (s.keepers.max ? ', and each team can keep ' + U.plural(s.keepers.max, 'player') : '') + '.');
+    const pw = S.playoffWeeks(s);
+    out.push('The regular season is ' + s.schedule.regularWeeks + ' weeks. The top ' + s.playoffs.teams + ' teams make the playoffs, weeks ' + pw[0] + ' through ' + pw[pw.length - 1] + '.');
+    if (s.lineup.bestBall === 'playoffs') out.push('In the playoffs, your bench counts. At the end of each week your best possible lineup is used, so a bench player who outscored a starter at a spot he can fill takes that spot.');
+    if (s.lineup.bestBall === 'all') out.push('Your bench counts every week. Your best possible lineup is used, so you never have to set a lineup.');
+    out.push(s.lineup.lock === 'week' ? 'Lineups lock when the week’s first game starts.' : 'Each player locks when his game starts. Until then you can change your lineup any time.');
+    const order = { rolling: 'Waiver priority starts in reverse draft order, and whoever gets a player moves to the back of the line.',
+      reverse: 'The waiver order resets each week to the reverse of the standings.',
+      faab: 'Waivers use blind bidding: each team has ' + U.money(s.waivers.budget) + ' to spend for the season, and the highest bid wins.' }[s.waivers.type];
+    out.push((s.waivers.days ? 'Dropped players are on waivers for ' + U.plural(s.waivers.days, 'day') + '. ' : '') + order);
+    if (s.waivers.byeDrop) out.push('If you drop your kicker or defense during their bye week, you get first priority to pick them back up for the following week.');
+    if (s.waivers.addsPerWeek || s.waivers.addsPerSeason) out.push('Pickup limits: ' + [s.waivers.addsPerWeek ? s.waivers.addsPerWeek + ' a week' : '', s.waivers.addsPerSeason ? s.waivers.addsPerSeason + ' a season' : ''].filter(Boolean).join(' and ') + '.');
+    if (s.trades.allowed) out.push('Trades ' + { none: 'go through as soon as they’re accepted', commish: 'go through once the commissioner approves them', vote: 'can be vetoed by the league: ' + s.trades.vetoVotes + ' votes within ' + s.trades.reviewHours + ' hours' }[s.trades.review] + (s.trades.deadlineWeek ? ', and the deadline is week ' + s.trades.deadlineWeek : '') + '.');
+    else out.push('No trades.');
+    if (s.keepers.max && s.keepers.noRepeat) out.push('You can’t keep your own keeper two years in a row.');
+    if (m.enabled) {
+      const fees = m.keeperFees.length ? ' plus a keeper fee: ' + m.keeperFees.map((f, i) => U.money(f) + (i === 0 ? ' for a keeper or 1st-round pick' : ' for ' + U.ordinal(i + 1))).join(', ') : '';
+      if (m.entry) out.push('Entry is ' + U.money(m.entry) + fees + '.');
+      if (m.moveFee) out.push('Pickups are ' + U.money(m.moveFee) + ' each' + (m.freeMoves ? ' after your first ' + m.freeMoves : '') + '.');
+      if (m.tradeFee) out.push('Trades cost ' + U.money(m.tradeFee) + ' per team.');
+      if (m.weeklyPrize) out.push('The top scorer each week wins ' + U.money(m.weeklyPrize) + '. Ties split it.');
+    }
+    out.push('Total points count every week, playoffs included.');
+    String(s.rules.notes || '').split(/\n+/).map(x => x.trim()).filter(Boolean).forEach(x => out.push(x));
+    return out;
+  };
+})(typeof globalThis !== 'undefined' ? globalThis : this);
+
+;
+/*
+ * The app, part 1: talking to the league's Google address, remembering who's signed in, the page frame (header and
+ * tabs), the league's look (colors, logo, icons), and moving between pages. Pages register themselves in APP.views.
+ */
+(function () {
+  const LH = window.LH, U = LH.util, C = window.LH_CONFIG || {};
+  const APP = window.APP = { views: {}, actions: {}, state: { boot: null, me: null, token: '', busy: false } };
+  const KEY = 'lh2_' + ((C.product || {}).id || 'app') + '_';
+  APP.C = C;
+
+  // ---- Saved on this device
+  APP.save = (k, v) => { try { if (v == null) localStorage.removeItem(KEY + k); else localStorage.setItem(KEY + k, JSON.stringify(v)); } catch (e) {} };
+  APP.load = (k) => { try { return JSON.parse(localStorage.getItem(KEY + k)); } catch (e) { return null; } };
+  APP.prefs = () => { try { return JSON.parse(localStorage.getItem('lh2_prefs') || '{}'); } catch (e) { return {}; } };
+  APP.setPrefs = (p) => { try { localStorage.setItem('lh2_prefs', JSON.stringify(Object.assign(APP.prefs(), p))); } catch (e) {} APP.applyLook(); };
+
+  // How the app reaches its league:
+  //   on a website: the league's Google address (built in, or given once in the link as ?api=… and remembered)
+  //   served by the league's own Google web app: straight through Google (google.script.run), no address needed
+  //   the demo: a made-up league kept in the page, where nothing is saved
+  const START = window.LH_START || {};
+  APP.selfHosted = !!(window.google && google.script && google.script.run);
+  APP.demo = !!C.demo;
+  // A value from the page's address (?setup=…, ?join=…); the Google web app passes them along in LH_START
+  APP.param = (k) => START[k] || new URLSearchParams(location.search).get(k) || '';
+  if (!APP.selfHosted && APP.param('api')) APP.save('api', APP.param('api'));
+  APP.apiUrl = () => APP.selfHosted ? 'google' : APP.demo ? 'demo' : C.api || APP.load('api') || '';
+  // The app's own address (with the league's Google address in it when it isn't built in, so a phone's home-screen
+  // copy of the app, which keeps its own storage, still knows which league to open)
+  APP.homeUrl = () => APP.selfHosted ? START.home || '' : location.origin + location.pathname + (C.api || APP.demo || !APP.apiUrl() ? '' : '?api=' + encodeURIComponent(APP.apiUrl()));
+  // After a sign-up link has done its job, the address goes back to the plain one
+  APP.cleanUrl = (hash) => { delete START.setup; delete START.join; if (APP.selfHosted || APP.demo) { location.hash = hash; return; } try { history.replaceState(null, '', APP.homeUrl() + hash); } catch (e) { location.hash = hash; } APP.render(); };
+  if (START.go && !location.hash) location.hash = '#' + String(START.go).replace(/^#/, '');
+  // A sign-in is kept on this device ("Keep me signed in"), or only until the browser closes
+  const sess = (k, v) => { try { if (v === undefined) return JSON.parse(sessionStorage.getItem(KEY + k)); if (v == null) sessionStorage.removeItem(KEY + k); else sessionStorage.setItem(KEY + k, JSON.stringify(v)); } catch (e) { return null; } };
+  APP.state.token = APP.load('token') || sess('token') || '';
+
+  // ---- Talking to the league
+  const offline = () => new Error('Couldn’t reach the league. Check your internet connection and try again.');
+  APP.send = (req) => {
+    if (APP.demo) return APP.demoAnswer(req);
+    if (APP.selfHosted) return new Promise((resolve, reject) => google.script.run.withSuccessHandler(t => { try { resolve(JSON.parse(t)); } catch (e) { reject(offline()); } }).withFailureHandler(() => reject(offline())).lhApi(JSON.stringify(req)));
+    return fetch(APP.apiUrl(), { method: 'POST', redirect: 'follow', headers: { 'Content-Type': 'text/plain;charset=utf-8' }, body: JSON.stringify(req) }).then(r => r.json(), () => { throw offline(); });
+  };
+  APP.api = (a, body) => {
+    if (!APP.apiUrl()) return Promise.reject(new Error('This app isn’t connected to a league yet.'));
+    return APP.send(Object.assign({ a, t: APP.state.token }, body || {}))
+      .then(r => { if (!r.ok) { if (/sign in again/.test(r.error || '')) APP.signedOut(); throw new Error(r.error || 'Something went wrong.'); } return r; });
+  };
+  // The league snapshot: fetch, with a JSONP fallback for browsers that block the normal request
+  const jsonp = (url) => new Promise((resolve, reject) => {
+    const cb = 'lhcb' + Date.now(), s = document.createElement('script');
+    window[cb] = (d) => { resolve(d); delete window[cb]; s.remove(); };
+    s.onerror = () => { reject(new Error('Couldn’t reach the league.')); s.remove(); };
+    s.src = url + (url.indexOf('?') > -1 ? '&' : '?') + 'a=boot&callback=' + cb;
+    document.head.appendChild(s);
+  });
+  APP.refresh = (quiet) => {
+    const url = APP.apiUrl();
+    if (!url) { APP.render(); return Promise.resolve(); }
+    APP.state.busy = true; if (!quiet) APP.paintStatus();
+    const get = APP.selfHosted || APP.demo ? APP.send({ a: 'boot' }) : fetch(url + (url.indexOf('?') > -1 ? '&' : '?') + 'a=boot', { redirect: 'follow' }).then(r => r.json()).catch(() => jsonp(url));
+    return get
+      .then(d => { if (d && d.ok) { APP.state.boot = d; APP.state.fetched = Date.now(); APP.save('boot', d); APP.state.err = ''; } else if (d && d.error) APP.state.err = d.error; })
+      .catch(e => { APP.state.err = e.message; })
+      .then(() => APP.state.token ? APP.api('me').then(r => { APP.state.me = r.me; APP.save('me', r.me); }).catch(() => {}) : null)
+      .then(() => APP.logos())
+      .then(() => { APP.state.busy = false; APP.render(); APP.schedule(); APP.makeLogos(); });
+  };
+  // Every minute while games are on, every 5 minutes otherwise (and right away when the app comes back on screen)
+  APP.schedule = () => {
+    clearTimeout(APP._timer);
+    const b = APP.state.boot, live = b && Object.keys((b.nfl || {}).games || {}).some(t => b.nfl.games[t].s === 'in');
+    APP._timer = setTimeout(() => APP.refresh(true), live ? 60000 : 300000);
+  };
+  document.addEventListener('visibilitychange', () => { if (!document.hidden && Date.now() - (APP.state.fetched || 0) > 45000) APP.refresh(true); });
+
+  // Team logos kept in the league: fetched once per change and saved on this device
+  APP.logos = () => {
+    const b = APP.state.boot, have = APP.load('logos') || {};
+    if (have.v) APP.state.logos = have.logos;
+    if (!b || !b.logoV || have.v === b.logoV) return Promise.resolve();
+    return APP.api('logos').then(r => { APP.state.logos = r.logos; APP.save('logos', { v: r.v, logos: r.logos }); }).catch(() => {});
+  };
+  // On the commissioner's device: logos that are links to pictures become small icons kept in the league (so ESPN's own
+  // pictures, and sites that block other sites, show for everyone). Runs quietly in the background.
+  APP.makeLogos = () => {
+    if (!APP.isCommish() || APP._making) return;
+    const b = APP.state.boot, tried = APP.load('logoTried') || {}, kept = APP.state.logos || {};
+    // pictures the league keeps at full size (the Google side copies them as they are) get made small too
+    const big = (b.teams || []).filter(t => t.logo && t.logo.type === 'stored' && String(kept[t.id] || '').length > 40000 && tried[t.id] !== 'big' + t.logo.value);
+    const todo = (b.teams || []).filter(t => t.logo && t.logo.type === 'url' && /^https?:/.test(t.logo.value) && tried[t.id] !== t.logo.value);
+    if (!todo.length && !big.length) return;
+    APP._making = true;
+    const icon = (type, b64) => new Promise(resolve => {
+      const img = new Image();
+      img.onload = () => { try { const n = 128, c = document.createElement('canvas'); c.width = c.height = n; const w = img.naturalWidth || n, h = img.naturalHeight || n, k = Math.min(n / w, n / h);
+        c.getContext('2d').drawImage(img, (n - w * k) / 2, (n - h * k) / 2, w * k, h * k); resolve(c.toDataURL('image/png')); } catch (e) { resolve(null); } };
+      img.onerror = () => resolve(null);
+      img.src = 'data:' + type + ';base64,' + b64;
+    });
+    let chain = Promise.resolve(), made = 0;
+    big.forEach(t => { chain = chain.then(() => { const m = String(kept[t.id]).match(/^data:([^;]+);base64,(.*)$/); return m ? icon(m[1], m[2]) : null; })
+      .then(data => data ? APP.api('logoStore', { team: t.id, data }).then(() => { made++; }) : null).catch(() => {}).then(() => { tried[t.id] = 'big' + t.logo.value; APP.save('logoTried', tried); }); });
+    todo.forEach(t => { chain = chain.then(() => APP.api('logoFetch', { team: t.id }).then(r => icon(r.type, r.data)).then(data => data ? APP.api('logoStore', { team: t.id, data }).then(() => { made++; }) : null)
+      .catch(() => {}).then(() => { tried[t.id] = t.logo.value; APP.save('logoTried', tried); })); });
+    chain.then(() => { APP._making = false; if (made) APP.refresh(true); });
+  };
+  APP.signedIn = (r, keep) => {
+    APP.state.token = r.token; APP.state.me = r.me;
+    if (keep === false) { sess('token', r.token); APP.save('token', null); } else { APP.save('token', r.token); sess('token', null); }
+    APP.save('me', r.me);
+  };
+  APP.signedOut = () => { APP.state.token = ''; APP.state.me = null; APP.save('token', null); sess('token', null); APP.save('me', null); };
+
+  // ---- Who am I, and which team am I looking at
+  APP.me = () => APP.state.me;
+  APP.isCommish = () => !!(APP.state.me && APP.state.me.role === 'commish');
+  APP.myTeam = () => {
+    const me = APP.state.me, b = APP.state.boot;
+    if (!me || !b) return null;
+    const pick = APP.load('team');
+    const mine = me.teams && me.teams.length ? me.teams : (me.role === 'commish' ? b.teams.map(t => t.id) : []);
+    return mine.indexOf(pick) > -1 ? pick : mine[0] || null;
+  };
+  APP.team = (id) => (APP.state.boot.teams || []).filter(t => t.id === id)[0] || { id, name: 'Team', logo: null };
+  APP.settings = () => LH.settings.normalize((APP.state.boot || {}).settings);
+  // A league that plays on ESPN: this app shows everything, and moves are made in the ESPN app
+  APP.onEspn = () => APP.settings().league.mode === 'espn';
+  APP.espnNote = (what) => '<div class="notice">Your league plays on ESPN, so ' + what + ' in the ESPN Fantasy app. Changes show up here within a few minutes.</div>';
+
+  // ---- The league's look: colors, light/dark, text size, and its logo as the tab icon and home-screen icon
+  APP.applyLook = () => {
+    const b = APP.state.boot, p = APP.prefs(), root = document.documentElement;
+    const s = b && b.settings ? b.settings : { brand: { color: (C.product || {}).color || '#ffb612', theme: 'auto', textSize: 'normal' } };
+    const theme = p.theme || s.brand.theme || 'auto';
+    if (theme === 'auto') root.removeAttribute('data-theme'); else root.setAttribute('data-theme', theme);
+    root.setAttribute('data-size', p.textSize || s.brand.textSize || 'normal');
+    const dark = theme === 'dark' || (theme === 'auto' && !(window.matchMedia && matchMedia('(prefers-color-scheme: light)').matches));
+    const color = s.brand.color || '#ffb612', bg = dark ? '#161c23' : '#eef1f4';
+    root.style.setProperty('--brand', color);
+    root.style.setProperty('--brand-text', LH.brand.readable(color, dark ? '#1e262f' : '#ffffff'));
+    root.style.setProperty('--on-brand', LH.brand.textOn(color));
+    // The league's own color in place of the gold (the gold itself keeps the league site's exact shades)
+    ['--gold', '--gold-text', '--on-gold'].forEach(k => root.style.removeProperty(k));
+    if (String(color).toLowerCase() !== '#ffb612') {
+      root.style.setProperty('--gold', color);
+      root.style.setProperty('--gold-text', LH.brand.readable(color, dark ? '#1e262f' : '#ffffff'));
+      root.style.setProperty('--on-gold', LH.brand.textOn(color));
+    }
+    const meta = document.querySelector('meta[name="theme-color"]'); if (meta) meta.setAttribute('content', bg);
+    if (!b || !b.settings) return;
+    const name = s.league.name, logo = s.brand.logo, short = s.brand.appName || name;
+    document.title = (APP.state.title ? APP.state.title + ' – ' : '') + name;
+    // the built-in icons already show the edition's own logo; only a league with its own logo needs new ones
+    const P = C.product || {};
+    if (C.api && JSON.stringify(logo) === JSON.stringify(P.logo) && color === P.color) return;
+    const href = LH.brand.dataUrl(logo, color);
+    const setLink = (rel, h) => { let l = document.querySelector('link[rel="' + rel + '"]'); if (!l) { l = document.createElement('link'); l.rel = rel; document.head.appendChild(l); } if (l.href !== h) l.href = h; };
+    if (APP._logoFor !== href) {
+      APP._logoFor = href;
+      setLink('icon', href);
+      APP.pngIcon(logo, color, 180).then(png => { if (png) setLink('apple-touch-icon', png); });
+      APP.pngIcon(logo, color, 512).then(png => {
+        const m = { name, short_name: short, start_url: APP.homeUrl(), display: 'standalone', background_color: bg, theme_color: bg, icons: png ? [{ src: png, sizes: '512x512', type: 'image/png' }] : [] };
+        setLink('manifest', URL.createObjectURL(new Blob([JSON.stringify(m)], { type: 'application/manifest+json' })));
+      });
+      const t = document.querySelector('meta[name="apple-mobile-web-app-title"]'); if (t) t.setAttribute('content', short);
+    }
+  };
+  // The logo as a PNG (phones want PNG home-screen icons)
+  APP.pngIcon = (logo, color, size) => new Promise(resolve => {
+    try {
+      const img = new Image(); img.crossOrigin = 'anonymous';
+      img.onload = () => { try { const c = document.createElement('canvas'); c.width = c.height = size; const x = c.getContext('2d'); x.fillStyle = color; x.fillRect(0, 0, size, size); x.drawImage(img, 0, 0, size, size); resolve(c.toDataURL('image/png')); } catch (e) { resolve(null); } };
+      img.onerror = () => resolve(null);
+      img.src = logo && logo.type === 'url' ? logo.value : 'data:image/svg+xml,' + encodeURIComponent(LH.brand.svg(logo, color, size).replace('rx="14"', 'rx="0"'));
+    } catch (e) { resolve(null); }
+  });
+
+  // ---- Pages
+  // Phones: a tab bar at the bottom. Computers: the same pages in the header (no bottom bar), like the league site.
+  const TABS = [['home', 'This Week', 'week'], ['team', 'My Team', 'team'], ['players', 'Players', 'players'], ['standings', 'Standings', 'standings'], ['more', 'More', 'more']];
+  const DESK = [['home', 'This Week'], ['team', 'My Team'], ['players', 'Players'], ['standings', 'Standings'], ['messages', 'Messages'], ['more', 'More']];
+  const OPEN = { login: 1, join: 1, forgot: 1, setup: 1, connect: 1, install: 1 };
+  APP.MORE = ['more', 'trades', 'draft', 'activity', 'money', 'settings', 'commish', 'install', 'history', 'rules', 'keepers', 'league'];
+  const SECTION = { m: 'home', teamview: 'standings', points: 'standings', playoffs: 'standings' };
+  APP.route = () => { const h = location.hash.replace(/^#/, ''); const parts = h.split('/'); return { name: parts[0] || 'home', args: parts.slice(1).map(decodeURIComponent) }; };
+  APP.go = (hash) => { if (location.hash === hash) APP.render(); else location.hash = hash; };
+  window.addEventListener('hashchange', () => { APP.closeDialog && APP.closeDialog(); APP.closeCard && APP.closeCard(); APP.render(); window.scrollTo(0, 0); });
+  // Things a page does once it's on screen (the Top Scores strip starts moving, long lines get fitted…)
+  APP.after = [];
+  APP.onScreen = (fn) => { APP.after.push(fn); };
+
+  APP.render = () => {
+    const b = APP.state.boot, r = APP.route();
+    APP.applyLook();
+    const el = document.getElementById('app');
+    const show = (html, tab) => { APP.after = APP.after || []; el.innerHTML = APP.frame(html, tab); const list = APP.after; APP.after = []; list.forEach(f => { try { f(); } catch (e) { console.error(e); } }); };
+    const qsSetup = APP.param('setup');
+    if (qsSetup && r.name !== 'setup') { location.hash = '#setup/' + qsSetup; return; }
+    APP.after = [];
+    if (!APP.apiUrl() && r.name !== 'setup') return show(APP.views.connect());
+    if (!b && !OPEN[r.name]) return show(APP.state.err ? '<div class="err">' + U.esc(APP.state.err) + '</div><button class="btn gold" data-act="reload">Try Again</button>' : '<div class="loading"><span class="spin"></span>Loading the league…</div>');
+    if (b && b.setup && r.name !== 'setup') return show('<h1>Almost Ready</h1><p class="lede">This league hasn’t been created yet. Open the link from the spreadsheet’s League menu (League, then Set Up) to create it.</p>');
+    if (!APP.state.token && !OPEN[r.name]) return show(APP.views.login());
+    if (APP.state.me && APP.state.me.mustChange && r.name !== 'settings') return show(APP.views.mustChange());
+    const view = APP.views[r.name] || APP.views.home;
+    let html;
+    APP.state.title = '';
+    try { html = view.apply(null, r.args); } catch (e) { console.error(e); html = '<div class="err">This page had a problem: ' + U.esc(e.message) + '</div>'; }
+    show(html, SECTION[r.name] || (APP.MORE.indexOf(r.name) > -1 ? 'more' : r.name));
+  };
+  const unreadCount = () => { const u = (APP.state.me || {}).unread || {}; return (u.board || 0) + (u.dms || 0); };
+  const dot = (n) => n ? '<span class="dot" aria-label="' + n + ' new">' + (n > 99 ? '99+' : n) + '</span>' : '';
+  APP.frame = (inner, tab) => {
+    const b = APP.state.boot, s = b && b.settings, P = C.product || {};
+    const color = s ? s.brand.color : P.color;
+    const logo = s ? s.brand.logo : P.logo;
+    const name = s ? s.league.name : P.name || 'League';
+    const signed = !!(APP.state.token && b && !b.setup);
+    const n = signed ? unreadCount() : 0;
+    const wk = b && b.week, draftLive = b && b.draft && b.draft.status === 'live';
+    const title = !b || b.setup ? '' : draftLive ? 'Draft' : wk && wk.shown ? 'Week ' + wk.shown : 'Offseason';
+    const updated = b && b.at ? 'Updated ' + APP.ago(b.at) : '';
+    const cur = (t) => tab === t ? ' aria-current="page"' : '';
+    const desk = signed ? '<nav class="desk-nav" aria-label="Pages">' + DESK.map(t => '<a href="#' + t[0] + '"' + cur(t[0]) + '>' + t[1] + (t[0] === 'messages' ? dot(n) : '') + '</a>').join('') + '</nav>' : '';
+    const bar = signed ? '<nav class="tabbar" aria-label="Pages">' + TABS.map(t => '<a href="#' + t[0] + '"' + (tab === t[0] || (t[0] === 'more' && tab === 'messages') ? ' aria-current="page"' : '') + '>' + APP.icon(t[2]) + t[1] + (t[0] === 'more' ? dot(n) : '') + '</a>').join('') + '</nav>' : '';
+    const banner = APP.demo ? '<div class="banner"><p><span>A demo with a made-up league. Look around: nothing you change is saved.</span>' + (P.docsUrl ? '<a href="' + U.esc(P.docsUrl) + '" target="_blank" rel="noopener">Set Up Your Own League</a>' : '') + '</p></div>' : APP.state.err && b ? '<div class="banner"><p><span>Couldn’t reach the league. Showing the scores from ' + U.esc(U.when(b.at)) + '.</span><button type="button" data-act="reload">Try Again</button></p></div>' : '';
+    return '<header class="top"><div class="top-in"><a class="brand" href="#home" aria-label="' + U.esc(name) + ' home"><img class="lg" alt="" src="' + U.esc(LH.brand.dataUrl(logo, color)) + '">' +
+      '<div class="wordmark">' + U.esc(name) + '<span>Fantasy Football</span></div></a>' + desk +
+      (title ? '<div class="status" id="status" aria-live="polite"><b>' + U.esc(title) + '</b><small>' + U.esc(updated) + '</small></div>' : '<div class="status"></div>') +
+      (b && !b.setup ? '<button class="refresh' + (APP.state.busy ? ' spin' : '') + '" type="button" data-act="reload" aria-label="Refresh">' + APP.icon('refresh') + '</button>' : '') + '</div></header>' +
+      banner + '<main id="main">' + inner + '</main>' + bar;
+  };
+  APP.paintStatus = () => { const btn = document.querySelector('.refresh'); if (btn) btn.classList.add('spin'); };
+
+  // ---- Clicks: data-go="#page" moves, data-act="name" runs APP.actions[name](element)
+  document.addEventListener('click', (e) => {
+    const go = e.target.closest('[data-go]');
+    if (go) { e.preventDefault(); APP.go(go.getAttribute('data-go')); return; }
+    const act = e.target.closest('[data-act]');
+    if (act && APP.actions[act.getAttribute('data-act')]) { e.preventDefault(); APP.actions[act.getAttribute('data-act')](act, e); }
+  });
+  document.addEventListener('submit', (e) => {
+    const f = e.target.closest('form[data-form]');
+    if (f && APP.forms[f.getAttribute('data-form')]) { e.preventDefault(); APP.forms[f.getAttribute('data-form')](f); }
+  });
+  document.addEventListener('change', (e) => { const c = e.target.closest('[data-change]'); if (c && APP.actions[c.getAttribute('data-change')]) APP.actions[c.getAttribute('data-change')](c, e); });
+  document.addEventListener('keydown', (e) => { if (e.key === 'Escape' && APP.closeDialog) APP.closeDialog(); });
+  APP.forms = {};
+  APP.actions.reload = () => APP.refresh();
+
+  // ---- The demo: answers from the made-up league kept in the page (demo-data.js); changes aren't saved
+  APP.demoAnswer = (req) => {
+    const D = window.LH_DEMO || { answers: {} }, A = D.answers || {}, a = req.a, copy = (x) => JSON.parse(JSON.stringify(x));
+    const ok = (x) => Promise.resolve(Object.assign({ ok: true }, copy(x)));
+    if (a === 'boot') return ok(Object.assign({}, A.boot, { at: Date.now() }));
+    if (a === 'login' || a === 'me') return ok({ token: 'demo', me: (A.me || {}).me });
+    if (a === 'dm') return ok({ with: req.with, msgs: (D.dms || {})[req.with] || [] });
+    if (a === 'players') {
+      let list = D.players || [];
+      if (req.pos) list = list.filter(p => p.pos === req.pos);
+      if (req.q) list = list.filter(p => p.n.toLowerCase().indexOf(String(req.q).toLowerCase()) > -1);
+      if (req.show !== 'all') list = list.filter(p => p.status === 'free' || p.status === 'waivers');
+      return ok({ players: list.slice(0, 100) });
+    }
+    if (a === 'logout') return ok({});
+    if (A[a]) return ok(A[a]);
+    return Promise.resolve({ ok: false, error: 'This is a demo, so changes aren’t saved. Set up your own league to try everything for real.' });
+  };
+
+  // ---- Start
+  APP.start = () => {
+    if (APP.demo && !APP.state.token) { APP.state.token = 'demo'; APP.state.me = ((window.LH_DEMO || {}).answers || {}).me ? window.LH_DEMO.answers.me.me : null; }
+    const saved = APP.load('boot');
+    if (saved && saved.ok) { APP.state.boot = saved; APP.state.me = APP.load('me'); }
+    APP.render();
+    APP.refresh(true);
+    if ('serviceWorker' in navigator && location.protocol === 'https:' && !APP.selfHosted && !APP.demo) navigator.serviceWorker.register('sw.js').catch(() => {});
+  };
+  const once = () => { if (APP._started) return; APP._started = true; APP.start(); };
+  document.addEventListener('DOMContentLoaded', once);
+  if (document.readyState !== 'loading') setTimeout(once, 0);
+})();
+
+;
+/*
+ * The app, part 2: shared pieces, in the same look as the league site. Icons, dialogs, short messages, team logos,
+ * manager names, player lines ("245 YDS, 2 TD"), game lines ("@JAX 17-24 Q3 4:12"), injury tags, and buttons that show
+ * they're working.
+ */
+(function () {
+  const LH = window.LH, U = LH.util, APP = window.APP;
+  const esc = U.esc;
+  APP.esc = esc;
+
+  const S = 'fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"';
+  const I = {
+    week: '<rect x="3" y="5" width="18" height="14" rx="2" ' + S + '/><path d="M12 5v14M3 12h4M17 12h4" ' + S + '/>',
+    team: '<circle cx="12" cy="8" r="4" ' + S + '/><path d="M4 21c1-4 4-6 8-6s7 2 8 6" ' + S + '/>',
+    players: '<circle cx="10.5" cy="10.5" r="6.5" ' + S + '/><path d="M15.5 15.5L21 21" ' + S + '/>',
+    standings: '<path d="M8 6h13M8 12h13M8 18h13" ' + S + '/><path d="M3.5 6h.01M3.5 12h.01M3.5 18h.01" ' + S + '/>',
+    points: '<path d="M4 20V10M10 20V4M16 20v-7M22 20H2" ' + S + '/>',
+    playoffs: '<path d="M3 5h5v5H3M3 14h5v5H3M8 7.5h4v9H8M12 12h4M16 9.5h5v5h-5" ' + S + '/>',
+    money: '<path d="M12 2v20" ' + S + '/><path d="M17 6.5c0-1.9-2.2-3-5-3s-5 1.3-5 3.3c0 4.7 10 2.4 10 7.3 0 2-2.2 3.4-5 3.4s-5.2-1.2-5.2-3.2" ' + S + '/>',
+    league: '<path d="M8 21h8M12 17v4M7 4h10v5a5 5 0 0 1-10 0z" ' + S + '/><path d="M17 5h3v2a3 3 0 0 1-3 3M7 5H4v2a3 3 0 0 0 3 3" ' + S + '/>',
+    messages: '<path d="M4 5h16v11H8l-4 4z" ' + S + '/>',
+    more: '<circle cx="5" cy="12" r="1.6" fill="currentColor"/><circle cx="12" cy="12" r="1.6" fill="currentColor"/><circle cx="19" cy="12" r="1.6" fill="currentColor"/>',
+    draft: '<rect x="5" y="4" width="14" height="17" rx="2" ' + S + '/><path d="M9 4V2.5h6V4M9 10h6M9 14h6M9 18h3" ' + S + '/>',
+    refresh: '<path d="M20 12a8 8 0 1 1-2.34-5.66" ' + S + '/><path d="M20 4v5h-5" ' + S + '/>',
+    close: '<path d="M6 6l12 12M18 6L6 18" ' + S + '/>',
+    back: '<path d="M15 6l-6 6 6 6" ' + S + '/>',
+    chev: '<path d="M9 6l6 6-6 6" ' + S + ' stroke-width="2.2"/>',
+    lock: '<rect x="5" y="11" width="14" height="10" rx="2" fill="currentColor"/><path d="M8 11V8a4 4 0 0 1 8 0v3" ' + S + '/>',
+    up: '<path d="M6 15l6-6 6 6" ' + S + ' stroke-width="2.4"/>',
+    down: '<path d="M6 9l6 6 6-6" ' + S + ' stroke-width="2.4"/>',
+    send: '<path d="M4 12l16-8-6 16-3-7z" ' + S + '/>'
+  };
+  APP.icon = (n, cls) => '<svg viewBox="0 0 24 24" aria-hidden="true"' + (cls ? ' class="' + cls + '"' : '') + '>' + (I[n] || '') + '</svg>';
+  APP.back = (href, label) => '<a class="back" href="' + href + '">' + APP.icon('back') + esc(label) + '</a>';
+
+  // ---- Numbers, like the league site: "103.7", "1,181.3", "$250"
+  APP.pts = (x) => (Number(x) || 0).toLocaleString('en-US', { minimumFractionDigits: 1, maximumFractionDigits: 2 });
+  APP.money = (x, signed) => {
+    const n = Math.round((Number(x) || 0) * 100) / 100, a = Math.abs(n);
+    const s = '$' + a.toLocaleString('en-US', { minimumFractionDigits: a % 1 ? 2 : 0, maximumFractionDigits: 2 });
+    if (signed) return (n < 0 ? '−' : n > 0 ? '+' : '') + s;
+    return (n < 0 ? '−' : '') + s;
+  };
+  APP.plural = (n, one, many) => n + ' ' + (n === 1 ? one : many);
+  APP.ordinal = (n) => { const s = ['th', 'st', 'nd', 'rd'], v = n % 100; return n + (s[(v - 20) % 10] || s[v] || s[0]); };
+  APP.ago = (ms) => {
+    if (!ms) return '';
+    const s = Math.max(0, (Date.now() - ms) / 1000);
+    if (s < 60) return 'just now';
+    if (s < 3600) return Math.floor(s / 60) + ' min ago';
+    if (s < 86400) return Math.floor(s / 3600) + ' hr ago';
+    return new Date(ms).toLocaleDateString('en-US', { month: 'short', day: 'numeric' });
+  };
+
+  // ---- Messages and dialogs
+  APP.toast = (msg) => {
+    document.querySelectorAll('.toast').forEach(t => t.remove());
+    const t = document.createElement('div'); t.className = 'toast'; t.setAttribute('role', 'status'); t.textContent = msg;
+    document.body.appendChild(t); setTimeout(() => t.remove(), 3500);
+  };
+  APP.dialog = (title, body, opts) => {
+    APP.closeDialog();
+    const d = document.createElement('div'); d.id = 'dlg';
+    d.innerHTML = '<div class="dlg-bg" data-act="closeDialog"></div><div class="dlg" role="dialog" aria-modal="true" aria-label="' + esc(title) + '" tabindex="-1">' +
+      '<button class="pc-x" type="button" data-act="closeDialog" aria-label="Close">' + APP.icon('close') + '</button><h2>' + esc(title) + '</h2>' + body + '</div>';
+    document.body.appendChild(d); document.body.style.overflow = 'hidden';
+    const f = d.querySelector('input:not([type=hidden]),select,textarea');
+    if (f && !(opts && opts.noFocus)) setTimeout(() => f.focus(), 30); else d.querySelector('.dlg').focus({ preventScroll: true });
+    return d.querySelector('.dlg');
+  };
+  APP.closeDialog = () => { const d = document.getElementById('dlg'); if (d) d.remove(); document.body.style.overflow = ''; };
+  APP.actions.closeDialog = () => APP.closeDialog();
+  // "Are you sure?" in plain words; resolves true or false
+  APP.confirm = (title, text, yes, danger) => new Promise(resolve => {
+    APP.dialog(title, '<p>' + text + '</p><div class="btns"><button class="btn ' + (danger ? 'danger' : 'gold') + '" id="dlgYes">' + esc(yes || 'Yes') + '</button><button class="btn" id="dlgNo">Cancel</button></div>', { noFocus: true });
+    document.getElementById('dlgYes').onclick = () => { APP.closeDialog(); resolve(true); };
+    document.getElementById('dlgNo').onclick = () => { APP.closeDialog(); resolve(false); };
+  });
+  // Runs a request with the button showing it's working; shows the result (or the plain error) and refreshes
+  APP.run = (btn, a, body, ok) => {
+    if (btn) { btn.disabled = true; btn.dataset.label = btn.innerHTML; btn.innerHTML = '<span class="spin"></span>'; }
+    return APP.api(a, body).then(r => { if (ok !== false) APP.toast(typeof ok === 'string' ? ok : (r.message || 'Done.')); return APP.refresh(true).then(() => r); })
+      .catch(e => { APP.toast(e.message); throw e; })
+      .finally(() => { if (btn && document.body.contains(btn)) { btn.disabled = false; btn.innerHTML = btn.dataset.label; } });
+  };
+  APP.formData = (f) => { const o = {}; new FormData(f).forEach((v, k) => { o[k] = v; }); return o; };
+
+  // ---- Teams, managers and logos
+  // A team's logo; without one (or if its picture doesn't load) its initials fill the same space, so names line up
+  APP.logo = (team, cls) => {
+    const b = APP.state.boot, s = b.settings, B = LH.brand, t = typeof team === 'string' ? APP.team(team) : (team || {});
+    const c = 'tl' + (cls ? ' ' + cls : ''), lg = t.logo;
+    const initials = '<span class="' + c + ' tlx" aria-hidden="true">' + esc(B.initials(t.name)) + '</span>';
+    if (!lg) return cls === 'xs' ? '' : initials;
+    let src = '';
+    if (lg.type === 'stored') src = (APP.state.logos || {})[t.id] || '';
+    else src = B.dataUrl(lg, s.brand.color);
+    if (!src) return cls === 'xs' ? '' : initials;
+    const fb = cls === 'xs' ? 'this.remove()' : 'var s=document.createElement(\'span\');s.className=\'' + c + ' tlx\';s.setAttribute(\'aria-hidden\',\'true\');s.textContent=this.getAttribute(\'data-i\');this.replaceWith(s)';
+    return '<img class="' + c + '" src="' + esc(src) + '" alt="" loading="lazy" referrerpolicy="no-referrer" data-i="' + esc(B.initials(t.name)) + '" onerror="' + fb + '">';
+  };
+  APP.mname = (n) => esc(n || '');
+  APP.mgr = (team) => { const t = APP.team(team); return t.manager ? '<div class="mg">' + esc(t.manager) + '</div>' : ''; };
+  APP.manager = APP.mgr;
+  APP.teamCell = (team, cls) => '<div class="tw">' + APP.logo(team, cls || 'sm') + '<div><div class="tn">' + esc(APP.team(team).name) + '</div>' + APP.mgr(team) + '</div></div>';
+
+  // ---- Players
+  APP.player = (id) => (APP.state.boot.players || {})[id] || (APP.state.extraPlayers && APP.state.extraPlayers[id]) || { n: 'Player ' + id, pos: '', tm: '' };
+  APP.pos = (pos) => LH.settings.posLabel(APP.settings(), pos);
+  APP.slot = (key) => LH.settings.slotLabel(APP.settings(), key);
+  APP.isDef = (p) => p && (p.pos === 'DST' || p.pos === 'DEF' || /D\/ST$/.test(String(p.n || '')));
+  const INJ = { O: 'Out', D: 'Doubtful', Q: 'Questionable', IR: 'Injured Reserve', SSPD: 'Suspended', DTD: 'Day to Day' };
+  APP.injTag = (inj) => inj ? '<span class="inj' + (inj === 'Q' || inj === 'DTD' ? ' q' : '') + '" title="' + esc(INJ[inj] || inj) + '">' + esc(inj) + '</span>' : '';
+  APP.injName = (inj) => INJ[inj] || inj;
+  APP.short = (n, pos) => { n = String(n || ''); if (pos === 'DST') return n.replace(/\s*D\/ST$/, ''); const p = n.split(' '); return p.length > 1 ? p[0].charAt(0) + '. ' + p.slice(1).join(' ') : n; };
+  // The player's NFL game this week, like the league site: { o: '@JAX', t: 'Sun 1:00 PM', s: 'pre'|'in'|'post', d: 'Q3 4:12', sc: [17, 24] }, 'BYE', or null
+  APP.nflGame = (tm) => {
+    const b = APP.state.boot, games = (b.nfl || {}).games || {};
+    if (!tm || tm === 'FA') return null;
+    const g = games[tm];
+    if (!g) return 'BYE';
+    return { o: (g.home ? 'vs ' : '@') + g.opp, t: U.when(g.at), s: g.s, d: g.s === 'post' && !g.d ? 'Final' : g.d, sc: g.sc };
+  };
+  const units = (list, sep) => list.filter(Boolean).map(u => '<span class="nw">' + esc(u) + '</span>').join(sep);
+  // "@JAX Sun 1:00 PM" before the game, "@JAX 17-24 Q3 4:12" during it, "@JAX 17-24 Final" after it
+  APP.gameLine = (g) => {
+    if (typeof g === 'string' && g !== 'BYE') g = APP.nflGame(g);
+    if (!g || g === 'BYE') return g ? 'Bye' : '';
+    if (g.s === 'pre') return units([g.o, g.t], ' ');
+    const score = g.sc && (g.s === 'in' || /^Final/.test(g.d || '')) ? g.sc[0] + '-' + g.sc[1] : '';
+    return units([g.o, score, g.d], ' ');
+  };
+  // The stat line once a player has played: QB "245 YDS, 2 TD, 1 INT"; RB/WR/TE "82 YDS, 1 TD"; K "3/3 FG, 2/2 XP"; DEF "245 YA, 2 SACK, 1 INT"
+  APP.statLine = (pos, x) => {
+    if (!x) return '';
+    const v = (id) => Number(x[id]) || 0;
+    const yds = (n, unit) => { n = Math.round(n * 10) / 10; return (n < 0 ? '−' + Math.abs(n) : n) + ' ' + (unit || 'YDS'); };
+    const out = [];
+    if (pos === 'DST') { if (x[127] != null) out.push(yds(v(127), 'YA')); if (v(99)) out.push(v(99) + ' SACK'); if (v(95)) out.push(v(95) + ' INT'); if (v(96)) out.push(v(96) + ' FR'); if (x[120] != null && v(120) === 0) out.push('0 PA'); }
+    else if (pos === 'K') { if (v(84)) out.push(v(83) + '/' + v(84) + ' FG'); if (v(87)) out.push(v(86) + '/' + v(87) + ' XP'); }
+    else if (pos === 'QB') { out.push(yds(v(3))); if (v(4)) out.push(v(4) + ' TD'); if (v(20)) out.push(v(20) + ' INT'); if (v(25)) out.push(v(25) + ' RUSH TD'); }
+    else { out.push(yds(v(24) + v(42))); if (v(25) + v(43)) out.push((v(25) + v(43)) + ' TD'); }
+    return units(out, ', ');
+  };
+  // Under a player's points: his projection before the game, the live projection during it, "Final" after it
+  APP.projLine = (p) => p.started ? (Number(p.r) > 0 ? 'Projected ' + APP.pts(LH.live.player(p)) : 'Final') : 'Projected ' + APP.pts(p.p || 0);
+})();
+
+;
+/*
+ * The app, part 3: This Week (Top Scores and every matchup, in the league site's own look), a matchup with both
+ * lineups side by side and the win probability, the player card, and another team's roster.
+ */
+(function () {
+  const LH = window.LH, U = LH.util, APP = window.APP, V = LH.live, esc = U.esc;
+  const NFL = { ARI: 'Arizona Cardinals', ATL: 'Atlanta Falcons', BAL: 'Baltimore Ravens', BUF: 'Buffalo Bills', CAR: 'Carolina Panthers', CHI: 'Chicago Bears',
+    CIN: 'Cincinnati Bengals', CLE: 'Cleveland Browns', DAL: 'Dallas Cowboys', DEN: 'Denver Broncos', DET: 'Detroit Lions', GB: 'Green Bay Packers', HOU: 'Houston Texans',
+    IND: 'Indianapolis Colts', JAX: 'Jacksonville Jaguars', KC: 'Kansas City Chiefs', LAC: 'Los Angeles Chargers', LAR: 'Los Angeles Rams', LV: 'Las Vegas Raiders',
+    MIA: 'Miami Dolphins', MIN: 'Minnesota Vikings', NE: 'New England Patriots', NO: 'New Orleans Saints', NYG: 'New York Giants', NYJ: 'New York Jets',
+    PHI: 'Philadelphia Eagles', PIT: 'Pittsburgh Steelers', SEA: 'Seattle Seahawks', SF: 'San Francisco 49ers', TB: 'Tampa Bay Buccaneers', TEN: 'Tennessee Titans',
+    WSH: 'Washington Commanders', FA: 'Free Agent' };
+  APP.NFL = NFL;
+  // Each matchup keeps its own color all week (in schedule order, the same six colors as the league site)
+  const COLORS = ['var(--mc-black)', '#cc0000', '#3d85c6', '#6aa84f', '#8e7cc3', '#e69138'];
+  const KIND = { final: 'Championship', third: 'Third Place', bracket: 'Playoffs', consolation: 'Consolation' };
+  const NBSP = ' ';
+
+  const score = (id) => (APP.state.boot.scores || {})[id] || { actual: 0, proj: 0, starters: [], bench: [] };
+  // A team is final once every starter's game is over (or the week has been closed)
+  const isDone = (sc) => !!sc.final || !!sc.done;
+  APP.scoreOf = score;
+  APP.winProb = (a, b) => V.winProb({ actual: a.actual, proj: a.proj, final: isDone(a), starters: (a.starters || []).filter(p => p.id) }, { actual: b.actual, proj: b.proj, final: isDone(b), starters: (b.starters || []).filter(p => p.id) });
+  const record = (id) => { const r = (APP.state.boot.standings || []).filter(x => x.id === id)[0]; return r && r.w + r.l + r.t ? r.w + '-' + r.l + (r.t ? '-' + r.t : '') : ''; };
+  const results = (A, B) => {
+    if (isDone(A) && isDone(B)) { const ra = A.actual > B.actual ? 'win' : A.actual < B.actual ? 'lose' : 'tie'; return [ra, ra === 'win' ? 'lose' : ra === 'lose' ? 'win' : 'tie', true]; }
+    return [A.proj > B.proj ? 'fav' : '', B.proj > A.proj ? 'fav' : '', false];
+  };
+  const noteFor = (sc, r) => r === 'win' ? 'Win' : r === 'lose' ? 'Loss' : r === 'tie' ? 'Tie' : isDone(sc) ? 'Final' : 'Projected ' + APP.pts(sc.proj);
+  const gameLabel = (g) => g.kind && g.kind !== 'regular' ? (g.kind === 'bracket' && g.round ? g.round : KIND[g.kind] || g.round || '') : '';
+  const colorOf = (g) => COLORS[Math.max(0, (APP.state.boot.games || []).indexOf(g)) % COLORS.length];
+
+  // ---- This Week
+  const side = (id, sc, result) => '<div class="side lg ' + result + '">' + APP.logo(id) + '<div><div class="tn">' + esc(APP.team(id).name) + '</div>' + APP.mgr(id) + '</div>' +
+    '<div class="score">' + APP.pts(sc.actual) + '</div><div class="note">' + noteFor(sc, result) + '</div></div>';
+  const matchCard = (g) => {
+    const A = score(g.a), B = score(g.b), r = results(A, B), label = [gameLabel(g), r[2] ? 'Final' : ''].filter(Boolean).join(', ');
+    return '<a class="card match" href="#m/' + esc(g.a) + '/' + esc(g.b) + '" style="--mc:' + colorOf(g) + '" aria-label="Matchup details for ' + esc(APP.team(g.a).name + ' vs ' + APP.team(g.b).name) + '">' +
+      side(g.a, A, r[0]) + '<div class="divider"><i></i>' + (label ? '<span>' + esc(label) + '</span><i></i>' : '') + APP.icon('chev', 'go') + '</div>' + side(g.b, B, r[1]) + '</a>';
+  };
+  // Top Scores: every team in a strip that slides on its own, by projection (by score once every team is final)
+  const topScores = (ids) => {
+    const all = ids.every(id => isDone(score(id)));
+    const order = ids.slice().sort((x, y) => all ? score(y).actual - score(x).actual : score(y).proj - score(x).proj);
+    const copy = (hidden) => order.map((id, i) => '<a class="tk" draggable="false" href="#m/' + esc(id) + '"' + (hidden ? ' tabindex="-1" aria-hidden="true"' : '') + '>' +
+      '<span class="tk-r">' + (i + 1) + '.</span><span class="tk-n">' + APP.logo(id, 'xs') + esc(APP.team(id).name) + '</span><span class="tk-s"><b>' + APP.pts(score(id).actual) + '</b>' +
+      (isDone(score(id)) ? '' : ' (Projected: ' + APP.pts(score(id).proj) + ')') + '</span></a>').join('');
+    APP.onScreen(APP.tickerStart);
+    return '<h2>Top Scores</h2><p class="lede">' + (all ? 'Sorted by score' : 'Sorted by projection') + '</p><div class="card ticker" id="ticker"><div class="tk-track">' + copy(false) + copy(true) + '</div></div>';
+  };
+  const offseason = () => {
+    const b = APP.state.boot, br = b.bracket, h = (b.history || [])[0], d = b.draft || {};
+    const parts = [];
+    if (br && br.champion) parts.push('<div class="card empty"><p><b>' + esc(b.league.season) + ' Champion: ' + esc(APP.team(br.champion).name) + '</b></p>' + (APP.team(br.champion).manager ? '<p class="sub">' + esc(APP.team(br.champion).manager) + '</p>' : '') + '</div>');
+    else if (h && (h.champion || [])[0]) parts.push('<div class="card empty"><p><b>' + esc(h.season) + ' Champion: ' + esc(h.champion[0].manager || h.champion[0].team) + '</b></p>' + (h.champion[0].manager ? '<p class="sub">' + esc(h.champion[0].team) + '</p>' : '') + '</div>');
+    if (d.when) parts.push('<div class="card empty"><p><b>Draft: ' + esc(U.when(d.when, { date: true })) + '</b></p><p class="sub"><a class="link" href="#draft">Go to the Draft</a></p></div>');
+    if (!parts.length) parts.push('<div class="card empty"><p><b>No games this week.</b></p><p class="sub">Scores and matchups show up here when the season starts.</p></div>');
+    return '<div class="matches">' + parts.join('') + '</div>';
+  };
+  APP.views.home = () => {
+    const b = APP.state.boot, wk = b.week, s = APP.settings(), my = APP.myTeam();
+    if (!wk.shown) return '<h1>' + (wk.current === null && Object.keys(b.results || {}).length ? 'Season Over' : 'Offseason') + '</h1><p class="lede">' + esc(b.league.season) + ' season</p>' + offseason();
+    const held = wk.current && wk.shown !== wk.current;
+    let html = '<h1>Week ' + wk.shown + '</h1><p class="lede">' + (wk.playoff ? 'Playoffs' : 'Regular Season') + '</p>';
+    if (held && s.display.holdLastWeek) html += '<div class="notice">Final scores. Week ' + wk.current + ' shows up here ' + U.DOW[s.display.holdDay] + ' at ' + ((s.display.holdHour % 12) || 12) + ' ' + (s.display.holdHour < 12 ? 'AM' : 'PM') + '.</div>';
+    if (wk.bestBall) html += '<div class="notice">Your bench counts this week. At the end of the week your best possible lineup is used, so a bench player who outscored a starter at a spot he can fill takes that spot.</div>';
+    const games = (b.games || []).slice();
+    const ids = U.uniq([].concat(...games.map(g => [g.a, g.b])));
+    if (ids.some(id => score(id).actual > 0 || score(id).proj > 0)) html += topScores(ids);
+    // your own matchup first, then the rest in schedule order
+    games.sort((x, y) => ((y.a === my || y.b === my) - (x.a === my || x.b === my)));
+    if (games.length) html += '<h2>Matchups</h2><p class="lede">Click matchup for further details</p><div class="matches">' + games.map(matchCard).join('') + '</div>';
+    else html += '<div class="card empty"><p><b>No matchups this week.</b></p></div>';
+    return html;
+  };
+
+  // ---- Ticker motion: slides on its own and pauses while touched (phones) or while the mouse is over it (computers),
+  // then resumes a few seconds later. Phones swipe it; computers scroll it sideways. With reduced motion it only moves by hand.
+  const SPEED = 30, RESUME = 3000;
+  const tk = { el: null, track: null, w: 0, pos: 0, vel: 0, last: 0, raf: 0, drag: null, hover: false, focus: false, resumeAt: 0, noClick: false };
+  const reduced = !!(window.matchMedia && matchMedia('(prefers-reduced-motion: reduce)').matches);
+  APP.tickerStart = () => {
+    const el = document.getElementById('ticker');
+    if (!el) { tk.el = null; return; }
+    if (el !== tk.el) { tk.el = el; tk.track = el.firstChild; bind(el); }
+    tk.drag = null; tk.hover = false; tk.focus = false; tk.vel = 0;
+    const items = tk.track.children, half = items.length / 2;
+    tk.w = half ? items[half].offsetLeft - items[0].offsetLeft : 0;
+    el.scrollLeft = 0; paint();
+    if (!tk.raf) { tk.last = 0; tk.raf = requestAnimationFrame(frame); }
+  };
+  const paint = () => { if (!tk.w || !tk.track) return; const x = ((tk.pos % tk.w) + tk.w) % tk.w; tk.track.style.transform = 'translate3d(' + (-x).toFixed(2) + 'px,0,0)'; };
+  const frame = (t) => {
+    tk.raf = 0;
+    if (!tk.el || !tk.el.isConnected) return;
+    const dt = tk.last ? Math.min(0.05, (t - tk.last) / 1000) : 0;
+    tk.last = t;
+    if (!tk.drag) {
+      if (Math.abs(tk.vel) > 20) { tk.pos += tk.vel * dt; tk.vel *= Math.pow(0.04, dt); }
+      else if (!reduced && !APP.prefs().still && !tk.hover && !tk.focus && Date.now() >= tk.resumeAt) tk.pos += SPEED * dt;
+    }
+    paint();
+    tk.raf = requestAnimationFrame(frame);
+  };
+  const bind = (el) => {
+    const hold = () => { tk.resumeAt = Date.now() + RESUME; };
+    el.addEventListener('pointerdown', (e) => { if (e.pointerType === 'mouse') return; tk.drag = { id: e.pointerId, x: e.clientX, pos: tk.pos, lastX: e.clientX, lastT: e.timeStamp, moved: 0 }; tk.vel = 0; tk.noClick = false; });
+    el.addEventListener('pointermove', (e) => {
+      const g = tk.drag; if (!g || e.pointerId !== g.id) return;
+      const dx = e.clientX - g.x;
+      if (!g.captured && Math.abs(dx) > 5) { g.captured = true; try { el.setPointerCapture(e.pointerId); } catch (err) {} }
+      if (!g.captured) return;
+      g.moved = Math.max(g.moved, Math.abs(dx));
+      const dtm = e.timeStamp - g.lastT;
+      if (dtm > 0) tk.vel = 0.8 * (-(e.clientX - g.lastX) / dtm * 1000) + 0.2 * tk.vel;
+      g.lastX = e.clientX; g.lastT = e.timeStamp; tk.pos = g.pos - dx; paint();
+    });
+    const end = (e) => { const g = tk.drag; if (!g || e.pointerId !== g.id) return; tk.drag = null; tk.noClick = g.moved > 5; if (e.type === 'pointercancel' || e.timeStamp - g.lastT > 90) tk.vel = 0; hold(); };
+    el.addEventListener('pointerup', end); el.addEventListener('pointercancel', end);
+    el.addEventListener('click', (e) => { if (tk.noClick) { e.preventDefault(); e.stopPropagation(); tk.noClick = false; } }, true);
+    el.addEventListener('wheel', (e) => {
+      let dx = e.deltaX, dy = e.deltaY;
+      if (e.shiftKey && !dx) { dx = dy; dy = 0; }
+      if (Math.abs(dx) <= Math.abs(dy)) return;
+      e.preventDefault(); tk.vel = 0; tk.pos += dx * (e.deltaMode === 1 ? 16 : e.deltaMode === 2 ? el.clientWidth : 1); paint(); hold();
+    }, { passive: false });
+    el.addEventListener('pointerenter', (e) => { if (e.pointerType === 'mouse') tk.hover = true; });
+    el.addEventListener('pointerleave', (e) => { if (e.pointerType === 'mouse') { tk.hover = false; hold(); } });
+    el.addEventListener('focusin', (e) => { let kb = false; try { kb = e.target.matches(':focus-visible'); } catch (err) {} const a = kb && e.target.closest('.tk'); if (a) { tk.focus = true; el.scrollLeft = 0; tk.pos = a.offsetLeft - 12; paint(); } });
+    el.addEventListener('focusout', () => { if (tk.focus) { tk.focus = false; hold(); } });
+  };
+
+  // ---- A matchup: both lineups side by side, spot by spot
+  APP.PCARDS = [];
+  const gameOf = (p) => APP.nflGame(p.tm);
+  const doneOf = (p, g) => g && g !== 'BYE' ? g.s === 'post' : !!p.started && Number(p.r) === 0;
+  // Under the points: the projection before kickoff and after the game, the live projection during it
+  const projOf = (p, g) => (g && g !== 'BYE' ? g.s === 'in' : p.started && Number(p.r) > 0) ? V.player(p) : U.num(p.p);
+  const cells = (p, sideCls, team) => {
+    if (!p || !p.id) return { who: '<div class="pl none ' + sideCls + '"><div class="pn">Empty</div><div class="pm">' + NBSP + '</div><div class="pg">' + NBSP + '</div><div class="ps">' + NBSP + '</div></div>',
+      pts: '<div class="pp ' + sideCls + '"><b class="dash">–</b><small>' + NBSP + '</small></div>' };
+    const g = gameOf(p), line = APP.gameLine(g), stats = p.started ? APP.statLine(p.pos, p.sa) : '';
+    const meta = [APP.pos(p.pos), p.tm].filter(Boolean).join(', ');
+    const cls = sideCls + (doneOf(p, g) ? ' done' : '');
+    const i = APP.PCARDS.push({ id: p.id, p, team }) - 1;
+    return {
+      who: '<div class="pl ' + cls + '" data-pc="' + i + '" role="button" tabindex="0" aria-label="' + esc(p.n) + ': player details"><div class="pn">' + esc(APP.short(p.n, p.pos)) + (p.inj ? '<span class="inj">' + esc(p.inj) + '</span>' : '') + '</div>' +
+        '<div class="pm">' + (esc(meta) || NBSP) + '</div><div class="pg' + (g && g.s === 'in' ? ' on' : '') + '">' + (line || NBSP) + '</div><div class="ps">' + (stats || '–') + '</div></div>',
+      pts: '<div class="pp ' + cls + '" data-pc="' + i + '">' + (p.started ? '<b>' + APP.pts(p.a) + '</b>' : '<b class="dash">–</b>') + '<small>' + APP.pts(projOf(p, g)) + '</small></div>'
+    };
+  };
+  const rows = (listA, listB, ta, tb) => {
+    let out = '';
+    for (let i = 0; i < Math.max(listA.length, listB.length); i++) {
+      const a = listA[i], b = listB[i], L = cells(a, 'L', ta), R = cells(b, 'R', tb);
+      const sk = (a && a.slot) || (b && b.slot) || 'BN';
+      out += '<div class="lr">' + L.who + L.pts + '<div class="sl">' + esc(sk === 'BN' ? 'BE' : APP.slot(sk)) + '</div>' + R.pts + R.who + '</div>';
+    }
+    return out;
+  };
+  // Shrinks any line that doesn't fit its column, then narrows its letters, so every player keeps exactly four lines
+  APP.fitLines = () => {
+    document.querySelectorAll('.lr .pl > div').forEach(el => {
+      el.style.fontSize = el.style.fontStretch = '';
+      if (el.scrollWidth <= el.clientWidth) return;
+      let size = parseFloat(getComputedStyle(el).fontSize), stretch = 100;
+      const floor = size * 0.8;
+      while (el.scrollWidth > el.clientWidth && size > floor) { size -= 0.5; el.style.fontSize = size + 'px'; }
+      while (el.scrollWidth > el.clientWidth && stretch > 80) { stretch -= 5; el.style.fontStretch = stretch + '%'; }
+    });
+  };
+  window.addEventListener('resize', () => { clearTimeout(APP._fit); APP._fit = setTimeout(APP.fitLines, 150); });
+  APP.views.m = (aId, bId) => {
+    const b = APP.state.boot, games = b.games || [];
+    let g = games.filter(x => (x.a === aId && (!bId || x.b === bId)) || (x.b === aId && (!bId || x.a === bId)))[0];
+    if (!g) { if (!bId) return APP.views.teamview(aId); g = { a: aId, b: bId, kind: 'regular' }; }
+    const A = score(g.a), B = score(g.b), r = results(A, B), wk = b.week.shown;
+    APP.state.title = APP.team(g.a).name + ' vs ' + APP.team(g.b).name;
+    APP.PCARDS = [];
+    const head = (id, sc, res, cls) => '<div class="mh-side ' + cls + ' ' + res + '">' + APP.logo(id) + '<div class="tn">' + esc(APP.team(id).name) + '</div>' +
+      '<div class="mg">' + esc([APP.team(id).manager, record(id)].filter(Boolean).join(' ')) + '</div><div class="mh-score">' + APP.pts(sc.actual) + '</div><div class="note">' + noteFor(sc, res) + '</div></div>';
+    let html = APP.back('#home', 'This Week') + '<div class="card mh" style="--mc:' + colorOf(g) + '"><div class="mh-grid">' + head(g.a, A, r[0], 'L') + head(g.b, B, r[1], 'R') + '</div>';
+    if (APP.settings().display.winProb && (A.starters.length || B.starters.length)) {
+      const pa = V.shownPct(APP.winProb(A, B), r[2]), fa = pa > 50 ? ' class="fav"' : '', fb = pa < 50 ? ' class="fav"' : '';
+      html += '<div class="wp"><b' + fa + '>' + pa + '%</b><div class="wpbar" role="img" aria-label="Win probability ' + pa + ' to ' + (100 - pa) + ' percent"><i' + fa + ' style="width:' + pa + '%"></i><i' + fb + ' style="width:' + (100 - pa) + '%"></i></div><b' + fb + '>' + (100 - pa) + '%</b></div>' +
+        '<div class="wpl">' + (gameLabel(g) ? esc(gameLabel(g)) + ', ' : '') + 'Win Probability</div>';
+    } else if (gameLabel(g)) html += '<div class="wpl">' + esc(gameLabel(g)) + ' (Week ' + wk + ')</div>';
+    html += '</div>';
+    if (A.bestBall) html += '<div class="notice" style="margin-top:12px">Your bench counts this week. Players move between starter and bench by their projection, and at the end the best possible lineup counts.</div>';
+    const ta = APP.team(g.a).name, tb = APP.team(g.b).name;
+    if (!A.starters.length && !B.starters.length) html += '<div class="card empty" style="margin-top:12px"><p class="sub">Player scores show up here after the next score update.</p></div>';
+    else html += '<div class="card lineup">' + rows(A.starters, B.starters, ta, tb) + (A.bench.length || B.bench.length ? '<div class="lsec">Bench' + (A.benchPts || B.benchPts ? ': ' + APP.pts(A.benchPts) + ' to ' + APP.pts(B.benchPts) : '') + '</div>' + rows(A.bench, B.bench, ta, tb) : '') + '</div>';
+    APP.onScreen(APP.fitLines);
+    APP.onScreen(APP.refreshCard);
+    return html;
+  };
+
+  // ---- Player card (click a player anywhere)
+  const photoUrl = (p) => {
+    const img = APP.isDef(p) ? (p.tm ? 'teamlogos/nfl/500/' + String(p.tm).toLowerCase() + '.png&w=152&h=152' : '') : Number(p.id) > 0 ? 'headshots/nfl/players/full/' + Number(p.id) + '.png&w=208&h=152' : '';
+    return img ? 'https://a.espncdn.com/combiner/i?img=/i/' + img : '';
+  };
+  const plain = (n) => { n = Math.round(U.num(n) * 100) / 100; return (n < 0 ? '−' : '') + Math.abs(n).toLocaleString('en-US', { maximumFractionDigits: 2 }); };
+  APP.findPlayer = (id) => {
+    const b = APP.state.boot;
+    for (const t of Object.keys(b.scores || {})) {
+      const sc = b.scores[t], hit = sc.starters.concat(sc.bench).filter(p => p && Number(p.id) === Number(id))[0];
+      if (hit) return Object.assign({ team: t, bench: sc.bench.indexOf(hit) > -1 }, hit);
+    }
+    const p = APP.player(id), owner = Object.keys(b.rosters || {}).filter(t => b.rosters[t].some(e => Number(e.id) === Number(id)))[0];
+    return Object.assign({ id: Number(id), team: owner || '' }, p);
+  };
+  const cardHtml = (p) => {
+    const b = APP.state.boot, s = APP.settings(), g = gameOf(p), def = APP.isDef(p), wk = b.week.shown || b.week.current || '';
+    const meta = [p.j ? '#' + p.j : '', APP.pos(p.pos), NFL[p.tm] || p.tm].filter(Boolean).join(', ');
+    const team = p.team ? APP.team(p.team).name + (p.bench ? ', Bench' : '') : (b.waivers || {})[p.id] ? 'On waivers until ' + U.when(b.waivers[p.id]) : 'Free agent';
+    const tiles = [['Week ' + wk, p.started ? APP.pts(p.a) : '–'], ['Projected', APP.pts(projOf(p, g))]];
+    const bye = ((b.nfl || {}).byes || {})[p.tm]; if (bye) tiles.push(['Bye Week', esc(bye)]);
+    const game = g === 'BYE' ? 'Bye Week' : APP.gameLine(g), stats = p.started ? APP.statLine(p.pos, p.sa) : '', photo = photoUrl(p);
+    const list = LH.scoring.breakdown(p.sa, s.scoring.items) || [];
+    const trs = list.map(r => '<tr><td>' + esc(LH.scoring.label(r[0])) + '</td><td class="num">' + (r[1] ? plain(r[2] / r[1]) : '–') + '</td><td class="num">' + plain(r[1]) + '</td>' +
+      '<td class="num' + (r[2] < 0 ? ' neg' : '') + '">' + (r[2] < 0 ? '−' + APP.pts(-r[2]) : APP.pts(r[2])) + '</td></tr>').join('');
+    const details = trs ? '<table class="pc-tbl"><thead><tr><th>Scoring Category</th><th class="num">Points Per</th><th class="num">#</th><th class="num">Score</th></tr></thead><tbody>' + trs +
+      '</tbody><tfoot><tr><td>Total</td><td></td><td></td><td class="num">' + APP.pts(p.a) + '</td></tr></tfoot></table>' : '<p class="sub">' + (p.started ? 'No scoring plays yet' : g === 'BYE' ? 'On a bye this week' : 'Hasn’t played yet this week') + '</p>';
+    const my = APP.myTeam(), free = !p.team, onEspn = APP.onEspn();
+    const acts = !onEspn && my && wk ? (free ? '<div class="btns"><button class="btn gold" data-act="addPlayer" data-id="' + p.id + '">' + ((b.waivers || {})[p.id] ? 'Claim' : 'Add') + '</button></div>'
+      : p.team !== my ? '<div class="btns"><button class="btn" data-go="#trades/new/' + esc(p.team) + '/' + p.id + '">Propose a Trade</button></div>' : '') : '';
+    return '<div class="pc-bg" data-pc-close></div><div class="pc" role="dialog" aria-modal="true" aria-labelledby="pc-name" tabindex="-1">' +
+      '<button type="button" class="pc-x" data-pc-close aria-label="Close">' + APP.icon('close') + '</button>' +
+      '<div class="pc-hd">' + (photo ? '<img src="' + esc(photo) + '" alt="" referrerpolicy="no-referrer" onerror="this.remove()">' : '') +
+      '<div class="pc-hi"><div class="pc-n" id="pc-name">' + esc(def ? APP.short(p.n, 'DST') : p.n) + '</div><div class="pc-m">' + esc(meta) + '</div><div class="pc-t">' + esc(team) + '</div>' +
+      (p.inj ? '<span class="pc-inj">' + esc(APP.injName(p.inj)) + '</span>' : '') + '</div></div>' +
+      '<div class="pc-tiles">' + tiles.map(t => '<div class="pc-tile" style="grid-column:span ' + (6 / tiles.length) + '"><b>' + t[1] + '</b><small>' + t[0] + '</small></div>').join('') + '</div>' +
+      (game ? '<div class="pc-game"><span class="k">Week ' + esc(wk) + '</span>' + game + (stats ? '<div class="ps2">' + stats + '</div>' : '') + '</div>' : '') + acts +
+      '<h3>Score Details</h3>' + details + '</div>';
+  };
+  let pcOpen = null;
+  APP.openCard = (id, from) => {
+    const p = APP.findPlayer(id);
+    pcOpen = { id: Number(id), from: from || null };
+    let el = document.getElementById('pcard');
+    if (!el) { el = document.createElement('div'); el.id = 'pcard'; document.body.appendChild(el); }
+    el.innerHTML = cardHtml(p);
+    document.body.style.overflow = 'hidden';
+    const box = el.querySelector('.pc'); if (box) box.focus({ preventScroll: true });
+  };
+  APP.closeCard = () => {
+    const el = document.getElementById('pcard'); if (!el || !el.innerHTML) return;
+    el.innerHTML = ''; document.body.style.overflow = '';
+    if (pcOpen && pcOpen.from && document.body.contains(pcOpen.from)) pcOpen.from.focus();
+    pcOpen = null;
+  };
+  // After new scores: the open card shows the same player's new numbers
+  APP.refreshCard = () => { if (pcOpen) { const el = document.getElementById('pcard'); if (el && el.innerHTML) el.innerHTML = cardHtml(APP.findPlayer(pcOpen.id)); } };
+  document.addEventListener('click', (e) => {
+    if (e.target.closest('[data-pc-close]')) { APP.closeCard(); return; }
+    const c = e.target.closest('[data-pc]');
+    if (c) { const x = APP.PCARDS[Number(c.getAttribute('data-pc'))]; if (x) APP.openCard(x.id, c); }
+  });
+  document.addEventListener('keydown', (e) => {
+    if (e.key === 'Escape') APP.closeCard();
+    if ((e.key === 'Enter' || e.key === ' ') && e.target.matches && e.target.matches('[data-pc][role="button"]')) { e.preventDefault(); const x = APP.PCARDS[Number(e.target.getAttribute('data-pc'))]; if (x) APP.openCard(x.id, e.target); }
+  });
+  APP.actions.card = (el) => APP.openCard(el.getAttribute('data-id'), el);
+
+  // ---- Another team: its lineup this week
+  APP.views.teamview = (id) => {
+    const b = APP.state.boot, sc = score(id), t = APP.team(id);
+    APP.state.title = t.name;
+    const row = (p) => {
+      if (!p || !p.id) return '<div class="item"><span class="slot">' + esc(APP.slot(p && p.slot)) + '</span><div class="faint">Empty</div><div></div></div>';
+      const g = gameOf(p);
+      return '<div class="item tap" data-act="card" data-id="' + p.id + '"><span class="slot">' + esc(APP.slot(p.slot)) + '</span><div><div class="tn">' + esc(p.n) + APP.injTag(p.inj) + '</div>' +
+        '<div class="t2">' + esc([APP.pos(p.pos), p.tm].filter(Boolean).join(', ')) + (g ? ', ' + APP.gameLine(g) : '') + '</div></div>' +
+        '<div class="val"><b>' + (p.started ? APP.pts(p.a) : '–') + '</b><small>' + APP.pts(projOf(p, g)) + '</small></div></div>';
+    };
+    const r = (b.standings || []).filter(x => x.id === id)[0];
+    return APP.back('#standings', 'Standings') + '<div class="tw" style="gap:14px">' + APP.logo(id, 'lg') + '<div><h1>' + esc(t.name) + '</h1><p class="lede" style="margin:4px 0 0">' + esc([t.manager, r ? record(id) + ', ' + APP.ordinal(r.rank) : ''].filter(Boolean).join(', ')) + '</p></div></div>' +
+      (b.week.shown ? '<h2>Week ' + b.week.shown + ': ' + APP.pts(sc.actual) + '</h2><p class="lede">Projected ' + APP.pts(sc.proj) + '</p>' : '<h2>Roster</h2>') +
+      '<div class="card list">' + (sc.starters.map(row).join('') || '<div class="item two"><div class="muted">No lineup yet.</div></div>') + '</div>' +
+      (sc.bench.length ? '<h3>Bench</h3><div class="card list">' + sc.bench.map(row).join('') + '</div>' : '') +
+      (APP.myTeam() && APP.myTeam() !== id && !APP.onEspn() ? '<div class="btns"><button class="btn" data-go="#trades/new/' + esc(id) + '">Propose a Trade</button><button class="btn" data-go="#messages/dm/' + esc(id) + '">Send a Message</button></div>' : APP.myTeam() && APP.myTeam() !== id ? '<div class="btns"><button class="btn" data-go="#messages/dm/' + esc(id) + '">Send a Message</button></div>' : '');
+  };
+})();
+
+;
+/*
+ * The app, part 4: My Team. The lineup (tap a player, then tap where he should go), "Set my best lineup", automatic
+ * lineups, dropping a player, and your waiver claims in the order you want them.
+ */
+(function () {
+  const LH = window.LH, U = LH.util, APP = window.APP, S = LH.settings;
+
+  const rosterRows = (team) => {
+    const b = APP.state.boot, sc = (b.scores || {})[team] || { starters: [], bench: [] };
+    const byId = {}; sc.starters.concat(sc.bench).forEach(p => { if (p && p.id) byId[p.id] = p; });
+    return (b.rosters[team] || []).map(e => Object.assign({ slot: e.slot }, APP.player(e.id), byId[e.id] || {}, { id: Number(e.id), slot: e.slot }));
+  };
+  const locked = (p) => {
+    const b = APP.state.boot, s = APP.settings(), g = ((b.nfl || {}).games || {})[p.tm];
+    if (s.lineup.lock === 'week') { const c = (b.week.cal || {})[b.week.current]; return !!c && Date.now() >= c.first; }
+    return !!g && Date.now() >= g.at && b.week.shown === b.week.current;
+  };
+  APP.lockedPlayer = locked;
+
+  APP.views.team = (pick) => {
+    const b = APP.state.boot, me = APP.state.me, s = APP.settings(), esc = U.esc;
+    if (pick) APP.save('team', pick);
+    const team = APP.myTeam();
+    if (!team) return '<h1>My Team</h1><div class="card empty"><p><b>You don’t have a team in this league yet.</b></p><p class="sub">Ask the commissioner to add you to one.</p></div>';
+    const mine = me.teams && me.teams.length ? me.teams : (me.role === 'commish' ? b.teams.map(t => t.id) : []);
+    const switcher = mine.length > 1 ? '<label class="field" style="margin:14px 0 0;max-width:340px"><span>Showing</span><select class="input" data-change="pickTeam">' + mine.map(id => '<option value="' + id + '"' + (id === team ? ' selected' : '') + '>' + esc(APP.team(id).name) + '</option>').join('') + '</select></label>' : '';
+    const roster = rosterRows(team), sel = APP.state.moving;
+    const starters = LH.lineup.ordered(s, roster.reduce((o, p) => { if (LH.lineup.isStarter(p.slot)) o[p.id] = p.slot; return o; }, {}));
+    const byId = U.byKey(roster, 'id');
+    const bestBall = b.week.bestBall && b.week.shown === b.week.current, espn = APP.onEspn();
+    const row = (p, slotKey) => {
+      if (!p) return '<div class="item' + (sel ? ' tap target' : '') + '"' + (sel ? ' data-act="moveTo" data-slot="' + slotKey + '"' : '') + '><span class="slot">' + esc(APP.slot(slotKey)) + '</span><div class="faint">' + (sel ? 'Tap to move here' : 'Empty') + '</div><div></div></div>';
+      const lk = locked(p), isSel = sel === p.id, g = APP.nflGame(p.tm);
+      const target = sel && sel !== p.id && !lk && byId[sel] && LH.lineup.fits(byId[sel].pos, p.slot) && LH.lineup.fits(p.pos, byId[sel].slot);
+      const stats = p.started ? APP.statLine(p.pos, p.sa) : '';
+      return '<div class="item tap' + (isSel ? ' sel' : target ? ' target' : '') + '"' + (espn ? ' data-act="card"' : ' data-act="' + (sel ? (isSel ? 'moveCancel' : 'moveTo') : 'moveStart') + '"') + ' data-id="' + p.id + '" data-slot="' + p.slot + '">' +
+        '<span class="slot">' + esc(APP.slot(slotKey || p.slot)) + '</span><div><div class="tn">' + esc(p.n) + APP.injTag(p.inj) + (lk ? APP.icon('lock', 'lock') : '') + '</div>' +
+        '<div class="t2">' + esc([APP.pos(p.pos), p.tm || 'FA'].join(', ')) + (g ? ', ' + APP.gameLine(g) : '') + '</div>' + (stats ? '<div class="t3">' + stats + '</div>' : '') + '</div>' +
+        '<div class="val"><b>' + (p.started ? APP.pts(p.a) : '–') + '</b><small>' + APP.projLine(p) + '</small></div></div>';
+    };
+    const st = starters.map(x => row(x.id ? byId[x.id] : null, x.slot)).join('');
+    const bench = roster.filter(p => p.slot === 'BN').map(p => row(p, 'BN')).join('');
+    const irList = roster.filter(p => p.slot === 'IR');
+    const ir = irList.map(p => row(p, 'IR')).join('') + (s.roster.slots.IR > irList.length && sel ? row(null, 'IR') : '');
+    const auto = (me.auto || {})[team], claims = (me.claims || []).filter(c => c.team === team && c.status === 'pending').sort((x, y) => x.rank - y.rank);
+    const sc = (b.scores || {})[team] || {}, prio = (b.order || []).indexOf(team) + 1, r = (b.standings || []).filter(x => x.id === team)[0];
+    const t = APP.team(team);
+    const info = [t.manager, r && r.w + r.l + r.t ? r.w + '-' + r.l + (r.t ? '-' + r.t : '') + ', ' + APP.ordinal(r.rank) : ''].filter(Boolean).join(', ');
+    return '<div class="tw" style="gap:14px">' + APP.logo(team, 'lg') + '<div><h1>' + esc(t.name) + '</h1>' + (info ? '<p class="lede" style="margin:4px 0 0">' + esc(info) + '</p>' : '') + '</div></div>' + switcher +
+      '<div class="tiles" style="margin-top:16px">' + (b.week.shown ? '<div class="tile"><b>' + APP.pts(sc.actual) + '</b><small>Week ' + b.week.shown + ' Points</small></div><div class="tile"><b>' + APP.pts(sc.proj) + '</b><small>Projected</small></div>' : '') +
+      (b.faab ? '<div class="tile"><b>' + U.money(b.faab[team]) + '</b><small>Bidding Budget Left</small></div>' : '<div class="tile"><b>' + (prio || '–') + '</b><small>Waiver Priority</small></div>') + '</div>' +
+      (espn ? APP.espnNote('set your lineup') : bestBall ? '<div class="notice">Your bench counts this week, so there’s no lineup to set: your best possible lineup is what counts.</div>' :
+        '<div class="notice">' + (sel ? 'Now tap where <b>' + esc((byId[sel] || {}).n) + '</b> should go (or tap him again to cancel).' : 'To change your lineup, tap a player, then tap where he should go. A ' + APP.icon('lock', 'lock') + ' means his game has started.') + '</div>' +
+        '<div class="btns"><button class="btn gold" data-act="bestLineup">Set My Best Lineup</button>' + (s.lineup.autoAllowed ? '<label class="check" style="margin:0;align-items:center"><input type="checkbox" data-change="autoLineup"' + (auto ? ' checked' : '') + '><span>Set my lineup automatically before every game</span></label>' : '') + '</div>') +
+      '<h2>Starters</h2><div class="card list">' + st + '</div><h2>Bench</h2><div class="card list">' + (bench || '<div class="item two"><div class="faint">Nobody on the bench.</div><div></div></div>') + (sel ? row(null, 'BN') : '') + '</div>' +
+      (s.roster.slots.IR ? '<h2>IR</h2><div class="card list">' + (ir || '<div class="item two"><div class="faint">Nobody on IR.</div><div></div></div>') + '</div>' : '') +
+      (espn ? '' : '<div class="btns" style="margin-top:16px"><button class="btn" data-go="#players">Add a Player</button><button class="btn" data-act="dropPick">Drop a Player</button><button class="btn" data-go="#trades">Trades</button></div>') +
+      (claims.length ? '<h2>My Waiver Claims</h2><p class="lede">Claims are tried in this order</p><div class="card list">' + claims.map((c, i) => '<div class="item"><span class="slot">' + (i + 1) + '</span><div><div class="tn">Add ' + esc(APP.player(c.add).n) + '</div><div class="t2">' + (c.drop ? 'Drop ' + esc(APP.player(c.drop).n) : 'No drop') + (b.faab ? ', bid ' + U.money(c.bid) : '') + '</div></div>' +
+        '<div class="btns" style="margin:0">' + (i ? '<button class="iconbtn" data-act="claimUp" data-id="' + c.id + '" aria-label="Move up">' + APP.icon('up') + '</button>' : '') + '<button class="btn sm" data-act="claimCancel" data-id="' + c.id + '">Cancel</button></div></div>').join('') + '</div>' : '');
+  };
+  APP.actions.pickTeam = (el) => { APP.save('team', el.value); APP.render(); };
+  APP.actions.moveStart = (el) => { const id = Number(el.getAttribute('data-id')); const p = rosterRows(APP.myTeam()).filter(x => x.id === id)[0]; if (p && locked(p)) { APP.toast(p.n + '’s game has started, so he stays put until next week.'); return; } APP.state.moving = id; APP.render(); };
+  APP.actions.moveCancel = () => { APP.state.moving = null; APP.render(); };
+  // Moves the picked player to a spot (swapping with whoever is there, if he fits the picked player's old spot)
+  APP.actions.moveTo = (el) => {
+    const team = APP.myTeam(), roster = rosterRows(team), s = APP.settings();
+    const mover = roster.filter(p => p.id === APP.state.moving)[0];
+    if (!mover) return APP.actions.moveCancel();
+    const toSlot = el.getAttribute('data-slot'), other = el.getAttribute('data-id') ? roster.filter(p => p.id === Number(el.getAttribute('data-id')))[0] : null;
+    if (!LH.lineup.fits(mover.pos, toSlot)) { APP.toast(mover.n + ' can’t play ' + APP.slot(toSlot) + '.'); return; }
+    if (other && locked(other)) { APP.toast(other.n + '’s game has started, so he stays put.'); return; }
+    if (other && !LH.lineup.fits(other.pos, mover.slot)) { APP.toast(other.n + ' can’t play ' + APP.slot(mover.slot) + ', so they can’t swap.'); return; }
+    const next = roster.map(p => ({ id: p.id, slot: p.id === mover.id ? toSlot : (other && p.id === other.id ? mover.slot : p.slot) }));
+    APP.state.moving = null;
+    APP.run(null, 'lineup', { team, roster: next }, 'Lineup saved.').catch(() => APP.render());
+  };
+  APP.actions.bestLineup = (el) => APP.run(el, 'bestLineup', { team: APP.myTeam() }, 'Your best lineup is set.');
+  APP.actions.autoLineup = (el) => APP.run(null, 'autoLineup', { team: APP.myTeam(), on: el.checked }, el.checked ? 'Your lineup will be set automatically before every game.' : 'Automatic lineups are off.');
+  APP.actions.claimCancel = (el) => APP.run(el, 'cancelClaim', { team: APP.myTeam(), id: el.getAttribute('data-id') }, 'Claim canceled.');
+  APP.actions.claimUp = (el) => {
+    const team = APP.myTeam(), ids = (APP.state.me.claims || []).filter(c => c.team === team && c.status === 'pending').sort((x, y) => x.rank - y.rank).map(c => c.id);
+    const i = ids.indexOf(el.getAttribute('data-id')); if (i < 1) return;
+    ids.splice(i - 1, 0, ids.splice(i, 1)[0]);
+    APP.run(el, 'rankClaims', { team, ids }, 'Order saved.');
+  };
+  APP.actions.dropPick = () => {
+    const team = APP.myTeam(), roster = rosterRows(team).filter(p => !locked(p));
+    APP.dialog('Drop a Player', '<p class="muted">He goes on waivers. Players whose game has started this week can’t be dropped until next week.</p><div class="card list">' +
+      roster.map(p => '<button class="item two" type="button" data-act="dropOne" data-id="' + p.id + '"><div><div class="tn">' + U.esc(p.n) + '</div><div class="t2">' + U.esc(APP.pos(p.pos) + ', ' + p.tm) + '</div></div>' + APP.icon('chev', 'go') + '</button>').join('') + '</div>');
+  };
+  APP.actions.dropOne = (el) => {
+    const id = Number(el.getAttribute('data-id')), p = APP.player(id);
+    APP.confirm('Drop ' + p.n + '?', p.n + ' will go on waivers, and another team can pick him up.', 'Drop Him', true)
+      .then(yes => { if (yes) APP.run(null, 'drop', { team: APP.myTeam(), drop: id }, p.n + ' was dropped.'); });
+  };
+})();
+
+;
+/*
+ * The app, part 5: Players. Search by name or position, see who's available, and add a free agent or put in a
+ * waiver claim (choosing who to drop when your roster is full, and a bid if the league uses bidding).
+ */
+(function () {
+  const LH = window.LH, U = LH.util, APP = window.APP, S = LH.settings;
+  const st = APP.state;
+
+  APP.views.players = () => {
+    const f = st.pf || (st.pf = { pos: '', q: '', show: 'available' }), esc = U.esc;
+    const list = st.plist;
+    if (!list && !st.ploading) APP.actions.playersLoad();
+    const chips = [['', 'All']].concat(S.POSITIONS.map(p => [p, APP.pos(p)])).map(c => '<button class="chip" type="button" aria-pressed="' + (f.pos === c[0]) + '" data-act="pfPos" data-v="' + c[0] + '">' + esc(c[1]) + '</button>').join('');
+    const rows = (list || []).map(p => {
+      const owner = p.status !== 'free' && p.status !== 'waivers' ? APP.team(p.status).name : '';
+      const status = APP.onEspn() ? '<span class="small muted">' + esc(owner || (p.status === 'waivers' ? 'Waivers' : 'Free agent')) + '</span>' : p.status === 'free' ? '<button class="btn sm gold" data-act="addStart" data-id="' + p.id + '">Add</button>' :
+        p.status === 'waivers' ? '<button class="btn sm" data-act="addStart" data-id="' + p.id + '">Claim</button>' : '<span class="small muted">' + esc(owner) + '</span>';
+      const g = p.game ? (p.game.home ? 'vs ' : '@') + p.game.opp + ' ' + U.when(p.game.at) : 'Bye';
+      return '<div class="item two"><div class="tap" data-act="pcard" data-id="' + p.id + '" style="cursor:pointer;min-width:0"><div class="tn">' + esc(p.n) + APP.injTag(p.inj) + '</div>' +
+        '<div class="t2">' + esc(APP.pos(p.pos) + ', ' + p.tm + ', ' + g) + '</div><div class="t3">Projected ' + APP.pts(p.proj) + ', ' + p.own + '% rostered' + (p.status === 'waivers' && p.until ? ', on waivers until ' + esc(U.when(p.until)) : '') + '</div></div>' + status + '</div>';
+    }).join('');
+    return '<h1>Players</h1><p class="lede">' + (APP.onEspn() ? 'Who’s available and who has whom' : 'Free agents can be added right away. Players on waivers need a claim') + '</p>' + (APP.onEspn() ? APP.espnNote('add and drop players') : '') +
+      '<form data-form="psearch" class="search"><input class="input" name="q" type="search" placeholder="Search by name" aria-label="Search by name" value="' + esc(f.q) + '" autocomplete="off" enterkeyhint="search"></form>' +
+      '<div class="chips">' + chips + '</div><div class="seg"><button type="button" aria-pressed="' + (f.show === 'available') + '" data-act="pfShow" data-v="available">Available</button><button type="button" aria-pressed="' + (f.show === 'all') + '" data-act="pfShow" data-v="all">Everyone</button></div>' +
+      (st.ploading ? '<div class="loading"><span class="spin"></span>Looking up players…</div>' : '<div class="card list">' + (rows || '<div class="item two"><div class="faint">No players found.</div><div></div></div>') + '</div>');
+  };
+  APP.actions.playersLoad = () => {
+    st.ploading = true;
+    APP.api('players', st.pf).then(r => { st.plist = r.players; st.extraPlayers = Object.assign(st.extraPlayers || {}, U.byKey(r.players, 'id')); }).catch(e => APP.toast(e.message)).then(() => { st.ploading = false; if (APP.route().name === 'players') APP.render(); });
+  };
+  APP.actions.pfPos = (el) => { st.pf.pos = el.getAttribute('data-v'); st.plist = null; APP.render(); };
+  APP.actions.pfShow = (el) => { st.pf.show = el.getAttribute('data-v'); st.plist = null; APP.render(); };
+  APP.forms.psearch = (f) => { st.pf.q = f.q.value.trim(); st.plist = null; APP.render(); };
+  APP.actions.pcard = (el) => APP.actions.card(el);
+
+  // Adding a player: choose who to drop if the roster is full, a bid if the league bids, then confirm in plain words
+  APP.actions.addStart = (el) => {
+    const id = Number(el.getAttribute('data-id')), p = (st.plist || []).filter(x => x.id === id)[0] || APP.player(id), team = APP.myTeam(), b = APP.state.boot, s = APP.settings();
+    if (!team) return APP.toast('You need a team first.');
+    const roster = (b.rosters[team] || []).filter(e => e.slot !== 'IR');
+    const full = roster.length >= S.rosterSize(s);
+    const claim = p.status === 'waivers';
+    const dropList = roster.map(e => Object.assign({ id: Number(e.id) }, APP.player(e.id))).filter(x => !APP.lockedPlayer(x));
+    APP.dialog((claim ? 'Claim ' : 'Add ') + p.n,
+      '<form data-form="addGo"><input type="hidden" name="add" value="' + id + '"><input type="hidden" name="claim" value="' + (claim ? 1 : 0) + '">' +
+      (claim ? '<p class="muted">' + U.esc(p.n) + ' is on waivers until ' + U.esc(U.when(p.until, { date: true })) + '. If more than one team claims him, ' + ({ faab: 'the highest bid wins', rolling: 'the team highest in the waiver order gets him', reverse: 'the team highest in this week’s waiver order gets him' }[s.waivers.type]) + '.</p>' : '') +
+      '<label class="field"><span>' + (full ? 'Who do you want to drop?' : 'Drop someone? (optional)') + '</span><select class="input" name="drop"' + (full ? ' required' : '') + '>' + (full ? '<option value="">Pick a player</option>' : '<option value="">Nobody</option>') +
+      dropList.map(x => '<option value="' + x.id + '">' + U.esc(x.n + ' (' + APP.pos(x.pos) + ', ' + x.tm + ')') + '</option>').join('') + '</select>' + (full ? '<small>Your roster is full, so someone has to go.</small>' : '') + '</label>' +
+      (claim && b.faab ? '<label class="field"><span>Your bid</span><input class="input" name="bid" type="number" inputmode="numeric" min="' + (s.waivers.zeroBids ? 0 : 1) + '" max="' + b.faab[team] + '" value="' + (s.waivers.zeroBids ? 0 : 1) + '"><small>You have ' + U.money(b.faab[team]) + ' left.</small></label>' : '') +
+      '<button class="btn gold block" type="submit">' + (claim ? 'Put In My Claim' : 'Add ' + U.esc(p.n)) + '</button></form>');
+  };
+  APP.forms.addGo = (f) => {
+    const d = APP.formData(f), team = APP.myTeam(), btn = f.querySelector('button[type=submit]');
+    const body = { team, add: Number(d.add), drop: d.drop ? Number(d.drop) : null, bid: d.bid };
+    APP.run(btn, d.claim === '1' ? 'claim' : 'add', body, d.claim === '1' ? 'Claim saved. You’ll find out when waivers run.' : 'Added. He’s on your bench.')
+      .then(() => { APP.closeDialog(); st.plist = null; if (APP.route().name === 'players') APP.render(); }).catch(() => {});
+  };
+})();
+
+;
+/*
+ * The app, part 6: Trades. Offers you've received and sent, making an offer (pick a team, then the players each side
+ * gives), accepting or declining, and league votes when the league reviews trades.
+ */
+(function () {
+  const LH = window.LH, U = LH.util, APP = window.APP;
+  const names = (ids) => ids.map(id => APP.player(id).n).join(', ') || 'nothing';
+  const STATUS = { offered: 'Waiting for an answer', review: 'Accepted, waiting for review', waiting: 'Accepted, goes through when this week’s games are over', done: 'Done', rejected: 'Declined', cancelled: 'Canceled', vetoed: 'Vetoed', failed: 'Couldn’t go through' };
+
+  APP.views.trades = (mode, other) => {
+    if (APP.onEspn()) return '<h1>Trades</h1>' + APP.espnNote('trades happen');
+    if (mode === 'new') return APP.views.tradeNew(other);
+    const me = APP.state.me, team = APP.myTeam(), s = APP.settings();
+    if (!s.trades.allowed) return '<h1>Trades</h1><div class="card form">Trades are turned off in this league.</div>';
+    const list = (me.trades || []).slice().sort((a, b) => b.at - a.at);
+    const card = (t) => {
+      const mine = t.from === team, theirs = t.to === team;
+      const btns = t.status === 'offered' && theirs ? '<button class="btn gold" data-act="tradeYes" data-id="' + t.id + '">Accept</button><button class="btn" data-act="tradeNo" data-id="' + t.id + '">Decline</button>' :
+        t.status === 'offered' && mine ? '<button class="btn" data-act="tradeCancel" data-id="' + t.id + '">Cancel my offer</button>' :
+        t.status === 'review' && s.trades.review === 'vote' && !mine && !theirs ? '<button class="btn danger" data-act="tradeVeto" data-id="' + t.id + '">Vote to veto</button><button class="btn" data-act="tradeOk" data-id="' + t.id + '">It’s fair</button>' :
+        t.status === 'review' && APP.isCommish() && s.trades.review === 'commish' ? '<button class="btn gold" data-act="tradeApprove" data-id="' + t.id + '">Approve</button><button class="btn danger" data-act="tradeReject" data-id="' + t.id + '">Veto</button>' : '';
+      return '<div class="card form"><div class="kind">' + U.esc(STATUS[t.status] || t.status) + '</div>' +
+        '<p><b>' + U.esc(APP.team(t.from).name) + '</b> gives: ' + U.esc(names(t.give)) + '</p><p><b>' + U.esc(APP.team(t.to).name) + '</b> gives: ' + U.esc(names(t.get)) + '</p>' +
+        (t.dropFrom && t.dropFrom.length ? '<p class="muted">' + U.esc(APP.team(t.from).name) + ' also drops ' + U.esc(names(t.dropFrom)) + '</p>' : '') + (t.note ? '<p class="muted">“' + U.esc(t.note) + '”</p>' : '') +
+        (t.note2 ? '<p class="muted">' + U.esc(t.note2) + '</p>' : '') + (btns ? '<div class="btns">' + btns + '</div>' : '') + '</div>';
+    };
+    return '<h1>Trades</h1><p class="lede">' + ({ none: 'Accepted trades go through right away', commish: 'The commissioner approves accepted trades', vote: 'The league can vote to veto accepted trades (' + s.trades.vetoVotes + ' votes)' }[s.trades.review]) + (s.trades.deadlineWeek ? '. Deadline: week ' + s.trades.deadlineWeek : '') + '</p>' +
+      '<button class="btn gold" data-go="#trades/new">Make an offer</button>' + (list.length ? '<h2>Offers</h2>' + list.map(card).join('') : '<div class="card empty" style="margin-top:14px">No trade offers right now.</div>');
+  };
+  APP.views.tradeNew = (other) => {
+    const b = APP.state.boot, team = APP.myTeam(), t = APP.state.tdraft || (APP.state.tdraft = { to: other || '', give: [], get: [], note: '' });
+    if (other && t.to !== other) Object.assign(t, { to: other, get: [] });
+    const others = b.teams.filter(x => x.id !== team);
+    const list = (tm, picked, act) => (b.rosters[tm] || []).map(e => { const p = APP.player(e.id); return '<label class="check"><input type="checkbox" data-change="' + act + '" value="' + e.id + '"' + (picked.indexOf(Number(e.id)) > -1 ? ' checked' : '') + '><span><b>' + U.esc(p.n) + '</b> <span class="muted small">' + U.esc(APP.pos(p.pos) + ', ' + p.tm) + '</span></span></label>'; }).join('');
+    return '<p><a href="#trades">← Trades</a></p><h1>Make an Offer</h1>' +
+      '<label class="field"><span>Trade with</span><select class="input" data-change="tradeTo"><option value="">Pick a team</option>' + others.map(x => '<option value="' + x.id + '"' + (x.id === t.to ? ' selected' : '') + '>' + U.esc(x.name) + '</option>').join('') + '</select></label>' +
+      (t.to ? '<h2>You give</h2><div class="card form">' + list(team, t.give, 'tradeGive') + '</div><h2>You get</h2><div class="card form">' + list(t.to, t.get, 'tradeGet') + '</div>' +
+        '<label class="field"><span>A note (optional)</span><input class="input" data-change="tradeNote" value="' + U.esc(t.note) + '" maxlength="300"></label>' +
+        '<p class="muted">You give ' + U.esc(names(t.give)) + ' and get ' + U.esc(names(t.get)) + '.</p><button class="btn gold block" data-act="tradeSend"' + (t.give.length || t.get.length ? '' : ' disabled') + '>Send the offer</button>' : '');
+  };
+  const tog = (arr, v, on) => { v = Number(v); const i = arr.indexOf(v); if (on && i < 0) arr.push(v); if (!on && i > -1) arr.splice(i, 1); };
+  APP.actions.tradeTo = (el) => { APP.state.tdraft = { to: el.value, give: (APP.state.tdraft || {}).give || [], get: [], note: '' }; APP.render(); };
+  APP.actions.tradeGive = (el) => { tog(APP.state.tdraft.give, el.value, el.checked); APP.render(); };
+  APP.actions.tradeGet = (el) => { tog(APP.state.tdraft.get, el.value, el.checked); APP.render(); };
+  APP.actions.tradeNote = (el) => { APP.state.tdraft.note = el.value; };
+  APP.actions.tradeSend = (el) => {
+    const t = APP.state.tdraft;
+    APP.run(el, 'trade', { from: APP.myTeam(), to: t.to, give: t.give, get: t.get, note: t.note }, 'Offer sent.').then(() => { APP.state.tdraft = null; APP.go('#trades'); }).catch(() => {});
+  };
+  const pickDrops = (t) => new Promise(resolve => {
+    // If accepting would put you over the roster limit, choose who to drop first
+    const b = APP.state.boot, s = APP.settings(), team = APP.myTeam();
+    const after = (b.rosters[team] || []).filter(e => e.slot !== 'IR').length - t.get.length + t.give.length;
+    const over = after - LH.settings.rosterSize(s);
+    if (over <= 0) return resolve([]);
+    const keep = (b.rosters[team] || []).filter(e => t.get.indexOf(Number(e.id)) < 0);
+    APP.dialog('Choose who to drop', '<p>This trade gives you ' + after + ' players, and the most is ' + LH.settings.rosterSize(s) + '. Pick ' + U.plural(over, 'player') + ' to drop.</p><form id="dropsF">' +
+      keep.map(e => '<label class="check"><input type="checkbox" name="d" value="' + e.id + '"><span>' + U.esc(APP.player(e.id).n) + '</span></label>').join('') + '<button class="btn gold block" type="submit">Accept the trade</button></form>');
+    document.getElementById('dropsF').onsubmit = (ev) => { ev.preventDefault(); const ids = [].slice.call(ev.target.querySelectorAll('input:checked')).map(x => Number(x.value)); if (ids.length < over) return APP.toast('Pick ' + over + '.'); APP.closeDialog(); resolve(ids); };
+  });
+  const find = (id) => (APP.state.me.trades || []).filter(t => t.id === id)[0];
+  APP.actions.tradeYes = (el) => { const t = find(el.getAttribute('data-id')); pickDrops(t).then(drops => APP.run(el, 'tradeRespond', { team: APP.myTeam(), id: t.id, accept: true, dropTo: drops }, 'Trade accepted.')); };
+  APP.actions.tradeNo = (el) => APP.confirm('Decline this offer?', 'The other team will be told you said no.', 'Decline').then(y => { if (y) APP.run(el, 'tradeRespond', { team: APP.myTeam(), id: el.getAttribute('data-id'), accept: false }, 'Declined.'); });
+  APP.actions.tradeCancel = (el) => APP.run(el, 'tradeCancel', { team: APP.myTeam(), id: el.getAttribute('data-id') }, 'Offer canceled.');
+  APP.actions.tradeVeto = (el) => APP.run(el, 'tradeVote', { team: APP.myTeam(), id: el.getAttribute('data-id'), veto: true }, 'Your veto vote is in.');
+  APP.actions.tradeOk = (el) => APP.run(el, 'tradeVote', { team: APP.myTeam(), id: el.getAttribute('data-id'), veto: false }, 'Thanks for voting.');
+  APP.actions.tradeApprove = (el) => APP.run(el, 'tradeReview', { id: el.getAttribute('data-id'), approve: true }, 'Approved.');
+  APP.actions.tradeReject = (el) => APP.confirm('Veto this trade?', 'Both teams will be told.', 'Veto it', true).then(y => { if (y) APP.run(el, 'tradeReview', { id: el.getAttribute('data-id'), approve: false }, 'Vetoed.'); });
+})();
+
+;
+/*
+ * The app, part 7: the league, in the league site's own look. Standings (overall and by division), Total Points with
+ * every week's scores and the weekly high scores, the playoff bracket, Money, Activity, League History (with the
+ * commissioner's editor), League Rules (with the full scoring table), and the More menu.
+ */
+(function () {
+  const LH = window.LH, U = LH.util, APP = window.APP, esc = U.esc;
+  const chev = () => APP.icon('chev', 'chev');
+  const sub = (cur) => '<div class="seg" role="group" aria-label="Standings pages">' + [['standings', 'Standings'], ['points', 'Points'], ['playoffs', 'Playoffs']]
+    .map(x => '<button type="button" data-go="#' + x[0] + '" aria-pressed="' + (cur === x[0]) + '">' + x[1] + '</button>').join('') + '</div>';
+  const nameCell = (id) => '<div class="tw">' + APP.logo(id, 'sm') + '<div><div class="tn">' + esc(APP.team(id).name) + '</div>' + APP.mgr(id) + '</div></div>';
+  const finished = () => Object.keys(APP.state.boot.results || {}).map(Number).sort((a, b) => a - b);
+  const seasonTotal = (id) => U.sum(finished(), w => U.num(APP.state.boot.results[w][id]));
+
+  // ---- Standings
+  APP.views.standings = (mode) => {
+    const b = APP.state.boot, s = APP.settings(), rows = b.standings || [], divs = b.divisions || [];
+    mode = mode || 'overall';
+    const started = rows.some(r => r.w + r.l + r.t > 0);
+    let list = rows.slice();
+    if (mode !== 'overall') list = list.filter(r => APP.team(r.id).division === mode);
+    const ties = rows.some(r => r.t);
+    let html = '<h1>Standings</h1><p class="lede">The top ' + s.playoffs.teams + ' make the playoffs</p>' + sub('standings');
+    if (divs.length) html += '<div class="seg" role="group" aria-label="Choose standings" style="margin-left:8px">' + [['overall', 'Overall']].concat(divs.map(d => [d.id, d.name]))
+      .map(x => '<button type="button" data-go="#standings/' + esc(x[0]) + '" aria-pressed="' + (mode === x[0]) + '">' + esc(x[1]) + '</button>').join('') + '</div>';
+    html += '<div class="card tbl-wrap"><table class="tbl"><thead><tr><th>#</th><th>Team</th><th class="num">Record</th><th class="num">Points</th></tr></thead><tbody>';
+    list.forEach((r, i) => {
+      if (mode === 'overall' && i === s.playoffs.teams && started) html += '<tr class="cutline" aria-hidden="true"><td colspan="4"><div><span>Playoff Line</span></div></td></tr>';
+      html += '<tr class="tap" data-go="#teamview/' + esc(r.id) + '"><td class="rk">' + (mode === 'overall' ? r.rank : i + 1) + '</td><td>' + nameCell(r.id) + '</td><td class="num big">' + r.w + '-' + r.l + (ties ? '-' + r.t : '') + '</td><td class="num">' + APP.pts(r.pf) + '</td></tr>';
+    });
+    html += '</tbody></table></div>';
+    const tb = { points: 'total points', h2h: 'head-to-head record, then total points', division: 'division record, then total points' }[s.schedule.tiebreak];
+    if (tb) html += '<p class="sub" style="margin-top:12px">Ties in the standings are broken by ' + tb + '.</p>';
+    return html;
+  };
+
+  // ---- Total Points
+  // Every team's score for each week: finished weeks, and this week so far
+  const weekly = () => {
+    const b = APP.state.boot, out = { max: 0, weeks: [] }, cur = b.week.shown && !(b.results || {})[b.week.shown] ? b.week.shown : 0;
+    finished().forEach(w => { const sc = b.results[w]; Object.keys(sc).forEach(k => { out.max = Math.max(out.max, U.num(sc[k])); }); out.weeks.push({ n: w, live: false, scores: sc }); });
+    if (cur) { const sc = {}; let any = false; Object.keys(b.scores || {}).forEach(id => { const a = U.num(b.scores[id].actual); if (a > 0) any = true; sc[id] = a; out.max = Math.max(out.max, a); }); if (any) out.weeks.push({ n: cur, live: true, scores: sc }); }
+    return out;
+  };
+  // Weekly high scores (ties split the prize)
+  const highs = () => finished().map(w => {
+    const sc = APP.state.boot.results[w], ids = Object.keys(sc); if (!ids.length) return null;
+    const top = Math.max.apply(null, ids.map(id => U.num(sc[id])));
+    return { n: w, score: top, teams: ids.filter(id => U.num(sc[id]) === top) };
+  }).filter(Boolean);
+  const weekList = (id, W, hi) => {
+    const s = APP.settings(), fin = [];
+    let rows = '', po = false;
+    W.weeks.forEach(w => {
+      const v = w.scores[id]; if (v == null) return;
+      let rank = 1; Object.keys(w.scores).forEach(k => { if (U.num(w.scores[k]) > U.num(v)) rank++; });
+      if (!w.live) fin.push({ n: w.n, v: U.num(v) });
+      const high = !w.live && hi.some(h => h.n === w.n && h.teams.indexOf(id) > -1);
+      if (w.n > s.schedule.regularWeeks && !po) { po = true; rows += '<div class="wsec">Playoffs</div>'; }
+      rows += '<div class="wkr' + (high ? ' hi' : '') + (w.live ? ' live' : '') + '"><span class="wn">Week ' + w.n + '</span><span class="wb"><i style="width:' + (W.max > 0 ? Math.max(2, Math.round(U.num(v) / W.max * 100)) : 0) + '%"></i></span>' +
+        '<b class="ws">' + APP.pts(v) + '</b><span class="wr">' + (w.live ? 'So Far' : APP.ordinal(rank)) + '</span></div>';
+    });
+    if (!rows) return '<div class="wkl"><p class="sub">No weekly scores yet</p></div>';
+    let sum = '';
+    if (fin.length > 1) {
+      let best = fin[0], low = fin[0], total = 0;
+      fin.forEach(x => { total += x.v; if (x.v > best.v) best = x; if (x.v < low.v) low = x; });
+      sum = '<div class="wkl-sum"><span>Average <b>' + APP.pts(U.round(total / fin.length, 2)) + '</b></span><span>Best <b>' + APP.pts(best.v) + '</b> (Week ' + best.n + ')</span><span>Lowest <b>' + APP.pts(low.v) + '</b> (Week ' + low.n + ')</span></div>';
+    }
+    return '<div class="wkl">' + sum + rows + '</div>';
+  };
+  APP.views.points = () => {
+    const b = APP.state.boot, s = APP.settings(), W = weekly(), hi = highs(), open = APP.state.ptOpen || (APP.state.ptOpen = {});
+    const reg = s.schedule.regularWeeks;
+    const list = b.teams.map(t => {
+      const regular = U.sum(finished().filter(w => w <= reg), w => U.num(b.results[w][t.id])), playoffs = U.sum(finished().filter(w => w > reg), w => U.num(b.results[w][t.id]));
+      const live = W.weeks.filter(w => w.live)[0];
+      return { id: t.id, total: U.round(regular + playoffs, 2), regular, playoffs, running: live ? U.round(regular + playoffs + U.num(live.scores[t.id]), 2) : 0 };
+    }).sort((x, y) => y.total - x.total || y.running - x.running);
+    const top = list.length ? list[0].total : 0, paid = (s.money.enabled ? (s.money.payouts.points || []).filter(x => x > 0).length : 3) || 3;
+    let html = '<h1>Total Points</h1><p class="lede">Every point from week 1 through the playoffs counts<br>Click team for weekly scores</p>' + sub('points') + '<div class="card race-list">';
+    list.forEach((t, i) => {
+      const width = top > 0 ? Math.max(2, Math.round(t.total / top * 100)) : 0;
+      const row = '<div class="rk">' + (i + 1) + '</div>' + nameCell(t.id) + '<div><div class="tot">' + APP.pts(t.total) + '</div><div class="pb">' + (i === 0 ? 'Leader' : '−' + APP.pts(top - t.total)) + '</div></div>' + chev() +
+        '<div class="bar"><i style="width:' + width + '%"></i></div>' + (t.playoffs > 0 ? '<div class="breakdown">Regular Season ' + APP.pts(t.regular) + ', Playoffs ' + APP.pts(t.playoffs) + '</div>' : '') +
+        (t.running > t.total ? '<div class="breakdown">Including This Week: ' + APP.pts(t.running) + '</div>' : '');
+      html += '<details class="pr-d" data-act="ptToggle" data-id="' + esc(t.id) + '"' + (open[t.id] ? ' open' : '') + '><summary class="pr' + (i < paid && top > 0 ? ' paid' : '') + '">' + row + '</summary>' + weekList(t.id, W, hi) + '</details>';
+    });
+    html += '</div>';
+    if (s.money.enabled && s.money.weeklyPrize) {
+      html += '<h2>Weekly High Score</h2>';
+      if (!hi.length) html += '<div class="card empty"><p class="sub">No weekly winners yet. Week 1’s winner appears once week 1 is final.</p></div>';
+      else {
+        html += '<div class="weeks">' + hi.map(h => '<div class="card wk"><div class="k">Week ' + h.n + '</div>' + h.teams.map(id => '<div class="v">' + esc(APP.team(id).name) + (h.teams.length > 1 ? ' <span class="sub">(1/' + h.teams.length + ')</span>' : '') + '</div>').join('') + '<div class="s">' + APP.pts(h.score) + '</div></div>').join('') + '</div>';
+        const tally = {};
+        hi.forEach(h => h.teams.forEach(id => { const t = tally[id] = tally[id] || { wins: 0, won: 0 }; t.wins += 1 / h.teams.length; t.won += s.money.weeklyPrize / h.teams.length; }));
+        html += '<div class="card" style="margin-top:12px"><table class="tbl"><thead><tr><th>Team</th><th class="num">Wins</th><th class="num">Won</th></tr></thead><tbody>' +
+          Object.keys(tally).sort((x, y) => tally[y].wins - tally[x].wins || tally[y].won - tally[x].won).map(id => '<tr><td>' + nameCell(id) + '</td><td class="num big">' + U.round(tally[id].wins, 2) + '</td><td class="num">' + APP.money(tally[id].won) + '</td></tr>').join('') + '</tbody></table></div>';
+      }
+    }
+    return html;
+  };
+  APP.actions.ptToggle = (el, e) => { if (e && e.target.closest('summary')) { const o = APP.state.ptOpen; const id = el.getAttribute('data-id'); setTimeout(() => { o[id] = el.open; }, 0); } };
+
+  // ---- Playoffs
+  APP.views.playoffs = () => {
+    const b = APP.state.boot, s = APP.settings(), br = b.bracket, wk = b.week.shown || 0;
+    let html = '<h1>Playoffs</h1>';
+    if (!br) {
+      const rows = (b.standings || []).slice(0, s.playoffs.teams), pw = LH.settings.playoffWeeks(s);
+      return html + '<p class="lede">If the season ended today. The playoffs are weeks ' + pw[0] + ' through ' + pw[pw.length - 1] + '</p>' + sub('playoffs') +
+        '<div class="card status-list">' + rows.map((r, i) => '<div class="st alive"><span class="sd">' + (i + 1) + '</span>' + nameCell(r.id) + '<span class="tag">' + r.w + '-' + r.l + (r.t ? '-' + r.t : '') + '</span></div>').join('') + '</div>';
+    }
+    const hl = APP.state.hlTeam || '', status = {};
+    const view = (x, g, r) => {
+      if (!x || x.tbd || !x.team) return { team: '', seed: x && x.seed, score: null, proj: null, done: false };
+      const live = r.weeks.indexOf(wk) > -1 && r.weeks.length === 1, sc = (b.scores || {})[x.team];
+      if (live && sc) return { team: x.team, seed: x.seed, score: sc.actual, proj: sc.proj, done: !!(sc.final || sc.done) };
+      return { team: x.team, seed: x.seed, score: x.score != null ? x.score : null, proj: null, done: !!g.winner };
+    };
+    const rounds = br.rounds.map((r, i) => {
+      const future = r.weeks[0] > wk && wk, games = r.games.slice().sort((x, y) => (x.kind === 'third') - (y.kind === 'third'));
+      const cell = (g) => {
+        if (g.bye) return '';
+        const A = view(g.a, g, r), B = view(g.b, g, r);
+        let w = g.winner;
+        if (!w && A.team && B.team && A.done && B.done && A.score != null) w = A.score > B.score ? 'a' : B.score > A.score ? 'b' : '';
+        if (w === 'a' || w === 'b') {
+          const Wt = w === 'a' ? A : B, Lt = w === 'a' ? B : A;
+          if (g.kind === 'final') { status[Wt.team] = { label: 'Champion' }; status[Lt.team] = { label: 'Runner-Up', out: true }; }
+          else if (g.kind === 'third') { status[Wt.team] = { label: 'Third Place', out: true }; status[Lt.team] = { label: 'Fourth Place', out: true }; }
+          else status[Lt.team] = { label: 'Lost in ' + r.name, out: true };
+        }
+        const row = (S, win, lose) => {
+          if (!S.team) return '<div class="bteam tbd"><span class="sd">' + esc(S.seed || '') + '</span><span class="nm">TBD</span><span class="sc"></span></div>';
+          const pj = !S.done && S.proj != null ? '<span class="pj">Projected ' + APP.pts(S.proj) + '</span>' : '';
+          return '<div class="bteam' + (win ? ' win' : '') + (lose ? ' lose' : '') + (hl === S.team ? ' hl' : '') + '"><span class="sd">' + esc(S.seed || '') + '</span><span class="nm">' + APP.logo(S.team, 'xs') + esc(APP.team(S.team).name) + pj + '</span><span class="sc">' + (future || S.score == null ? '' : APP.pts(S.score)) + '</span></div>';
+        };
+        const inner = row(A, w === 'a', w === 'b') + row(B, w === 'b', w === 'a'), cls = 'card bgame' + (g.kind === 'final' && w ? ' champ' : '');
+        return !future && A.team && B.team && r.weeks.indexOf(wk) > -1 ? '<a class="' + cls + '" href="#m/' + esc(A.team) + '/' + esc(B.team) + '" aria-label="Matchup details for ' + esc(APP.team(A.team).name + ' vs ' + APP.team(B.team).name) + '">' + inner + '</a>' : '<div class="' + cls + '">' + inner + '</div>';
+      };
+      const main = games.filter(g => g.kind !== 'third'), third = games.filter(g => g.kind === 'third')[0];
+      return '<div class="round"><div class="round-head"><b>' + esc(r.name) + '</b><span>Week ' + r.weeks.join(' and ') + '</span></div><div class="games">' + main.map(cell).join('') +
+        (third ? '<div class="glabel">Third Place Game</div>' + cell(third) : '') + '</div></div>';
+    }).join('');
+    const seeds = LH.season.seeds(s, b.standings || []);
+    const list = seeds.map(x => { const st = status[x.team] || { label: 'Alive' }; return '<button type="button" class="st ' + (st.out ? 'out' : 'alive') + (hl === x.team ? ' hl' : '') + '" data-act="hlTeam" data-id="' + esc(x.team) + '"><span class="sd">' + x.seed + '</span>' + nameCell(x.team) + '<span class="tag">' + esc(st.label) + '</span></button>'; }).join('');
+    return html + '<p class="lede">Click matchup for further details</p>' + sub('playoffs') + '<div class="bracket' + (hl ? ' focus' : '') + '">' + rounds + '</div>' +
+      (list ? '<h2>Playoff Teams</h2><p class="lede">Click team to follow its path</p><div class="card status-list">' + list + '</div>' : '');
+  };
+  APP.actions.hlTeam = (el) => { const id = el.getAttribute('data-id'); APP.state.hlTeam = APP.state.hlTeam === id ? '' : id; APP.render(); };
+
+  // ---- Activity
+  APP.views.activity = () => {
+    const b = APP.state.boot;
+    const names = (ids) => (ids || []).map(id => APP.player(id).n).join(', ');
+    const items = (b.tx || []).filter(t => !t.undone).map(t => {
+      const what = t.type === 'trade' ? 'Got ' + names(t.adds) + ' from ' + APP.team(t.other).name + ' for ' + names(t.drops)
+        : [t.adds && t.adds.length ? 'Added ' + names(t.adds) : '', t.drops && t.drops.length ? (t.adds && t.adds.length ? 'dropped ' : 'Dropped ') + names(t.drops) : ''].filter(Boolean).join(' and ');
+      return '<div class="item"><div>' + APP.logo(t.team, 'sm') + '</div><div><div class="tn">' + esc(APP.team(t.team).name) + '</div><div class="t2">' + esc(what || t.type) + (t.fee ? ', ' + APP.money(t.fee) + ' fee' : '') + '</div></div><div class="small muted right">' + esc(U.when(t.at)) + '</div></div>';
+    }).join('');
+    return '<h1>Activity</h1><p class="lede">Every pickup, drop and trade</p><div class="card list">' + (items || '<div class="item two"><div class="faint">Nothing yet.</div><div></div></div>') + '</div>';
+  };
+
+  // ---- Money
+  APP.views.money = () => {
+    const b = APP.state.boot, m = b.money, s = APP.settings();
+    if (!m) return '<h1>Money</h1><div class="card empty"><p class="sub">This league doesn’t keep track of money in the app.</p></div>';
+    const paidIn = U.sum(m.teams, r => r.paid);
+    let html = '<h1>Money</h1><p class="lede">Dues, fees and winnings for every manager</p>' +
+      '<div class="card pot"><div class="sub">Total Pot</div><div class="big">' + APP.money(m.pot) + '</div><div class="parts"><span>Entry Fees <b>' + APP.money(m.entries) + '</b></span><span>Keeper Fees <b>' + APP.money(m.keeperFees) + '</b></span>' +
+      '<span>Transaction Fees <b>' + APP.money(m.fees) + '</b></span><span>Paid In So Far <b>' + APP.money(paidIn) + '</b></span></div></div>';
+    const line = (label, v) => '<div><span>' + esc(label) + '</span><b>' + APP.money(v, true) + '</b></div>';
+    html += '<h2>Balances</h2><p class="lede">Click name for further details</p><div class="card people">' + m.teams.slice().sort((x, y) => (x.balance - y.balance) || APP.team(x.team).name.localeCompare(APP.team(y.team).name)).map(r => {
+      const cls = r.balance < 0 ? 'owes' : r.balance > 0 ? 'owed' : '', word = r.balance < 0 ? 'Owes' : r.balance > 0 ? 'Is Owed' : 'Even', t = APP.team(r.team);
+      return '<details class="person"><summary><div class="tw">' + APP.logo(r.team, 'sm') + '<div><div class="tn">' + esc(t.manager || t.name) + '</div><div class="mg">' + esc(t.manager ? t.name : '') + '</div></div></div>' +
+        '<div class="bal ' + cls + '"><small>' + word + '</small><b>' + (r.balance ? APP.money(Math.abs(r.balance)) : '$0') + '</b></div>' + chev() + '</summary>' +
+        '<div class="lines">' + line('Entry Fee', -r.entry) + (r.keeper ? line('Keeper Fee', -r.keeper) : '') + line('Transaction Fees' + (r.moves ? ' (' + APP.plural(r.moves, 'move', 'moves') + ')' : ''), -(r.moveFees + r.tradeFees)) +
+        line('Paid In', r.paid) + line('Weekly High Scores', r.weekly) + line('Place Winnings', r.prizes) + '<div class="sum"><span>Balance</span><span>' + APP.money(r.balance, true) + '</span></div></div></details>';
+    }).join('') + '</div>';
+    // Place winnings: what each place is worth (and who has it, once the season is over)
+    const pool = m.prizePool, br = b.bracket, label = s.league.champLabel || 'Championship';
+    const places = (pcts, who) => (pcts || []).map((p, i) => p ? '<div class="place"><span class="p">' + (i + 1) + '</span><span class="who' + (who[i] ? '' : ' tbd') + '">' + esc(who[i] ? APP.team(who[i]).name : 'TBD') + '</span><span class="amt">' + APP.money(pool * p / 100) + '</span></div>' : '').join('');
+    const champs = br && br.champion ? [br.champion, br.runnerUp, br.third] : [];
+    const pts = b.week.current == null ? b.teams.map(t => ({ id: t.id, v: seasonTotal(t.id) })).sort((x, y) => y.v - x.v).map(x => x.id) : [];
+    const cards = [[label, s.money.payouts.champion, champs], ['Total Points', s.money.payouts.points, pts]].filter(c => (c[1] || []).some(Boolean));
+    if (cards.length) html += '<h2>Place Winnings</h2><div class="payouts">' + cards.map(c => '<div class="card"><h3>' + esc(c[0]) + '</h3>' + places(c[1], c[2]) + '</div>').join('') + '</div>';
+    return html;
+  };
+
+  // ---- League History
+  APP.views.history = () => {
+    const b = APP.state.boot, s = APP.settings(), seasons = (b.history || []).slice().sort((x, y) => y.season - x.season), label = s.league.champLabel || 'Championship';
+    const earliest = seasons.length ? seasons[seasons.length - 1].season : '';
+    let html = '<h1>League History</h1><p class="lede">' + esc(s.league.name) + (s.league.founded ? ' has been running since ' + s.league.founded + '.' : '') +
+      (earliest ? ' Stats here start in ' + earliest + (s.league.founded && s.league.founded < earliest ? ', the earliest season we still have records for' : '') : '') + '</p>';
+    if (APP.isCommish()) html += '<div class="btns"><button class="btn gold" data-act="histEdit">Add a Season</button></div>';
+    if (!seasons.length) return html + '<div class="card empty"><p><b>No seasons yet.</b></p><p class="sub">Each season is added here when it’s over' + (APP.isCommish() ? ', and you can add past seasons yourself' : '') + '.</p></div>';
+    const titles = {};
+    seasons.forEach(x => {
+      const c = (x.champion || [])[0], p = (x.points || [])[0];
+      if (c && (c.manager || c.team)) (titles[c.manager || c.team] = titles[c.manager || c.team] || { sb: [], tp: [] }).sb.push(x.season);
+      if (p && (p.manager || p.team)) (titles[p.manager || p.team] = titles[p.manager || p.team] || { sb: [], tp: [] }).tp.push(x.season);
+    });
+    const board = Object.keys(titles).map(k => ({ name: k, sb: titles[k].sb, tp: titles[k].tp })).sort((x, y) => (y.sb.length - x.sb.length) || (y.tp.length - x.tp.length) || x.name.localeCompare(y.name));
+    html += '<h3 class="subhead">Titles Since ' + esc(earliest) + '</h3><div class="titles">' + board.map(x => {
+      const parts = [];
+      if (x.sb.length) parts.push('<span class="trophy">' + esc(APP.plural(x.sb.length, label, label + 's')) + '</span> (' + x.sb.slice().sort().join(', ') + ')');
+      if (x.tp.length) parts.push(esc(APP.plural(x.tp.length, 'Total Points Title', 'Total Points Titles')) + ' (' + x.tp.slice().sort().join(', ') + ')');
+      return '<div class="card title-card"><div class="mgr">' + esc(x.name) + '</div><div class="yrs">' + parts.join('<br>') + '</div></div>';
+    }).join('') + '</div>';
+    const li = (x) => '<li>' + esc(x.manager || x.team) + (x.points ? ' <span class="sub">' + APP.pts(x.points) + '</span>' : '') + (x.manager && x.team ? '<span class="t">' + esc(x.team) + '</span>' : '') + '</li>';
+    html += '<h3 class="subhead">Season by Season</h3><div class="seasons">' + seasons.map(x => '<div class="card season"><div class="season-head"><b>' + esc(x.season) + '</b><span class="sub">' + (x.teams ? esc(x.teams) + ' Teams' : '') +
+      (APP.isCommish() ? ' <button class="link" data-act="histEdit" data-year="' + x.season + '">Edit</button>' : '') + '</span></div>' +
+      '<div class="season-cols"><div><h4>' + esc(label) + '</h4><ol>' + (x.champion || []).map(li).join('') + '</ol></div><div><h4>Total Points</h4><ol>' + (x.points || []).map(li).join('') + '</ol></div></div>' +
+      (x.note ? '<p class="sub" style="margin:10px 0 0">' + esc(x.note) + '</p>' : '') + '</div>').join('') + '</div>';
+    return html;
+  };
+  APP.actions.histEdit = (el) => {
+    const b = APP.state.boot, s = APP.settings(), year = Number(el.getAttribute('data-year')) || 0;
+    const h = (b.history || []).filter(x => Number(x.season) === year)[0] || { season: '', teams: b.teams.length, champion: [], points: [] };
+    const label = s.league.champLabel || 'Championship', place = ['1st', '2nd', '3rd'];
+    const rows = (key, withPts) => [0, 1, 2].map(i => { const x = (h[key] || [])[i] || {}; return '<div class="grid2" style="grid-template-columns:' + (withPts ? '1fr 1fr 90px' : '1fr 1fr') + ';margin:0 0 8px">' +
+      '<input class="input" name="' + key + i + 't" placeholder="' + place[i] + ': team" value="' + esc(x.team || '') + '" aria-label="' + place[i] + ' place team"><input class="input" name="' + key + i + 'm" placeholder="Manager" value="' + esc(x.manager || '') + '" aria-label="' + place[i] + ' place manager">' +
+      (withPts ? '<input class="input" name="' + key + i + 'p" inputmode="decimal" placeholder="Points" value="' + esc(x.points == null ? '' : x.points) + '" aria-label="' + place[i] + ' place points">' : '') + '</div>'; }).join('');
+    APP.dialog(year ? 'Edit ' + year : 'Add a Season', '<form data-form="histSave"><input type="hidden" name="old" value="' + (year || '') + '"><div class="grid2"><label class="field"><span>Season</span><input class="input" name="season" type="number" min="1950" max="2100" required value="' + esc(h.season) + '"></label>' +
+      '<label class="field"><span>Teams</span><input class="input" name="teams" type="number" min="2" max="40" value="' + esc(h.teams || '') + '"></label></div>' +
+      '<div class="field"><span>' + esc(label) + ' (1st, 2nd, 3rd)</span></div>' + rows('champion') + '<div class="field"><span>Total Points (1st, 2nd, 3rd)</span></div>' + rows('points', true) +
+      '<label class="field"><span>Note (optional)</span><input class="input" name="note" maxlength="300" value="' + esc(h.note || '') + '"></label>' +
+      '<div class="btns"><button class="btn gold" type="submit">Save</button>' + (year ? '<button class="btn danger" type="button" data-act="histDelete" data-year="' + year + '">Remove This Season</button>' : '') + '</div></form>');
+  };
+  APP.forms.histSave = (f) => {
+    const d = APP.formData(f), pick = (key, withPts) => [0, 1, 2].map(i => ({ team: d[key + i + 't'], manager: d[key + i + 'm'], points: withPts ? d[key + i + 'p'] : null })).filter(x => x.team || x.manager);
+    const season = { season: d.season, teams: d.teams, champion: pick('champion'), points: pick('points', true), note: d.note };
+    const go = () => APP.run(f.querySelector('button[type=submit]'), 'historySave', { season }).then(() => APP.closeDialog()).catch(() => {});
+    if (d.old && Number(d.old) !== Number(d.season)) APP.api('historyDelete', { year: Number(d.old) }).then(go).catch(e => APP.toast(e.message)); else go();
+  };
+  APP.actions.histDelete = (el) => { const y = el.getAttribute('data-year'); APP.confirm('Remove ' + y + '?', 'The ' + y + ' season comes off League History.', 'Remove', true).then(yes => { if (yes) APP.run(null, 'historyDelete', { year: Number(y) }); }); };
+
+  // ---- League Rules: how the league works, written from its settings, and what every stat is worth
+  APP.views.rules = () => {
+    const b = APP.state.boot, s = APP.settings(), items = s.scoring.items || {};
+    const byGroup = {};
+    Object.keys(items).map(Number).sort((x, y) => x - y).forEach(id => { const name = (LH.scoring.STATS[id] || [])[1] || 'Other'; (byGroup[name] = byGroup[name] || []).push(id); });
+    const order = ['Passing', 'Rushing', 'Receiving', 'Kicking', 'Team Defense', 'Punting', 'Head Coach', 'Other'];
+    const val = (v) => (v > 0 ? '+' : v < 0 ? '−' : '') + Math.abs(v).toLocaleString('en-US', { maximumFractionDigits: 4 });
+    // per-yard stats read better as "1 point every 10 yards"
+    const nice = (id, v) => (id === 3 || id === 24 || id === 42) && Math.abs(v) < 1 && v ? val(v) + ' (' + APP.plural(Math.round(1 / Math.abs(v)), 'yard', 'yards').replace(/^1 yard$/, 'each yard') + ' per point)' : val(v);
+    const tables = order.filter(g => byGroup[g]).map(g => '<h3>' + esc(g) + '</h3><div class="card"><table class="tbl"><tbody>' + byGroup[g].map(id => '<tr><td>' + esc(LH.scoring.label(id)) + '</td><td class="num big">' + nice(id, Number(items[id])) + '</td></tr>').join('') + '</tbody></table></div>').join('');
+    const roster = LH.settings.starterSlots(s).map(k => APP.slot(k));
+    return '<h1>League Rules</h1><p class="lede">How ' + esc(s.league.name) + ' works</p>' +
+      '<h2>How it Works</h2><div class="card rules-card"><ul class="rules">' + (b.rules || []).map(r => '<li>' + esc(r) + '</li>').join('') + '</ul></div>' +
+      '<h2>Scoring</h2><p class="lede">What every stat is worth (points per stat)</p>' + (tables || '<div class="card empty"><p class="sub">No scoring set yet.</p></div>') +
+      '<h2>Lineup</h2><div class="card rules-card"><p style="margin:0">' + esc(roster.join(', ')) + (s.roster.slots.BN ? ', plus ' + APP.plural(s.roster.slots.BN, 'bench spot', 'bench spots') : '') + (s.roster.slots.IR ? ' and ' + APP.plural(s.roster.slots.IR, 'IR spot', 'IR spots') : '') + '</p></div>';
+  };
+  APP.views.league = () => APP.views.rules();
+
+  // ---- More
+  APP.views.more = () => {
+    const b = APP.state.boot, s = APP.settings(), espn = APP.onEspn(), me = APP.state.me || {}, u = me.unread || {};
+    const n = (u.board || 0) + (u.dms || 0);
+    const items = [
+      ['#messages', 'Messages', n ? APP.plural(n, 'new message', 'new messages') : 'The message board and messages to a team', n],
+      espn ? null : ['#trades', 'Trades', 'Offers, and making one'],
+      ['#draft', 'Draft', b.draft && b.draft.status === 'live' ? 'Live now!' : 'The draft room and draft order'],
+      s.keepers.max ? ['#keepers', 'Keepers', 'This season’s keepers and picking yours for next year'] : null,
+      ['#activity', 'Activity', 'Every pickup, drop and trade'],
+      b.money ? ['#money', 'Money', 'Dues, fees and winnings'] : null,
+      ['#history', 'League History', 'Champions and the total points race, every season'],
+      ['#rules', 'League Rules', 'How the league works and what every stat is worth'],
+      ['#settings', 'My Settings', 'Your name, password, team, notifications and text size'],
+      ['#install', 'Put the App on Your Phone', 'So it opens like any other app'],
+      APP.isCommish() ? ['#commish', 'Commissioner Tools', 'League settings, managers and tools'] : null].filter(Boolean);
+    return '<h1>More</h1><div class="card list" style="margin-top:16px">' + items.map(i => '<a class="item two" href="' + i[0] + '"><div><div class="tn">' + esc(i[1]) + (i[3] ? '<span class="dot">' + i[3] + '</span>' : '') + '</div><div class="t2">' + esc(i[2]) + '</div></div>' + APP.icon('chev', 'go') + '</a>').join('') + '</div>' +
+      '<p class="sub" style="margin-top:16px">Signed in as ' + esc(me.name || '') + (/\.$/.test(me.name || '') ? ' ' : '. ') + '<button class="link" data-act="signOut">Sign Out</button></p>';
+  };
+})();
+
+;
+/*
+ * The app, part 9: the draft room. Who's on the clock with a countdown, the player list with search, your queue,
+ * picks as they happen, the board, auctions (nominate and bid), and the commissioner's controls. While the draft is
+ * live the screen checks for new picks every 2 seconds.
+ */
+(function () {
+  const LH = window.LH, U = LH.util, APP = window.APP, DR = LH.draft;
+  const st = APP.state;
+  const load = () => APP.api('draft').then(r => { st.draft = r.draft; st.draftSkew = r.now ? r.now - Date.now() : 0; if (APP.route().name === 'draft') APP.render(); }).catch(e => APP.toast(e.message));
+  const loadPlayers = () => APP.api('draftPlayers').then(r => { st.dplayers = r.players; st.dranked = r.ranked; if (APP.route().name === 'draft') APP.render(); }).catch(() => {});
+  // Poll while the draft page is open and the draft is live; tick the clock every second
+  setInterval(() => {
+    if (APP.route().name !== 'draft' || document.hidden) return;
+    const d = st.draft;
+    if (d && (d.status === 'live')) { if (!st._dpoll || Date.now() - st._dpoll > 2000) { st._dpoll = Date.now(); load(); } }
+    const c = document.getElementById('dclock'); if (c && d) c.textContent = clock(d);
+  }, 1000);
+  const clock = (d) => {
+    const end = d.type === 'auction' ? (d.auction || {}).deadline : d.deadline;
+    if (!end) return d.status === 'live' ? 'No clock' : '';
+    const left = Math.max(0, Math.round((end - (Date.now() + (st.draftSkew || 0))) / 1000));
+    return Math.floor(left / 60) + ':' + String(left % 60).padStart(2, '0');
+  };
+
+  APP.views.draft = (tab) => {
+    if (APP.onEspn()) return '<h1>Draft</h1>' + APP.espnNote('the draft happens');
+    if (st.draft === undefined) { load(); return '<h1>Draft</h1><div class="loading"><span class="spin"></span></div>'; }
+    if (!st.dplayers) loadPlayers();
+    const d = st.draft, s = APP.settings(), team = APP.myTeam(), commish = APP.isCommish();
+    if (!d) return '<h1>Draft</h1><div class="card form">' + (s.draft.when ? 'The draft is ' + U.esc(U.when(s.draft.when, { date: true })) + '. ' : '') + 'The draft room opens once the commissioner sets it up.' + (commish ? '<div class="btns"><button class="btn gold" data-act="draftSetup">Set up the draft</button></div>' : '') + '</div>';
+    const info = (id) => (st.dplayers || []).filter(p => p.id === Number(id))[0] || APP.player(id);
+    const over = d.status === 'done';
+    if (over && (!tab || tab === 'queue')) tab = 'picks';
+    const taken = DR.taken(d), cur = DR.current(d), mine = cur && cur.team === team;
+    const status = { setup: 'Ready to start', live: 'Live', paused: 'Paused', done: 'Done' }[d.status];
+    let top = '<div class="card form"><div class="kind">' + status + ' – ' + ({ snake: 'Snake', linear: 'Same order every round', '3rr': 'Snake, third-round flip', auction: 'Auction' }[d.type]) + '</div>';
+    if (d.type === 'auction') {
+      const a = d.auction || {};
+      top += a.player ? '<div style="display:flex;justify-content:space-between;gap:10px;align-items:center"><div><b class="big">' + U.esc(info(a.player).n) + '</b><div class="muted">High bid ' + U.money(a.bid) + ' by ' + U.esc(APP.team(a.bidder).name) + '</div></div><div class="clock" id="dclock">' + clock(d) + '</div></div>' +
+        (team && d.status === 'live' ? '<div class="btns">' + [1, 5, 10].map(n => '<button class="btn" data-act="dBid" data-v="' + (a.bid + n) + '">' + U.money(a.bid + n) + '</button>').join('') + '<button class="btn" data-act="dBidAsk">Other amount</button></div><p class="muted small">You can bid up to ' + U.money(DR.maxBid(d, team)) + '.</p>' : '') :
+        '<p>' + (d.status === 'live' ? U.esc(APP.team(DR.nominator(d)).name) + ' nominates next.' : '') + '</p>';
+    } else if (cur) {
+      top += '<div style="display:flex;justify-content:space-between;gap:10px;align-items:center"><div>' + (mine ? '<b class="big" style="color:var(--brand-text)">You’re on the clock!</b>' : '<b class="big">' + U.esc(APP.team(cur.team).name) + '</b><div class="muted">is on the clock</div>') +
+        '<div class="muted">Round ' + cur.round + ', pick ' + cur.slot + '</div></div>' + (d.status === 'live' ? '<div class="clock" id="dclock">' + clock(d) + '</div>' : '') + '</div>';
+    } else top += '<p>Every pick has been made. Rosters are set.</p>';
+    top += '</div>';
+    const ctl = commish && !over ? '<div class="btns">' + (d.status === 'setup' || d.status === 'paused' ? '<button class="btn gold" data-act="dCtl" data-v="' + (d.status === 'setup' ? 'start' : 'resume') + '">' + (d.status === 'setup' ? 'Start the draft' : 'Resume') + '</button>' : '') +
+      (d.status === 'live' ? '<button class="btn" data-act="dCtl" data-v="pause">Pause</button>' : '') + (d.picks.some(p => !p.keeper) ? '<button class="btn" data-act="dCtl" data-v="undo">Undo the last pick</button>' : '') +
+      (d.status !== 'live' ? '<button class="btn" data-act="draftSetup">Change the setup</button>' : '') + '</div>' : '';
+    const seg = '<div class="seg">' + (over ? [['picks', 'Picks'], ['board', 'Board']] : [['', 'Players'], ['queue', 'My Queue'], ['picks', 'Picks'], ['board', 'Board']]).map(t => '<button data-go="#draft' + (t[0] ? '/' + t[0] : '') + '" aria-pressed="' + ((tab || '') === t[0]) + '">' + t[1] + '</button>').join('') + '</div>';
+    let body = '';
+    if (!tab) {
+      const f = st.dfilter || (st.dfilter = { q: '', pos: '' });
+      const list = (st.dplayers || []).filter(p => !taken[p.id] && (!f.pos || p.pos === f.pos) && (!f.q || p.n.toLowerCase().indexOf(f.q.toLowerCase()) > -1)).slice(0, 80);
+      const canPick = d.status === 'live' && (mine || (commish && s.draft.style === 'offline')) && d.type !== 'auction';
+      const canNom = d.status === 'live' && d.type === 'auction' && !d.auction.player && (DR.nominator(d) === team || commish);
+      body = '<form data-form="dsearch" class="field"><input class="input" name="q" placeholder="Search players" value="' + U.esc(f.q) + '"></form><div class="chips">' + [['', 'All']].concat(LH.settings.POSITIONS.map(p => [p, APP.pos(p)])).map(c => '<button class="chip" data-act="dPos" data-v="' + c[0] + '" aria-pressed="' + (f.pos === c[0]) + '">' + U.esc(c[1]) + '</button>').join('') + '</div>' +
+        '<div class="rows">' + list.map(p => '<div class="row"><div class="grow"><div class="name">' + U.esc(p.n) + '</div><div class="sub">' + U.esc(APP.pos(p.pos) + ', ' + p.tm + (p.bye ? ', bye week ' + p.bye : '')) + '</div></div>' +
+          (canPick ? '<button class="btn sm primary" data-act="dPick" data-id="' + p.id + '">Draft</button>' : canNom ? '<button class="btn sm primary" data-act="dNom" data-id="' + p.id + '">Nominate</button>' : '') +
+          (team ? '<button class="btn sm" data-act="dQueue" data-id="' + p.id + '">Queue</button>' : '') + '</div>').join('') + '</div>';
+    } else if (tab === 'queue') {
+      const q = (d.queues || {})[team] || [];
+      body = '<p class="lede">If your clock runs out, the app picks the first player here who’s still available.</p><div class="rows">' + (q.filter(id => !taken[id]).map((id, i) => '<div class="row"><b style="width:22px">' + (i + 1) + '</b><div class="grow"><div class="name">' + U.esc(info(id).n) + '</div><div class="sub">' + U.esc(APP.pos(info(id).pos) + ', ' + info(id).tm) + '</div></div><button class="btn sm" data-act="dUnqueue" data-id="' + id + '">Remove</button></div>').join('') || '<div class="row muted">Nobody in your queue. Tap "Queue" next to a player.</div>') + '</div>';
+    } else if (tab === 'picks') {
+      body = '<div class="rows">' + d.picks.filter(p => p.player).slice().reverse().map(p => '<div class="row"><span class="slot">' + p.round + '.' + (p.n % d.order.length + 1) + '</span><div class="grow"><div class="name">' + U.esc(info(p.player).n) + (p.keeper ? ' <span class="tag info">Keeper</span>' : '') + (p.auto ? ' <span class="tag info">Auto</span>' : '') + '</div><div class="sub">' + U.esc(APP.team(p.team).name) + (p.price ? ', ' + U.money(p.price) : '') + '</div></div></div>').join('') + '</div>';
+    } else if (tab === 'board') {
+      const cols = d.order.length;
+      let grid = '<div class="board" style="grid-template-columns:repeat(' + cols + ',minmax(110px,1fr))">' + d.order.map(t => '<div class="cell hd">' + U.esc(APP.team(t).name) + '</div>').join('');
+      for (let r = 1; r <= d.rounds; r++) d.order.forEach(t => { const p = d.picks.filter(x => x.team === t && x.round === r)[0]; const now = cur && cur.team === t && cur.round === r; grid += '<div class="cell' + (now ? ' now' : '') + '">' + (p && p.player ? '<b>' + U.esc(APP.short(info(p.player).n, info(p.player).pos)) + '</b><br><span class="muted">' + U.esc(APP.pos(info(p.player).pos)) + '</span>' : '<span class="muted">' + r + '</span>') + '</div>'; });
+      body = '<div class="scroll">' + grid + '</div></div>';
+    }
+    return '<h1>Draft</h1>' + top + ctl + seg + body;
+  };
+  APP.forms.dsearch = (f) => { st.dfilter.q = f.q.value.trim(); APP.render(); };
+  APP.actions.dPos = (el) => { st.dfilter.pos = el.getAttribute('data-v'); APP.render(); };
+  const act = (a, body, ok) => APP.api(a, body).then(r => { if (r.draft) st.draft = r.draft; if (ok) APP.toast(ok); APP.render(); }).catch(e => APP.toast(e.message));
+  APP.actions.dPick = (el) => { const id = Number(el.getAttribute('data-id')), p = (st.dplayers || []).filter(x => x.id === id)[0], cur = DR.current(st.draft);
+    APP.confirm('Draft ' + p.n + '?', 'For ' + U.esc(APP.team(cur.team).name) + ', round ' + cur.round + '.', 'Draft him').then(y => { if (y) act('draftPick', { team: cur.team, player: id, asCommish: cur.team !== APP.myTeam() }, 'Drafted ' + p.n + '.'); }); };
+  APP.actions.dQueue = (el) => { const team = APP.myTeam(), q = ((st.draft.queues || {})[team] || []).slice(); const id = Number(el.getAttribute('data-id')); if (q.indexOf(id) < 0) q.push(id); act('draftQueue', { team, ids: q }, 'Added to your queue.'); };
+  APP.actions.dUnqueue = (el) => { const team = APP.myTeam(); act('draftQueue', { team, ids: ((st.draft.queues || {})[team] || []).filter(x => x !== Number(el.getAttribute('data-id'))) }); };
+  APP.actions.dNom = (el) => { const id = Number(el.getAttribute('data-id')); const amt = prompt('Starting bid (dollars):', '1'); if (amt) act('draftNominate', { team: APP.myTeam(), player: id, bid: Number(amt), asCommish: DR.nominator(st.draft) !== APP.myTeam() }); };
+  APP.actions.dBid = (el) => act('draftBid', { team: APP.myTeam(), amount: Number(el.getAttribute('data-v')) });
+  APP.actions.dBidAsk = () => { const amt = prompt('Your bid (dollars):', String((st.draft.auction.bid || 0) + 1)); if (amt) act('draftBid', { team: APP.myTeam(), amount: Number(amt) }); };
+  APP.actions.dCtl = (el) => act('draftControl', { action: el.getAttribute('data-v') }, { start: 'The draft has started.', pause: 'Paused.', resume: 'Back on.', undo: 'The last pick was undone.' }[el.getAttribute('data-v')]);
+  // Setting up: the order (drag-free: move teams up), then start
+  APP.actions.draftSetup = () => {
+    const b = APP.state.boot, order = (st.draft && st.draft.order) || b.teams.map(t => t.id);
+    st.dorder = order.slice();
+    const draw = () => APP.dialog('Set up the draft', '<p class="muted">The pick order for round 1. Use the arrows to move a team up. Draft type, clock and keepers are in Commissioner → Draft & Keepers.</p><div class="rows">' +
+      st.dorder.map((t, i) => '<div class="row"><b style="width:22px">' + (i + 1) + '</b><div class="grow">' + U.esc(APP.team(t).name) + '</div>' + (i ? '<button class="iconbtn" data-act="dOrderUp" data-i="' + i + '" aria-label="Move up">' + APP.icon('up') + '</button>' : '') + '</div>').join('') +
+      '</div><div class="btns"><button class="btn" data-act="dShuffle">Shuffle</button><button class="btn gold" data-act="dSave">Save the order</button></div>', { noFocus: true });
+    APP.actions.dOrderUp = (el) => { const i = Number(el.getAttribute('data-i')); st.dorder.splice(i - 1, 0, st.dorder.splice(i, 1)[0]); draw(); };
+    APP.actions.dShuffle = () => { st.dorder = U.shuffle(st.dorder); draw(); };
+    APP.actions.dSave = () => { APP.closeDialog(); act('draftSetup', { order: st.dorder }, 'The draft is set up.'); };
+    draw();
+  };
+})();
+
+;
+/*
+ * The app, part 9: Messages. The league's message board (posts and replies, everyone in the league sees them) and
+ * direct messages between teams. Each person picks in My Settings whether they hear about new ones on their phone
+ * (or by email). Messages only ever come from the league to people who are signed in.
+ */
+(function () {
+  const LH = window.LH, U = LH.util, APP = window.APP, esc = U.esc;
+  const st = APP.state;
+  const tabs = (cur) => '<div class="seg" role="group" aria-label="Messages"><button type="button" data-go="#messages" aria-pressed="' + (cur === 'board') + '">Message Board</button>' +
+    '<button type="button" data-go="#messages/dm" aria-pressed="' + (cur === 'dm') + '">Direct Messages' + (((st.me || {}).unread || {}).dms ? '<span class="dot">' + st.me.unread.dms + '</span>' : '') + '</button></div>';
+  const who = (w) => esc(w.name) + (w.team && w.team !== 'c' ? ' <span class="muted">' + esc(APP.team(w.team).name) + '</span>' : w.team === 'c' ? ' <span class="muted">Commissioner</span>' : '');
+  const face = (team) => team && team !== 'c' ? APP.logo(team, 'sm') : '<span class="tl sm tlx" aria-hidden="true">C</span>';
+  const canDelete = (m) => m.by === (st.me || {}).id || APP.isCommish();
+  const del = (m) => canDelete(m) ? ' <button class="link small" data-act="msgDelete" data-id="' + esc(m.id) + '">Delete</button>' : '';
+  // links in messages are clickable; everything else is plain text
+  const text = (t) => esc(t).replace(/(https?:\/\/[^\s<]+)/g, '<a href="$1" target="_blank" rel="noopener">$1</a>');
+  const compose = (form, placeholder, extra) => '<form class="compose" data-form="' + form + '">' + (extra || '') + '<textarea class="input" name="text" rows="2" maxlength="2000" placeholder="' + esc(placeholder) + '" aria-label="' + esc(placeholder) + '" required></textarea>' +
+    '<button class="btn gold" type="submit">' + APP.icon('send') + 'Send</button></form>';
+  // While a messages page is open it checks for new ones every 20 seconds
+  const poll = () => { clearTimeout(st._msgPoll); st._msgPoll = setTimeout(() => { if (APP.route().name !== 'messages') return; if (document.hidden) poll(); else load(true); }, 20000); };
+  const load = (quiet) => {
+    const r = APP.route(), dm = r.args[0] === 'dm' && r.args[1];
+    st._msgAt = Date.now(); st._msgFor = location.hash;
+    const done = () => { poll(); if (APP.route().name === 'messages' && !(document.activeElement && document.activeElement.tagName === 'TEXTAREA' && document.activeElement.value)) APP.render(); };
+    if (dm) return APP.api('dm', { with: dm }).then(res => { (st.dms = st.dms || {})[dm] = res.msgs; if (st.me && st.me.unread && st.msgs) { const c = (st.msgs.convos || []).filter(x => x.with === dm)[0]; if (c) { st.me.unread.dms = Math.max(0, (st.me.unread.dms || 0) - c.unread); c.unread = 0; } } }).catch(e => { if (!quiet) APP.toast(e.message); }).then(done);
+    return APP.api('msgs', { read: r.args[0] !== 'dm' }).then(res => { st.msgs = res; if (st.me && st.me.unread && r.args[0] !== 'dm') st.me.unread.board = 0; }).catch(e => { if (!quiet) APP.toast(e.message); }).then(done);
+  };
+
+  APP.views.messages = (part, other) => {
+    if (st._msgFor !== location.hash || Date.now() - (st._msgAt || 0) > 15000) { st._msgFor = location.hash; st._msgAt = Date.now(); setTimeout(() => load(), 0); }
+    if (part === 'dm' && other) return APP.views.dmThread(other);
+    if (part === 'dm') return APP.views.dmList();
+    const m = st.msgs;
+    let html = '<h1>Messages</h1><p class="lede">Talk with the whole league, or message one team</p>' + tabs('board') +
+      '<div class="card">' + compose('postBoard', 'Write something to the whole league') + '</div>';
+    if (!m) return html + '<div class="loading"><span class="spin"></span>Loading messages…</div>';
+    if (!m.board.length) return html + '<div class="card empty" style="margin-top:12px"><p><b>No posts yet.</b></p><p class="sub">Be the first to say something.</p></div>';
+    const open = st.replyTo || '';
+    html += '<div class="card" style="margin-top:12px">' + m.board.map(p => {
+      const isNew = p.at > (m.boardRead || 0) && p.by !== st.me.id;
+      return '<div class="post"><div class="who">' + face(p.team) + '<div><b>' + who(p.who) + '</b><br>' + esc(APP.ago(p.at)) + (isNew ? ' <span class="unread" aria-label="New"></span>' : '') + del(p) + '</div></div>' +
+        '<p class="txt">' + text(p.text) + '</p>' +
+        ((p.replies || []).length ? '<div class="replies">' + p.replies.map(x => '<div class="reply"><div class="who">' + face(x.team) + '<div><b>' + who(x.who) + '</b> ' + esc(APP.ago(x.at)) + del(x) + '</div></div><p class="txt">' + text(x.text) + '</p></div>').join('') + '</div>' : '') +
+        (open === p.id ? compose('postReply', 'Write a reply', '<input type="hidden" name="reply" value="' + esc(p.id) + '">') : '<div style="margin-top:8px"><button class="link small" data-act="replyTo" data-id="' + esc(p.id) + '">Reply</button></div>') + '</div>';
+    }).join('') + '</div>';
+    return html;
+  };
+  APP.views.dmList = () => {
+    const m = st.msgs, mine = m && m.me, b = APP.state.boot;
+    let html = '<h1>Messages</h1><p class="lede">Only you and the other team see these</p>' + tabs('dm');
+    if (!m) return html + '<div class="loading"><span class="spin"></span>Loading messages…</div>';
+    if (!mine) return html + '<div class="card empty"><p class="sub">You need a team to send direct messages.</p></div>';
+    const others = b.teams.filter(t => t.id !== mine);
+    html += '<form class="card form" data-form="dmNew"><label class="field" style="margin:0 0 10px"><span>New message to</span><select class="input" name="to" required><option value="">Pick a team</option>' +
+      others.map(t => '<option value="' + esc(t.id) + '">' + esc(t.name + (t.manager ? ' (' + t.manager + ')' : '')) + '</option>').join('') + (mine !== 'c' ? '<option value="c">The commissioner</option>' : '') + '</select></label><button class="btn gold" type="submit">Write a Message</button></form>';
+    if (!m.convos.length) return html + '<div class="card empty"><p class="sub">No direct messages yet.</p></div>';
+    return html + '<div class="card list">' + m.convos.map(c => '<a class="item" href="#messages/dm/' + esc(c.with) + '">' + face(c.with) + '<div><div class="tn">' + esc(c.with === 'c' ? 'Commissioner' : APP.team(c.with).name) + (c.unread ? '<span class="dot">' + c.unread + '</span>' : '') + '</div>' +
+      '<div class="t2">' + (c.last.mine ? 'You: ' : '') + esc(c.last.text) + '</div></div><div class="small muted right">' + esc(APP.ago(c.last.at)) + '</div></a>').join('') + '</div>';
+  };
+  APP.views.dmThread = (other) => {
+    const list = (st.dms || {})[other], name = other === 'c' ? 'The Commissioner' : APP.team(other).name;
+    APP.state.title = name;
+    let html = APP.back('#messages/dm', 'Direct Messages') + '<div class="tw" style="gap:12px;margin-bottom:14px">' + face(other) + '<div><h1 style="font-size:36px">' + esc(name) + '</h1>' + (other !== 'c' && APP.team(other).manager ? '<p class="lede" style="margin:2px 0 0">' + esc(APP.team(other).manager) + '</p>' : '') + '</div></div>';
+    html += '<div class="card">';
+    if (!list) html += '<div class="loading" style="padding:20px 16px"><span class="spin"></span>Loading…</div>';
+    else if (!list.length) html += '<div class="empty"><p class="sub">No messages yet. Say hello.</p></div>';
+    else html += '<div class="bubbles">' + list.map(x => '<div class="bub' + (x.mine ? ' me' : '') + '">' + text(x.text) + '<small>' + (x.mine ? '' : esc(x.who.name) + ', ') + esc(APP.ago(x.at)) + (x.mine ? ' <button class="link small" style="color:inherit" data-act="msgDelete" data-id="' + esc(x.id) + '">Delete</button>' : '') + '</small></div>').join('') + '</div>';
+    html += compose('postDm', 'Write a message', '<input type="hidden" name="to" value="' + esc(other) + '">') + '</div>';
+    APP.onScreen(() => { const bs = document.querySelector('.bubbles'); if (bs && !st._dmScrolled) { st._dmScrolled = true; window.scrollTo(0, document.body.scrollHeight); } });
+    return html;
+  };
+  const send = (f, body) => {
+    const btn = f.querySelector('button[type=submit]');
+    body.text = f.text.value;
+    return APP.run(btn, 'post', body, false).then(() => { f.reset(); st.replyTo = ''; st._dmScrolled = false; return load(true); }).catch(() => {});
+  };
+  APP.forms.postBoard = (f) => send(f, {});
+  APP.forms.postReply = (f) => send(f, { reply: f.reply.value });
+  APP.forms.postDm = (f) => send(f, { to: f.to.value });
+  APP.forms.dmNew = (f) => { if (f.to.value) APP.go('#messages/dm/' + encodeURIComponent(f.to.value)); };
+  APP.actions.replyTo = (el) => { st.replyTo = el.getAttribute('data-id'); APP.render(); const t = document.querySelector('form[data-form="postReply"] textarea'); if (t) t.focus(); };
+  APP.actions.msgDelete = (el) => APP.confirm('Delete this message?', 'It’s removed for everyone.', 'Delete', true).then(yes => { if (yes) APP.api('msgDelete', { id: el.getAttribute('data-id') }).then(() => { APP.toast('Deleted.'); return load(true); }).catch(e => APP.toast(e.message)); });
+  // Ctrl or Command + Enter sends
+  document.addEventListener('keydown', (e) => { if (e.key === 'Enter' && (e.ctrlKey || e.metaKey) && e.target.matches && e.target.matches('.compose textarea')) { e.preventDefault(); e.target.form.requestSubmit(); } });
+})();
+
+;
+/*
+ * The app, part 10: Keepers. This season's keepers (with each one's tag and fee, like the league site), what each of
+ * your players would cost to keep next season, and picking your keeper once the season is over. The commissioner
+ * sees everyone's picks, can set any team's, and closes picking before the draft.
+ */
+(function () {
+  const LH = window.LH, U = LH.util, APP = window.APP, esc = U.esc;
+  const st = APP.state;
+  const load = () => APP.api('keepers').then(r => { st.keep = r; st.keepAt = Date.now(); }).catch(e => { st.keep = { error: e.message }; }).then(() => { if (APP.route().name === 'keepers') APP.render(); });
+  const tag = (p) => p.tag === 'UD' ? 'UD' : p.tag;
+  const feeText = (p) => APP.settings().money.enabled ? (p.fee ? APP.money(p.fee) : 'Free') : (p.round ? 'Round ' + p.round : 'Extra');
+  const tagHelp = (s) => 'K: kept this season (counts as round 1). R1 to R' + Math.max(5, (s.money.keeperFees || []).length) + ': the round he was drafted this season. UD: not drafted.';
+
+  APP.views.keepers = () => {
+    const s = APP.settings(), b = APP.state.boot, k = st.keep;
+    if (!k || Date.now() - (st.keepAt || 0) > 60000) { if (!st.keepLoading) { st.keepLoading = true; setTimeout(() => load().then(() => { st.keepLoading = false; }), 0); } }
+    let html = '<h1>Keepers</h1><p class="lede">' + (s.keepers.max ? 'Each team can keep ' + APP.plural(s.keepers.max, 'player', 'players') + (s.money.enabled && (s.money.keeperFees || []).some(Boolean) ? '. Keeper fees are based on where the player went in this season’s draft' : '') : 'This league doesn’t have keepers') + '</p>';
+    if (!k) return html + '<div class="loading"><span class="spin"></span>Loading keepers…</div>';
+    if (k.error) return html + '<div class="err">' + esc(k.error) + '</div>';
+    const row = (team, p) => '<tr><td><div class="tw">' + APP.logo(team, 'sm') + '<div><div class="tn">' + esc(APP.team(team).name) + '</div>' + APP.mgr(team) + '</div></div></td><td class="kp">' + (p ? esc(p.n) + ' (' + esc(tag(p)) + ')' : 'None') + '</td><td class="num big">' + (p ? feeText(p) : '–') + '</td></tr>';
+    const table = (rows) => '<div class="card tbl-wrap"><table class="tbl"><thead><tr><th>Team</th><th>Keeper</th><th class="num">' + (s.money.enabled ? 'Fee' : 'Round') + '</th></tr></thead><tbody>' + rows + '</tbody></table></div>';
+    const teams = b.teams.slice().sort((x, y) => x.name.localeCompare(y.name));
+    // Next season's picks
+    const my = APP.myTeam(), mine = (k.mine || {})[my] || [], picked = ((k.picks || {})[my] || []).map(p => p.id);
+    html += '<h2>' + k.next + ' Keepers</h2>';
+    if (k.open) html += '<p class="lede">Pick ' + (s.keepers.max > 1 ? 'up to ' + s.keepers.max + ' players' : 'your keeper') + ' for ' + k.next + '. You can change it until the commissioner closes keeper picks</p>';
+    else if (k.locked) html += '<p class="lede">Keeper picks are closed</p>';
+    else html += '<p class="lede">Picking opens when the ' + k.season + ' season is over. Here’s what each of your players would cost</p>';
+    if (!k.haveRounds) html += '<div class="notice">This season’s draft rounds aren’t in the app yet, so every player shows as undrafted for now.</div>';
+    if (my && mine.length) {
+      html += '<div class="card list">' + mine.map(p => {
+        const blocked = s.keepers.noRepeat && p.keptBy === my, on = picked.indexOf(p.id) > -1;
+        return '<label class="item' + (k.open && !blocked ? ' tap' : '') + (on ? ' sel' : '') + '"><span class="slot">' + esc(tag(p)) + '</span><div><div class="tn">' + esc(p.n) + '</div><div class="t2">' + esc([APP.pos(p.pos), p.tm].filter(Boolean).join(', ')) + (blocked ? ', you kept him this season' : '') + '</div></div>' +
+          '<div class="val"><b>' + feeText(p) + '</b>' + (k.open ? '<small><input type="checkbox" data-change="keepPick" data-id="' + p.id + '"' + (on ? ' checked' : '') + (blocked ? ' disabled' : '') + ' aria-label="Keep ' + esc(p.n) + '" style="width:20px;height:20px;accent-color:var(--gold)"></small>' : '') + '</div></label>';
+      }).join('') + '</div><p class="sub">' + esc(tagHelp(s)) + '</p>';
+    } else if (my) html += '<div class="card empty"><p class="sub">Nobody on your roster right now.</p></div>';
+    if (!k.hidden && Object.keys(k.picks || {}).length) html += '<h3>Everyone’s ' + k.next + ' Keepers</h3>' + table(teams.map(t => { const list = (k.picks || {})[t.id] || []; return list.length ? list.map(p => row(t.id, p)).join('') : row(t.id, null); }).join(''));
+    else if (k.hidden && k.open) html += '<p class="sub">Everyone’s keepers show here once picking closes.</p>';
+    if (APP.isCommish()) html += '<div class="btns">' + (k.locked ? '<button class="btn" data-act="keepLock" data-v="0">Open Keeper Picks Again</button>' : '<button class="btn" data-act="keepLock" data-v="1">Close Keeper Picks</button>') + '<button class="btn" data-act="keepSet">Set a Team’s Keeper</button></div>';
+    // This season's keepers (from the draft)
+    if ((k.current || []).length || k.haveRounds) {
+      html += '<h2>' + k.season + ' Keepers</h2><p class="lede">Kept going into this season’s draft</p>';
+      const byTeam = {}; (k.current || []).forEach(x => { (byTeam[x.team] = byTeam[x.team] || []).push(x.player); });
+      html += table(teams.map(t => (byTeam[t.id] || [null]).map(p => row(t.id, p)).join('')).join(''));
+    }
+    return html;
+  };
+  APP.actions.keepPick = (el) => {
+    const k = st.keep, my = APP.myTeam(), s = APP.settings(), id = Number(el.getAttribute('data-id'));
+    let list = ((k.picks || {})[my] || []).map(p => p.id).filter(x => x !== id);
+    if (el.checked) list.push(id);
+    if (list.length > s.keepers.max) { if (s.keepers.max === 1) list = [id]; else { el.checked = false; return APP.toast('You can keep ' + APP.plural(s.keepers.max, 'player', 'players') + ' at most.'); } }
+    APP.api('keeperPick', { team: my, players: list }).then(r => { APP.toast(r.message); return load(); }).catch(e => { APP.toast(e.message); load(); });
+  };
+  APP.actions.keepLock = (el) => APP.run(el, 'keeperLock', { locked: el.getAttribute('data-v') === '1' }).then(load).catch(() => {});
+  APP.actions.keepSet = () => {
+    const b = APP.state.boot, k = st.keep || {};
+    APP.dialog('Set a Team’s Keeper', '<form data-form="keepSet"><label class="field"><span>Team</span><select class="input" name="team" data-change="keepSetTeam" required><option value="">Pick a team</option>' + b.teams.map(t => '<option value="' + esc(t.id) + '">' + esc(t.name) + '</option>').join('') + '</select></label><div id="keepSetList"></div><button class="btn gold block" type="submit">Save</button></form>');
+  };
+  APP.actions.keepSetTeam = (el) => {
+    const k = st.keep || {}, list = (k.mine || {})[el.value] || [], picked = (((k.picks || {})[el.value]) || []).map(p => p.id);
+    document.getElementById('keepSetList').innerHTML = list.length ? '<div class="field"><span>Keep</span></div>' + list.map(p => '<label class="check"><input type="checkbox" name="p' + p.id + '" value="' + p.id + '"' + (picked.indexOf(p.id) > -1 ? ' checked' : '') + '><span>' + esc(p.n + ' (' + tag(p) + ', ' + feeText(p) + ')') + '</span></label>').join('') : '<p class="muted">Nobody on that roster.</p>';
+  };
+  APP.forms.keepSet = (f) => {
+    const team = f.team.value, players = Array.from(f.querySelectorAll('input[type=checkbox]:checked')).map(x => Number(x.value));
+    APP.api('keeperPick', { team, players }).then(r => { APP.toast(r.message); APP.closeDialog(); return load(); }).catch(e => APP.toast(e.message));
+  };
+})();
+
+;
+/*
+ * The app, part 8: getting in and your settings. Signing in, joining with an invite link, forgotten passwords,
+ * creating the league the first time, your own settings (name, password, team name and logo, light/dark, text size,
+ * notifications) and how to put the app on your phone's home screen.
+ */
+(function () {
+  const LH = window.LH, U = LH.util, APP = window.APP, B = LH.brand;
+  const field = (name, label, type, extra) => '<label class="field"><span>' + label + '</span><input class="input" name="' + name + '" type="' + (type || 'text') + '"' + (extra || '') + '></label>';
+
+  APP.views.connect = () => '<h1>Welcome</h1><p class="lede">This app isn’t connected to a league yet. Open the link your commissioner sent you.</p>' +
+    ((APP.C.product || {}).docsUrl ? '<div class="card form"><p><b>Starting a league?</b> It’s free and takes about 10 minutes with a Google account.</p><a class="btn gold" href="' + U.esc(APP.C.product.docsUrl) + '">How to set it up</a></div>' : '');
+  APP.views.login = () => {
+    if (APP.param('join')) return APP.views.join(APP.param('join'));
+    return '<h1>Sign In</h1><p class="lede">Use the username and password you made. New here? Open the invite link from your commissioner</p>' +
+      '<form data-form="login" class="card form">' + field('login', 'Username or email', 'text', ' autocomplete="username" autocapitalize="none" required') + field('password', 'Password', 'password', ' autocomplete="current-password" required') +
+      '<label class="check"><input type="checkbox" name="keep" value="1" checked><span>Keep me signed in on this device<small>Turn this off on a shared or public computer.</small></span></label>' +
+      '<button class="btn gold block" type="submit">Sign In</button></form><p><a class="link" href="#forgot">Forgot your password?</a></p>';
+  };
+  APP.forms.login = (f) => { const btn = f.querySelector('button'), d = APP.formData(f); btn.disabled = true; APP.api('login', { login: d.login, password: d.password }).then(r => { APP.signedIn(r, !!d.keep); APP.refresh(); APP.go('#home'); }).catch(e => { APP.toast(e.message); btn.disabled = false; }); };
+  APP.views.join = (code) => {
+    code = code || APP.route().args[0] || APP.param('join');
+    if (!APP.state.joinTeam && !APP.state.joinAsked) { APP.state.joinAsked = true; APP.api('invitedTeam', { code }).then(r => { APP.state.joinTeam = r.team; APP.render(); }).catch(e => { APP.state.joinTeam = '!' + e.message; APP.render(); }); }
+    const t = APP.state.joinTeam || '';
+    if (t[0] === '!') return '<h1>Join the League</h1><div class="err">' + U.esc(t.slice(1)) + '</div>';
+    return '<h1>Join the League</h1><p class="lede">' + (t ? 'You’re taking over <b>' + U.esc(t) + '</b>. ' : '') + 'Make a login you’ll remember.</p><form data-form="join" class="card form"><input type="hidden" name="code" value="' + U.esc(code) + '">' +
+      field('name', 'Your name', 'text', ' autocomplete="name" required') + field('username', 'Pick a username', 'text', ' autocomplete="username" autocapitalize="none" required minlength="3"') +
+      field('password', 'Pick a password (at least 6 characters)', 'password', ' autocomplete="new-password" required minlength="6"') +
+      '<label class="field"><span>Email (optional)</span><input class="input" name="email" type="email" autocomplete="email"><small>Only used for a forgotten password and the emails you choose.</small></label>' +
+      '<button class="btn gold block" type="submit">Join</button></form>';
+  };
+  APP.forms.join = (f) => { const btn = f.querySelector('button'); btn.disabled = true; APP.api('join', APP.formData(f)).then(r => { APP.signedIn(r); APP.cleanUrl('#home'); APP.refresh(); }).catch(e => { APP.toast(e.message); btn.disabled = false; }); };
+  APP.views.forgot = () => APP.state.resetFor ?
+    '<h1>Reset Your Password</h1><p class="lede">Type the 6-digit code from the email and a new password.</p><form data-form="reset" class="card form"><input type="hidden" name="login" value="' + U.esc(APP.state.resetFor) + '">' + field('code', 'Code', 'text', ' inputmode="numeric" required') + field('password', 'New password', 'password', ' autocomplete="new-password" required minlength="6"') + '<button class="btn gold block" type="submit">Save and sign in</button></form>' :
+    '<h1>Forgot Your Password?</h1><p class="lede">If your account has an email address, we’ll send you a code. If not, your commissioner can give you a temporary password.</p><form data-form="forgot" class="card form">' + field('login', 'Username or email', 'text', ' autocapitalize="none" required') + '<button class="btn gold block" type="submit">Send me a code</button></form><p><a href="#login">Back to sign in</a></p>';
+  APP.forms.forgot = (f) => APP.api('forgot', APP.formData(f)).then(r => { APP.toast(r.message); if (/on its way/.test(r.message)) { APP.state.resetFor = f.login.value; APP.render(); } }).catch(e => APP.toast(e.message));
+  APP.forms.reset = (f) => APP.api('reset', APP.formData(f)).then(r => { APP.signedIn(r); APP.state.resetFor = null; APP.refresh(); APP.go('#home'); }).catch(e => APP.toast(e.message));
+  APP.views.mustChange = () => '<h1>Pick a New Password</h1><p class="lede">You signed in with a temporary password. Pick one only you know.</p><form data-form="newpw" class="card form">' + field('password', 'New password (at least 6 characters)', 'password', ' autocomplete="new-password" required minlength="6"') + '<button class="btn gold block" type="submit">Save</button></form>';
+  APP.forms.newpw = (f) => APP.api('password', { password: f.password.value }).then(() => { APP.state.me.mustChange = false; APP.save('me', APP.state.me); APP.toast('Saved.'); APP.render(); }).catch(e => APP.toast(e.message));
+  APP.actions.signOut = () => { APP.api('logout').catch(() => {}); APP.signedOut(); APP.go('#login'); };
+
+  // ---- Creating the league (the link from the spreadsheet's League menu)
+  APP.views.setup = (code) => {
+    const P = (APP.C.product || {});
+    if (!APP.state.setupInfo) { APP.api('setupCheck', { code }).then(r => { APP.state.setupInfo = r; APP.render(); }).catch(e => { APP.state.setupInfo = { error: e.message }; APP.render(); }); return '<div class="loading"><span class="spin"></span>Checking the setup link…</div>'; }
+    const i = APP.state.setupInfo;
+    if (i.error) return '<h1>Set Up</h1><div class="err">' + U.esc(i.error) + '</div>' + (/reach the league|isn.t connected/.test(i.error) ? APP.views.apiFix() : '');
+    if (i.ready) return '<h1>All Set</h1><p class="lede">This league is already created.</p><a class="btn gold" href="' + location.pathname + '#login">Sign in</a>';
+    if (!i.codeOk) return '<h1>Set Up</h1><div class="err">This setup link has expired. In the spreadsheet, use League → Set up to make a new one.</div>';
+    return '<h1>Create Your League</h1><p class="lede">Just the basics. Everything else (rules, scoring, teams, managers) is in the Commissioner screen afterward.</p><form data-form="setup" class="card form"><input type="hidden" name="code" value="' + U.esc(code) + '">' +
+      '<label class="field"><span>League name</span><input class="input" name="leagueName" value="' + U.esc(((P.defaults || {})['league.name']) || '') + '" required maxlength="40"></label>' +
+      '<label class="field"><span>Number of teams</span><input class="input" name="teams" type="number" min="2" max="20" value="12" required></label>' +
+      '<div class="field"><span>Where does your league play?</span>' + [['standalone', 'Right here, in this app', 'The draft, lineups, pickups, waivers and trades all happen in this app. Nobody needs an ESPN account.'], ['espn', 'On ESPN, with this app alongside', 'Keep playing on ESPN. This app copies your ESPN league and adds live scores, win chances, money, history and more.']]
+        .map(o => '<label class="choice"><input type="radio" name="mode" value="' + o[0] + '" required' + ((((P.defaults || {})['league.mode']) || '') === o[0] ? ' checked' : '') + '>' + o[1] + '<small>' + o[2] + '</small></label>').join('') + '</div>' +
+      '<label class="field"><span>Start from</span><select class="input" name="preset">' + (i.presets || []).map(p => '<option value="' + p.id + '">' + U.esc(p.label) + '</option>').join('') + '</select><small>You can change every rule afterward.</small></label>' +
+      '<h3>You, the commissioner</h3>' + field('name', 'Your name', 'text', ' required autocomplete="name"') + field('username', 'Pick a username', 'text', ' required minlength="3" autocapitalize="none" autocomplete="username"') +
+      field('password', 'Pick a password (at least 6 characters)', 'password', ' required minlength="6" autocomplete="new-password"') + field('email', 'Email (for password resets)', 'email', ' autocomplete="email"') +
+      '<button class="btn gold block" type="submit">Create the league</button></form>';
+  };
+  // When the link's Google address doesn't answer: paste the web app address (the one that ends in /exec)
+  APP.views.apiFix = () => '<form data-form="apiFix" class="card form"><p><b>Let’s fix the league’s Google address.</b> In Apps Script, click <b>Deploy</b>, then <b>Manage deployments</b>, and copy the <b>Web app</b> URL (it ends in <b>/exec</b>). Make sure “Who has access” says <b>Anyone</b>.</p>' +
+    '<label class="field"><span>Web app URL</span><input class="input" name="api" placeholder="https://script.google.com/macros/s/…/exec" autocapitalize="none" autocomplete="off" required></label><button class="btn gold block" type="submit">Try again</button></form>';
+  APP.forms.apiFix = (f) => {
+    const u = f.api.value.trim();
+    if (!/^https:\/\/script\.google\.com\/.+\/exec$/.test(u)) return APP.toast('That should start with https://script.google.com/ and end with /exec.');
+    if (APP.C.api) return APP.toast('This app already has its Google address built in. Tell whoever set it up.');
+    APP.save('api', u); APP.state.setupInfo = null; APP.state.err = ''; APP.render(); APP.refresh(true);
+  };
+  APP.forms.setup = (f) => {
+    const btn = f.querySelector('button[type=submit]'); btn.disabled = true;
+    const d = APP.formData(f); d.appUrl = APP.homeUrl();
+    APP.api('setup', d).then(r => { APP.signedIn(r); APP.state.setupInfo = null; APP.cleanUrl(d.mode === 'espn' ? '#commish/espn' : '#commish'); APP.refresh(); }).catch(e => { APP.toast(e.message); btn.disabled = false; });
+  };
+
+  // ---- My settings
+  APP.views.settings = () => {
+    const me = APP.state.me, team = APP.myTeam(), b = APP.state.boot, s = APP.settings(), p = APP.prefs(), np = me.prefs || {};
+    const kinds = [['trades', 'Trade offers and results'], ['waivers', 'My waiver claim results'], ['lineup', 'A starter of mine is out or on a bye'], ['draft', 'My draft pick is up'], ['weekly', 'Weekly summary'], ['news', 'Announcements from the commissioner'], ['dms', 'Direct messages to my team'], ['board', 'Message board posts and replies'], ['league', 'Every move anyone makes']];
+    const dflt = { trades: [1, 1], waivers: [1, 1], lineup: [1, 1], draft: [0, 1], weekly: [1, 0], news: [1, 1], dms: [1, 1], board: [0, 1], league: [0, 0] };
+    const on = (ch, k) => { const v = (np[ch] || {})[k]; return v == null ? !!dflt[k][ch === 'email' ? 0 : 1] : !!v; };
+    const pushOn = !!(np.push && np.push.on);
+    const look = '<h2>Text Size and Look</h2><div class="card form"><div class="field"><span>Text size</span><div class="seg">' + [['normal', 'Normal'], ['large', 'Large'], ['larger', 'Larger']].map(o => '<button type="button" data-act="setSize" data-v="' + o[0] + '" aria-pressed="' + ((p.textSize || s.brand.textSize || 'normal') === o[0]) + '">' + o[1] + '</button>').join('') + '</div><small>Makes everything bigger on this device, so nothing gets cramped.</small></div>' +
+      '<div class="field"><span>Light or dark</span><div class="seg">' + [['auto', 'Automatic'], ['light', 'Light'], ['dark', 'Dark']].map(o => '<button type="button" data-act="setTheme" data-v="' + o[0] + '" aria-pressed="' + ((p.theme || 'auto') === o[0]) + '">' + o[1] + '</button>').join('') + '</div></div>' +
+      '<label class="check" style="margin:4px 0 0"><input type="checkbox" data-change="setMotion"' + (p.still ? ' checked' : '') + '><span>Keep Top Scores from moving on its own</span></label></div>';
+    return '<h1>My Settings</h1><p class="lede">Signed in as ' + U.esc(me.name) + '</p>' + look +
+      (team ? '<h2>My Team</h2><div class="card form"><div style="display:flex;gap:14px;align-items:center;margin-bottom:12px">' + APP.logo(team, 'lg') + '<button class="btn" data-act="teamLogo">Change the logo</button></div>' +
+        '<form data-form="teamName"><label class="field"><span>Team name</span><input class="input" name="name" value="' + U.esc(APP.team(team).name) + '" maxlength="40" required></label><button class="btn gold" type="submit">Save the name</button></form></div>' : '') +
+      '<h2>Notifications</h2><div class="card form">' + (s.notify.email ? '<h3 style="margin-top:0">Email me about</h3>' + (me.email ? '' : '<p class="muted">Add your email address below to get emails.</p>') + kinds.map(k => '<label class="check"><input type="checkbox" data-change="pref" data-ch="email" data-k="' + k[0] + '"' + (on('email', k[0]) ? ' checked' : '') + '><span>' + k[1] + '</span></label>').join('') : '<p class="muted">This league doesn’t send emails right now.</p>') +
+      (s.notify.push ? '<h3>Phone notifications</h3><label class="check"><input type="checkbox" data-change="pushOn"' + (pushOn ? ' checked' : '') + '><span><b>Send notifications to my phone</b><br><span class="muted small">Uses the free ntfy app. No account needed.</span></span></label>' +
+        (pushOn ? APP.ntfySteps(np.push.topic, s) + kinds.map(k => '<label class="check"><input type="checkbox" data-change="pref" data-ch="push" data-k="' + k[0] + '"' + (on('push', k[0]) ? ' checked' : '') + '><span>' + k[1] + '</span></label>').join('') + '<button class="btn" data-act="testPush">Send me a test</button>' : '') : '') + '</div>' +
+      '<h2>Me</h2><form data-form="profile" class="card form">' + '<label class="field"><span>Name</span><input class="input" name="name" value="' + U.esc(me.name) + '" required></label><label class="field"><span>Username</span><input class="input" name="username" value="' + U.esc(me.username) + '" required autocapitalize="none"></label>' +
+      '<label class="field"><span>Email</span><input class="input" name="email" type="email" value="' + U.esc(me.email) + '"><small>For a forgotten password and the emails you pick.</small></label><button class="btn gold" type="submit">Save</button></form>' +
+      '<h2>Password</h2><form data-form="pw" class="card form">' + field('old', 'Current password', 'password', ' autocomplete="current-password" required') + field('password', 'New password (at least 6 characters)', 'password', ' autocomplete="new-password" required minlength="6"') + '<button class="btn gold" type="submit">Change my password</button></form>' +
+      '<div class="btns" style="margin-top:20px"><a class="btn" href="#install">Put the App on Your Phone</a><button class="btn" data-act="signOut">Sign Out</button></div>';
+  };
+  // How to set up ntfy, with links that open the app on the phone
+  APP.ntfySteps = (topic, s) => {
+    const server = String(s.notify.ntfyServer || 'https://ntfy.sh').replace(/\/+$/, ''), web = server + '/' + topic;
+    return '<div class="notice"><b>Two steps:</b><ol style="margin:8px 0 0;padding-left:20px"><li>Install the free <b>ntfy</b> app: <a href="https://apps.apple.com/app/ntfy/id1625396347" target="_blank" rel="noopener">iPhone</a> or <a href="https://play.google.com/store/apps/details?id=io.heckel.ntfy" target="_blank" rel="noopener">Android</a>.</li>' +
+      '<li>Open ntfy, tap <b>+</b>, and type this exactly (it’s private to you): <br><code style="font-size:1.05rem;user-select:all">' + U.esc(topic) + '</code>' + (server !== 'https://ntfy.sh' ? '<br>Use the server ' + U.esc(server) : '') + '</li></ol><p class="small muted">On a computer you can also open <a href="' + U.esc(web) + '" target="_blank" rel="noopener">this page</a> to get notifications in the browser. Tapping a notification opens this app.</p></div>';
+  };
+  APP.actions.setTheme = (el) => APP.setPrefs({ theme: el.getAttribute('data-v') }) || APP.render();
+  APP.actions.setSize = (el) => APP.setPrefs({ textSize: el.getAttribute('data-v') }) || APP.render();
+  APP.actions.setMotion = (el) => APP.setPrefs({ still: el.checked }) || APP.render();
+  APP.actions.pref = (el) => { const pr = {}; pr[el.getAttribute('data-ch')] = {}; pr[el.getAttribute('data-ch')][el.getAttribute('data-k')] = el.checked; APP.api('prefs', { prefs: pr }).then(r => { APP.state.me = r.me; APP.save('me', r.me); APP.toast('Saved.'); }).catch(e => APP.toast(e.message)); };
+  APP.actions.pushOn = (el) => APP.api('prefs', { prefs: { push: { on: el.checked } } }).then(r => { APP.state.me = r.me; APP.save('me', r.me); APP.render(); }).catch(e => APP.toast(e.message));
+  APP.actions.testPush = (el) => APP.run(el, 'testPush', {}, false).then(r => APP.toast(r.message)).catch(() => {});
+  APP.forms.profile = (f) => APP.api('profile', APP.formData(f)).then(r => { APP.state.me = r.me; APP.save('me', r.me); APP.toast('Saved.'); APP.refresh(true); }).catch(e => APP.toast(e.message));
+  APP.forms.pw = (f) => APP.api('password', APP.formData(f)).then(() => { APP.toast('Password changed.'); f.reset(); }).catch(e => APP.toast(e.message));
+  APP.forms.teamName = (f) => APP.run(f.querySelector('button'), 'team', { team: APP.myTeam(), name: f.name.value }, 'Saved.');
+  APP.actions.teamLogo = () => APP.logoPicker(APP.team(APP.myTeam()).logo, APP.team(APP.myTeam()).name, (logo) => APP.run(null, 'team', { team: APP.myTeam(), logo }, 'Logo saved.'));
+
+  // ---- Picking a logo: letters, an emoji, one of the icons, or a link to a picture
+  APP.logoPicker = (current, name, save) => {
+    const s = APP.settings(), lg = Object.assign({ type: 'initials', value: B.initials(name), color: s.brand.color }, current || {});
+    const draw = () => {
+      const prev = '<img class="tl lg" id="lgPrev" alt="" src="' + U.esc(B.dataUrl(lg, s.brand.color)) + '">';
+      const colors = '<div class="chips">' + B.COLORS.map(c => '<button class="chip" style="background:' + c + ';border-color:' + c + ';width:40px" aria-label="Color ' + c + '" data-c="' + c + '"' + (lg.color === c ? ' aria-pressed="true"' : '') + '></button>').join('') + '</div>';
+      const tabs = '<div class="seg">' + [['initials', 'Letters'], ['emoji', 'Emoji'], ['preset', 'Icons'], ['url', 'Picture']].map(t => '<button data-t="' + t[0] + '" aria-pressed="' + (lg.type === t[0] || (lg.type === 'mark' && t[0] === 'preset')) + '">' + t[1] + '</button>').join('') + '</div>';
+      let body = '';
+      if (lg.type === 'initials') body = '<label class="field"><span>Letters (1 to 3)</span><input class="input" id="lgText" maxlength="3" value="' + U.esc(lg.value) + '"></label>' + colors;
+      if (lg.type === 'emoji') body = '<div class="chips" style="flex-wrap:wrap">' + B.EMOJI.map(e => '<button class="chip" data-e="' + e + '" aria-pressed="' + (lg.value === e) + '" style="font-size:1.4rem">' + e + '</button>').join('') + '</div>' + colors;
+      if (lg.type === 'preset' || lg.type === 'mark') body = '<div class="chips" style="flex-wrap:wrap">' + Object.keys(B.marks()).map(n => ['mark', n]).concat(B.ICON_NAMES.map(n => ['preset', n])).map(x => '<button class="chip" data-i="' + x[1] + '" data-k="' + x[0] + '" aria-pressed="' + (lg.value === x[1]) + '" style="padding:4px"><img alt="' + x[1] + '" width="40" height="40" src="' + U.esc(B.dataUrl({ type: x[0], value: x[1], color: lg.color || s.brand.color })) + '"></button>').join('') + '</div>' + colors;
+      if (lg.type === 'url') body = '<label class="field"><span>Link to a picture</span><input class="input" id="lgUrl" placeholder="https://" value="' + U.esc(lg.value && /^https/.test(lg.value) ? lg.value : '') + '"><small>Find a picture online, right-click (or press and hold) it, choose "Copy image address", and paste it here. Square pictures look best.</small></label>';
+      const d = APP.dialog('Pick a logo', '<div style="display:flex;justify-content:center;margin:0 0 12px">' + prev + '</div>' + tabs + body + '<button class="btn gold block" id="lgSave">Save</button>', { noFocus: true });
+      d.querySelectorAll('[data-t]').forEach(x => { x.onclick = () => { lg.type = x.getAttribute('data-t'); lg.value = lg.type === 'initials' ? B.initials(name) : lg.type === 'emoji' ? B.EMOJI[0] : lg.type === 'preset' ? 'trophy' : ''; draw(); }; });
+      d.querySelectorAll('[data-c]').forEach(x => { x.onclick = () => { lg.color = x.getAttribute('data-c'); draw(); }; });
+      d.querySelectorAll('[data-e]').forEach(x => { x.onclick = () => { lg.value = x.getAttribute('data-e'); draw(); }; });
+      d.querySelectorAll('[data-i]').forEach(x => { x.onclick = () => { lg.type = x.getAttribute('data-k'); lg.value = x.getAttribute('data-i'); draw(); }; });
+      const t = d.querySelector('#lgText'); if (t) t.oninput = () => { lg.value = t.value.toUpperCase(); d.querySelector('#lgPrev').src = B.dataUrl(lg, s.brand.color); };
+      const u = d.querySelector('#lgUrl'); if (u) u.oninput = () => { lg.value = u.value.trim(); if (/^https:\/\//.test(lg.value)) d.querySelector('#lgPrev').src = lg.value; };
+      d.querySelector('#lgSave').onclick = () => { try { const clean = B.cleanImage(lg); APP.closeDialog(); save(clean); } catch (e) { APP.toast(e.message); } };
+    };
+    draw();
+  };
+
+  // ---- Putting the app on the home screen
+  APP.views.install = () => {
+    const ios = /iPhone|iPad|iPod/.test(navigator.userAgent), android = /Android/.test(navigator.userAgent);
+    const iosSteps = '<h2>iPhone or iPad</h2><ol class="card form" style="padding-left:34px"><li>Open this page in <b>Safari</b> (the compass icon).</li><li>Tap the <b>Share</b> button (a square with an arrow pointing up) at the bottom of the screen.</li><li>Scroll down and tap <b>Add to Home Screen</b>.</li><li>Tap <b>Add</b> in the top right corner.</li></ol>';
+    const andSteps = '<h2>Android</h2><ol class="card form" style="padding-left:34px"><li>Open this page in <b>Chrome</b>.</li><li>Tap the <b>three dots</b> in the top right corner.</li><li>Tap <b>Add to Home screen</b> (or <b>Install app</b>).</li><li>Tap <b>Add</b> or <b>Install</b>.</li></ol>';
+    return '<h1>Put the App on Your Phone</h1><p class="lede">It takes about 10 seconds, and then the app opens from your home screen like any other app, with the league’s logo.</p>' +
+      (ios ? iosSteps + andSteps : android ? andSteps + iosSteps : iosSteps + andSteps) +
+      '<h2>Computer</h2><p class="card form">Bookmark this page. In Chrome or Edge you can also click the install icon at the right end of the address bar.</p>';
+  };
+})();
+
+;
+/*
+ * The app, part 10: the commissioner. Every league setting (drawn from the settings list, so new settings appear
+ * here on their own), teams and divisions, managers (invite links, making logins, temporary passwords), fix-it tools
+ * (moves for any team, lineups after the fact, undo, waivers now, re-score a week, the schedule), money payments,
+ * a message to everyone, ESPN (import a league and the trial-run mirror), and how the league is running.
+ */
+(function () {
+  const LH = window.LH, U = LH.util, APP = window.APP, S = LH.settings;
+  const st = APP.state;
+
+  APP.views.commish = (sec) => {
+    if (!APP.isCommish()) return '<h1>Commissioner</h1><div class="card form">Only the commissioner can see this.</div>';
+    const s = APP.settings();
+    if (sec && S.SECTIONS.some(x => x.id === sec)) return APP.views.commishSection(sec);
+    if (sec && APP.views['c_' + sec]) return APP.views['c_' + sec]();
+    const item = (go, title, sub) => '<a class="item two" href="' + (go.charAt(0) === '#' ? go : '#commish/' + go) + '"><div><div class="tn">' + U.esc(title) + '</div><div class="t2">' + U.esc(sub) + '</div></div>' + APP.icon('chev', 'go') + '</a>';
+    return '<h1>Commissioner Tools</h1><p class="lede">Everything about how ' + U.esc(s.league.name) + ' works</p>' +
+      '<h2>League Settings</h2><div class="card list">' + S.SECTIONS.map(x => item(x.id, x.title, x.help || '')).join('') + '</div>' +
+      '<h2>People and Teams</h2><div class="card list">' + item('share', 'Share the App', 'The link for your league, and a short one') + item('teams', 'Teams & Divisions', 'Names, logos and divisions') + item('managers', 'Managers', 'Invite links, logins and passwords') + '</div>' +
+      '<h2>Tools</h2><div class="card list">' + item('moves', 'Fix a Roster or Lineup', 'Add or drop for any team, change a lineup, undo a move') + item('process', 'Waivers & Trades', 'Process claims now, approve trades') +
+      item('games', 'Schedule & Scores', 'Make or change the schedule, re-score a week') + (s.money.enabled ? item('payments', 'Payments', 'Record who has paid') : '') + item('announce', 'Message Everyone', 'Sends to everyone’s email or phone (their choice)') +
+      item('#history', 'League History', 'Add or fix past seasons') + (s.keepers.max ? item('#keepers', 'Keepers', 'See everyone’s picks, set one for a team, close picking') : '') + item('season', 'Start the Next Season', 'Once the season is over: save it and get ready for the draft') + '</div>' +
+      '<h2>Data</h2><div class="card list">' + item('espn', 'ESPN', 'Import an ESPN league, or copy one for a trial run') + item('status', 'How It’s Running', 'Last update, emails left today, the app version') + '</div>';
+  };
+
+  // ---- A settings section, drawn from the settings list
+  const input = (f, v, s) => {
+    const id = 'f_' + f.key.replace(/\./g, '_');
+    const label = '<span>' + U.esc(f.label) + '</span>', help = f.help ? '<small>' + U.esc(f.help) + '</small>' : '';
+    switch (f.type) {
+      case 'text': return '<label class="field">' + label + '<input class="input" name="' + f.key + '" value="' + U.esc(v) + '"' + (f.max ? ' maxlength="' + f.max + '"' : '') + '>' + help + '</label>';
+      case 'longtext': return '<label class="field">' + label + '<textarea class="input" name="' + f.key + '">' + U.esc(v) + '</textarea>' + help + '</label>';
+      case 'number': case 'money': return '<label class="field">' + label + '<input class="input" name="' + f.key + '" type="number" inputmode="decimal" step="' + (f.type === 'money' ? '0.01' : '1') + '" value="' + U.esc(v) + '"' + (f.min != null ? ' min="' + f.min + '"' : '') + (f.max != null ? ' max="' + f.max + '"' : '') + '>' + help + '</label>';
+      case 'toggle': return '<label class="check"><input type="checkbox" name="' + f.key + '"' + (v ? ' checked' : '') + '><span><b>' + U.esc(f.label) + '</b>' + (f.help ? '<br><span class="muted small">' + U.esc(f.help) + '</span>' : '') + '</span></label>';
+      case 'choice':
+        if (f.options.length > 4) return '<label class="field">' + label + '<select class="input" name="' + f.key + '">' + f.options.map(o => '<option value="' + U.esc(o[0]) + '"' + (String(o[0]) === String(v) ? ' selected' : '') + '>' + U.esc(o[1]) + '</option>').join('') + '</select>' + help + '</label>';
+        return '<div class="field">' + label + f.options.map(o => '<label class="choice"><input type="radio" name="' + f.key + '" value="' + U.esc(o[0]) + '"' + (String(o[0]) === String(v) ? ' checked' : '') + '>' + U.esc(o[1]) + (o[2] ? '<small>' + U.esc(o[2]) + '</small>' : '') + '</label>').join('') + help + '</div>';
+      case 'color': return '<label class="field">' + label + '<div style="display:flex;gap:10px;align-items:center"><input type="color" name="' + f.key + '" value="' + U.esc(v) + '" style="width:64px;height:50px;border:0;background:none"><div class="chips" style="margin:0">' + LH.brand.COLORS.map(c => '<button type="button" class="chip" style="background:' + c + ';width:36px;border-color:' + c + '" data-act="pickColor" data-k="' + f.key + '" data-c="' + c + '" aria-label="' + c + '"></button>').join('') + '</div></div>' + help + '</label>';
+      case 'image': return '<div class="field">' + label + '<div style="display:flex;gap:12px;align-items:center"><img class="tl lg" alt="" src="' + U.esc(LH.brand.dataUrl(v, s.brand.color)) + '"><button type="button" class="btn" data-act="leagueLogo">Change</button></div>' + help + '</div>';
+      case 'datetime': { const d = v ? new Date(v) : null, val = d ? new Date(d.getTime() - d.getTimezoneOffset() * 60000).toISOString().slice(0, 16) : ''; return '<label class="field">' + label + '<input class="input" type="datetime-local" name="' + f.key + '" value="' + val + '">' + help + '</label>'; }
+      case 'slots': return '<div class="field">' + label + '<div class="tiles">' + S.SLOTS.map(sl => '<label class="tile"><small>' + U.esc(S.slotLabel(s, sl.key)) + '</small><input class="input" type="number" min="0" max="10" name="' + f.key + '.' + sl.key + '" value="' + (v[sl.key] || 0) + '"></label>').join('') + '</div>' + help + '</div>';
+      case 'limits': return '<div class="field">' + label + '<div class="tiles">' + S.POSITIONS.map(p => '<label class="tile"><small>' + U.esc(S.posLabel(s, p)) + '</small><input class="input" type="number" min="0" max="20" name="' + f.key + '.' + p + '" value="' + (v[p] || 0) + '"></label>').join('') + '</div>' + help + '</div>';
+      case 'fees': return '<label class="field">' + label + '<input class="input" name="' + f.key + '" value="' + U.esc((v || []).join(', ')) + '" placeholder="50, 40, 30, 20, 10"><small>Dollar amounts separated by commas, round 1 first. ' + U.esc(f.help || '') + '</small></label>';
+      case 'payouts': return '<div class="field">' + label + '<label class="field"><small>Super Bowl places, percent each, separated by commas (1st first)</small><input class="input" name="' + f.key + '.champion" value="' + U.esc((v.champion || []).join(', ')) + '"></label><label class="field"><small>Total points places</small><input class="input" name="' + f.key + '.points" value="' + U.esc((v.points || []).join(', ')) + '"></label>' + help + '</div>';
+      case 'scoring': return '<div class="field">' + label + '<button type="button" class="btn" data-act="scoringEdit">Edit points for each stat</button>' + help + '</div>';
+    }
+    return '';
+  };
+  APP.views.commishSection = (id) => {
+    const s = APP.settings(), sec = S.SECTIONS.filter(x => x.id === id)[0];
+    return '<p><a href="#commish">← Commissioner</a></p><h1>' + U.esc(sec.title) + '</h1>' + (sec.help ? '<p class="lede">' + U.esc(sec.help) + '</p>' : '') +
+      '<form data-form="settings" class="card form" data-sec="' + id + '">' + sec.fields.filter(f => !f.advanced || st.showAdvanced).map(f => '<div data-when="' + U.esc(f.when || '') + '"' + (S.visible(s, f) ? '' : ' class="hide"') + '>' + input(f, U.deepGet(s, f.key), s) + '</div>').join('') +
+      '<button class="btn gold block" type="submit">Save</button></form>';
+  };
+  const readForm = (f, secId) => {
+    const sec = S.SECTIONS.filter(x => x.id === secId)[0], s = APP.settings(), changes = {};
+    sec.fields.forEach(fl => {
+      const el = f.elements[fl.key];
+      if (fl.type === 'toggle') changes[fl.key] = !!(el && el.checked);
+      else if (fl.type === 'choice') { const c = f.querySelector('[name="' + fl.key + '"]:checked') || el; if (c) changes[fl.key] = c.value; }
+      else if (fl.type === 'slots') { const o = {}; S.SLOTS.forEach(sl => { o[sl.key] = Number(f.elements[fl.key + '.' + sl.key].value) || 0; }); changes[fl.key] = o; }
+      else if (fl.type === 'limits') { const o = {}; S.POSITIONS.forEach(p => { o[p] = Number(f.elements[fl.key + '.' + p].value) || 0; }); changes[fl.key] = o; }
+      else if (fl.type === 'fees') changes[fl.key] = String(el.value).split(/[,\s]+/).filter(Boolean).map(Number);
+      else if (fl.type === 'payouts') changes[fl.key] = { champion: String(f.elements[fl.key + '.champion'].value).split(/[,\s]+/).filter(Boolean).map(Number), points: String(f.elements[fl.key + '.points'].value).split(/[,\s]+/).filter(Boolean).map(Number) };
+      else if (fl.type === 'datetime') changes[fl.key] = el.value ? new Date(el.value).getTime() : null;
+      else if (fl.type === 'image' || fl.type === 'scoring') return;
+      else if (el) changes[fl.key] = el.value;
+    });
+    return changes;
+  };
+  APP.forms.settings = (f) => APP.run(f.querySelector('button[type=submit]'), 'settings', { changes: readForm(f, f.getAttribute('data-sec')) }, 'Saved.');
+  // Show or hide fields as choices change ("Hours to vote" only when votes are on)
+  document.addEventListener('change', (e) => {
+    const f = e.target.closest('form[data-form="settings"]'); if (!f) return;
+    const changes = readForm(f, f.getAttribute('data-sec')), s = U.clone(APP.settings());
+    Object.keys(changes).forEach(k => U.deepSet(s, k, changes[k]));
+    f.querySelectorAll('[data-when]').forEach(div => { const w = div.getAttribute('data-when'); div.classList.toggle('hide', !!w && !S.visible(s, { when: w })); });
+  });
+  APP.actions.pickColor = (el) => { const inp = document.querySelector('input[name="' + el.getAttribute('data-k') + '"]'); if (inp) inp.value = el.getAttribute('data-c'); };
+  APP.actions.leagueLogo = () => APP.logoPicker(APP.settings().brand.logo, APP.settings().league.name, (logo) => APP.run(null, 'settings', { changes: { 'brand.logo': logo } }, 'Logo saved. It shows everywhere: the app, the tab icon and the home-screen icon.'));
+  APP.actions.scoringEdit = () => {
+    const s = APP.settings(), items = s.scoring.items, groups = U.groupBy(Object.keys(LH.scoring.STATS).map(k => ({ id: k, label: LH.scoring.STATS[k][0], group: LH.scoring.STATS[k][1] })), 'group');
+    APP.dialog('Points for each stat', '<p class="muted">Leave a stat at 0 to ignore it. Negative numbers take points away.</p><form id="scF">' + LH.scoring.GROUPS.filter(g => groups[g]).map(g => '<h3>' + g + '</h3>' + groups[g].map(x =>
+      '<label style="display:flex;gap:10px;align-items:center;margin:6px 0"><span style="flex:1">' + U.esc(x.label) + '</span><input class="input" style="width:110px;min-height:42px" type="number" step="0.01" name="' + x.id + '" value="' + (items[x.id] || 0) + '"></label>').join('')).join('') +
+      '<button class="btn gold block" type="submit">Save scoring</button></form>', { noFocus: true });
+    document.getElementById('scF').onsubmit = (e) => { e.preventDefault(); const o = {}; [].forEach.call(e.target.elements, el => { if (el.name && Number(el.value)) o[el.name] = Number(el.value); }); APP.closeDialog(); APP.run(null, 'settings', { changes: { 'scoring.items': o } }, 'Scoring saved. Scores are figured with it from now on.'); };
+  };
+
+  // ---- Share the app: the full link (with the league's Google address in it), a short TinyURL, and how to install
+  APP.views.c_share = () => {
+    const s = APP.settings(), full = APP.homeUrl(), short = s.data.shortUrl || '';
+    const box = (url, label) => '<div class="card form"><p><b>' + label + '</b></p><input class="input" readonly value="' + U.esc(url) + '" onclick="this.select()"><div class="btns"><button class="btn" data-act="cCopy" data-v="' + U.esc(url) + '">Copy</button></div></div>';
+    return '<p><a href="#commish">← Commissioner</a></p><h1>Share the App</h1><p class="lede">Anyone with the link can see scores and standings. Making changes needs a login (send each manager their invite link from Managers).</p>' +
+      box(full, 'Your league’s link') + (short ? box(short, 'Short link') : '') +
+      '<form data-form="cShort" class="card form"><p><b>' + (short ? 'Make a different short link' : 'Make a short link') + '</b></p><p class="muted small">Uses TinyURL (free, no account). Pick a name, or leave it blank for random letters.</p><label class="field"><span>tinyurl.com/</span><input class="input" name="alias" placeholder="ourleague" autocapitalize="none" maxlength="30"></label><button class="btn gold" type="submit">Make the short link</button></form>' +
+      '<p><a href="#install">How to put the app on a phone</a></p>';
+  };
+  APP.actions.cCopy = (el) => { const v = el.getAttribute('data-v'); (navigator.clipboard ? navigator.clipboard.writeText(v) : Promise.reject()).then(() => APP.toast('Copied.'), () => APP.toast('Press and hold the link to copy it.')); };
+  APP.forms.cShort = (f) => APP.run(f.querySelector('button'), 'shortLink', { alias: f.alias.value }, false).then(r => { APP.toast('Made: ' + r.url); return APP.refresh(true); }).catch(() => {});
+
+  // ---- Teams and divisions
+  APP.views.c_teams = () => {
+    const b = APP.state.boot, divs = b.divisions || [];
+    return '<p><a href="#commish">← Commissioner</a></p><h1>Teams & Divisions</h1><form data-form="teams">' +
+      '<h2>Divisions</h2><div class="card form"><label class="field"><span>Division names, separated by commas (leave blank for none)</span><input class="input" name="divs" value="' + U.esc(divs.map(d => d.name).join(', ')) + '"></label></div>' +
+      '<h2>Teams</h2>' + b.teams.map(t => '<div class="card form"><div style="display:flex;gap:12px;align-items:center;margin-bottom:10px">' + APP.logo(t.id, 'lg') + '<button type="button" class="btn sm" data-act="cTeamLogo" data-id="' + t.id + '">Logo</button></div>' +
+        '<label class="field"><span>Name</span><input class="input" name="name_' + t.id + '" value="' + U.esc(t.name) + '" maxlength="40"></label>' +
+        '<label class="field"><span>Short name (up to 4 letters)</span><input class="input" name="abbrev_' + t.id + '" value="' + U.esc(t.abbrev) + '" maxlength="4"></label>' +
+        (divs.length ? '<label class="field"><span>Division</span><select class="input" name="div_' + t.id + '"><option value="">None</option>' + divs.map(d => '<option value="' + d.id + '"' + (t.division === d.id ? ' selected' : '') + '>' + U.esc(d.name) + '</option>').join('') + '</select></label>' : '') + '</div>').join('') +
+      '<button class="btn gold block" type="submit">Save</button></form>';
+  };
+  APP.forms.teams = (f) => {
+    const b = APP.state.boot, names = String(f.divs.value).split(',').map(x => x.trim()).filter(Boolean);
+    const divs = names.map((n, i) => { const old = (b.divisions || []).filter(d => d.name === n)[0]; return { id: old ? old.id : 'd' + (i + 1), name: n }; });
+    const teams = b.teams.map(t => ({ id: t.id, name: f['name_' + t.id].value, abbrev: f['abbrev_' + t.id].value, division: f['div_' + t.id] ? f['div_' + t.id].value : t.division }));
+    APP.run(f.querySelector('button[type=submit]'), 'teams', { divisions: divs, teams }, 'Saved.');
+  };
+  APP.actions.cTeamLogo = (el) => { const id = el.getAttribute('data-id'); APP.logoPicker(APP.team(id).logo, APP.team(id).name, (logo) => APP.run(null, 'teams', { teams: [{ id, logo }] }, 'Logo saved.')); };
+
+  // ---- Managers
+  APP.views.c_managers = () => {
+    if (!st.users) { APP.api('users').then(r => { st.users = r; APP.render(); }).catch(e => APP.toast(e.message)); return '<h1>Managers</h1><div class="loading"><span class="spin"></span></div>'; }
+    const b = APP.state.boot, users = st.users.users;
+    return '<p><a href="#commish">← Commissioner</a></p><h1>Managers</h1><p class="lede">Send each manager their team’s invite link, or make their login for them.</p>' +
+      b.teams.map(t => { const us = users.filter(u => u.teams.indexOf(t.id) > -1);
+        return '<div class="card form"><div style="display:flex;gap:10px;align-items:center">' + APP.logo(t.id) + '<b>' + U.esc(t.name) + '</b></div>' +
+          (us.length ? us.map(u => '<p>' + U.esc(u.name) + ' <span class="muted">(' + U.esc(u.username) + (u.role === 'commish' ? ', commissioner' : '') + ')</span><br><button class="btn sm" data-act="cTemp" data-id="' + u.id + '">Temporary password</button> ' + (u.role !== 'commish' ? '<button class="btn sm" data-act="cRemove" data-id="' + u.id + '">Remove</button>' : '') + '</p>').join('') : '<p class="muted">No manager yet.</p>') +
+          '<div class="btns"><button class="btn sm" data-act="cInvite" data-team="' + t.id + '">Invite link</button><button class="btn sm" data-act="cAddUser" data-team="' + t.id + '">Make a login</button></div></div>'; }).join('');
+  };
+  APP.actions.cInvite = (el) => APP.api('invite', { team: el.getAttribute('data-team') }).then(r => {
+    const home = APP.homeUrl(), link = home + (home.indexOf('?') > -1 ? '&' : '?') + 'join=' + r.code;
+    APP.dialog('Invite link', '<p>Send this to the manager of <b>' + U.esc(APP.team(el.getAttribute('data-team')).name) + '</b>. It works once, for 60 days.</p><input class="input" readonly value="' + U.esc(link) + '" onclick="this.select()"><div class="btns"><button class="btn gold" id="cpy">Copy the link</button></div>');
+    document.getElementById('cpy').onclick = () => { navigator.clipboard.writeText(link).then(() => APP.toast('Copied.')); };
+  }).catch(e => APP.toast(e.message));
+  APP.actions.cAddUser = (el) => {
+    const team = el.getAttribute('data-team');
+    APP.dialog('Make a login', '<form id="auF"><p class="muted">For ' + U.esc(APP.team(team).name) + '. You’ll get a temporary password to give them; they pick their own when they first sign in.</p><label class="field"><span>Their name</span><input class="input" name="name" required></label><label class="field"><span>Username</span><input class="input" name="username" required minlength="3" autocapitalize="none"></label><label class="field"><span>Email (optional)</span><input class="input" name="email" type="email"></label><button class="btn gold block" type="submit">Make the login</button></form>');
+    document.getElementById('auF').onsubmit = (e) => { e.preventDefault(); const d = APP.formData(e.target); d.team = team; APP.api('addUser', d).then(r => { st.users = null; APP.dialog('Login made', '<p>Username: <b>' + U.esc(d.username) + '</b><br>Temporary password: <b style="font-size:1.3rem;user-select:all">' + U.esc(r.password) + '</b></p><p class="muted">Give these to ' + U.esc(d.name) + '. They’ll pick their own password when they sign in.</p>'); APP.render(); }).catch(er => APP.toast(er.message)); };
+  };
+  APP.actions.cTemp = (el) => APP.confirm('Give a temporary password?', 'Their current password stops working, and they’ll pick a new one when they sign in.', 'Yes').then(y => { if (y) APP.api('tempPassword', { uid: el.getAttribute('data-id') }).then(r => APP.dialog('Temporary password', '<p>Give them this: <b style="font-size:1.4rem;user-select:all">' + U.esc(r.password) + '</b></p>')).catch(e => APP.toast(e.message)); });
+  APP.actions.cRemove = (el) => APP.confirm('Remove this manager?', 'They’ll be signed out and can’t sign in again. Their team stays.', 'Remove', true).then(y => { if (y) APP.api('userSet', { uid: el.getAttribute('data-id'), remove: true }).then(() => { st.users = null; APP.render(); }).catch(e => APP.toast(e.message)); });
+
+  // ---- Fix a roster or lineup
+  APP.views.c_moves = () => {
+    const b = APP.state.boot, team = st.cteam || b.teams[0].id, roster = b.rosters[team] || [];
+    return '<p><a href="#commish">← Commissioner</a></p><h1>Fix a Roster or Lineup</h1><p class="lede">These skip waivers, limits and locks, and every one is logged in Activity.</p>' +
+      '<label class="field"><span>Team</span><select class="input" data-change="cTeam">' + b.teams.map(t => '<option value="' + t.id + '"' + (t.id === team ? ' selected' : '') + '>' + U.esc(t.name) + '</option>').join('') + '</select></label>' +
+      '<h2>Roster</h2><div class="rows">' + roster.map(e => { const p = APP.player(e.id); return '<div class="row"><span class="slot">' + U.esc(APP.slot(e.slot)) + '</span><div class="grow"><div class="name">' + U.esc(p.n) + '</div><div class="sub">' + U.esc(APP.pos(p.pos) + ', ' + p.tm) + '</div></div><select class="input" style="width:auto;min-height:40px" data-change="cSlot" data-id="' + e.id + '">' +
+        S.SLOTS.filter(sl => sl.bench || sl.ir || (APP.settings().roster.slots[sl.key] && LH.lineup.fits(p.pos, sl.key))).map(sl => '<option value="' + sl.key + '"' + (sl.key === e.slot ? ' selected' : '') + '>' + U.esc(APP.slot(sl.key)) + '</option>').join('') + '</select><button class="btn sm" data-act="cDrop" data-id="' + e.id + '">Drop</button></div>'; }).join('') + '</div>' +
+      '<form data-form="cAdd" class="card form"><label class="field"><span>Add a player (type a name, then pick)</span><input class="input" name="q" placeholder="Player name"></label><button class="btn" type="submit">Find</button></form>' +
+      '<h2>Undo a move</h2><div class="rows">' + (b.tx || []).filter(t => (t.type === 'add' || t.type === 'claim') && !t.undone).slice(0, 15).map(t => '<div class="row"><div class="grow"><div class="name">' + U.esc(APP.team(t.team).name) + '</div><div class="sub">Added ' + U.esc(t.adds.map(id => APP.player(id).n).join(', ')) + (t.drops.length ? ', dropped ' + U.esc(t.drops.map(id => APP.player(id).n).join(', ')) : '') + '</div></div><button class="btn sm" data-act="cUndo" data-id="' + t.id + '">Undo</button></div>').join('') + '</div>';
+  };
+  APP.actions.cTeam = (el) => { st.cteam = el.value; APP.render(); };
+  APP.actions.cSlot = (el) => { const b = APP.state.boot, team = st.cteam || b.teams[0].id; const roster = b.rosters[team].map(e => ({ id: e.id, slot: Number(e.id) === Number(el.getAttribute('data-id')) ? el.value : e.slot })); APP.run(null, 'commishLineup', { team, roster, note: 'Commissioner changed the lineup' }, 'Lineup changed.'); };
+  APP.actions.cDrop = (el) => { const team = st.cteam || APP.state.boot.teams[0].id, id = Number(el.getAttribute('data-id')); APP.confirm('Drop ' + APP.player(id).n + '?', 'He’ll be a free agent right away.', 'Drop', true).then(y => { if (y) APP.run(null, 'commishMove', { team, adds: [], drops: [id] }, 'Dropped.'); }); };
+  APP.forms.cAdd = (f) => APP.api('players', { q: f.q.value, show: 'all', limit: 10 }).then(r => {
+    const team = st.cteam || APP.state.boot.teams[0].id;
+    APP.dialog('Add to ' + APP.team(team).name, '<div class="rows">' + r.players.map(p => '<div class="row tap" data-act="cAddOne" data-id="' + p.id + '"><div class="grow"><div class="name">' + U.esc(p.n) + '</div><div class="sub">' + U.esc(APP.pos(p.pos) + ', ' + p.tm + (p.status !== 'free' && p.status !== 'waivers' ? ', on ' + APP.team(p.status).name : '')) + '</div></div></div>').join('') + '</div>');
+  }).catch(e => APP.toast(e.message));
+  APP.actions.cAddOne = (el) => { APP.closeDialog(); APP.run(null, 'commishMove', { team: st.cteam || APP.state.boot.teams[0].id, adds: [Number(el.getAttribute('data-id'))], drops: [] }, 'Added.'); };
+  APP.actions.cUndo = (el) => APP.run(el, 'undo', { id: el.getAttribute('data-id') }, 'Undone.');
+
+  APP.views.c_process = () => '<p><a href="#commish">← Commissioner</a></p><h1>Waivers & Trades</h1><div class="card form"><p>Waivers run by themselves every day at ' + ((APP.settings().waivers.hour % 12) || 12) + (APP.settings().waivers.hour < 12 ? ' AM' : ' PM') + ' Eastern. You can run them now.</p><button class="btn gold" data-act="cWaivers">Process waiver claims now</button></div>' +
+    '<p>Trades waiting for you are on the <a href="#trades">Trades</a> page.</p>';
+  APP.actions.cWaivers = (el) => APP.run(el, 'waiversNow', {}, false).then(r => APP.toast(r.results ? U.plural(r.results, 'claim') + ' processed.' : 'No claims were due.')).catch(() => {});
+
+  APP.views.c_games = () => {
+    const b = APP.state.boot;
+    return '<p><a href="#commish">← Commissioner</a></p><h1>Schedule & Scores</h1><div class="card form"><p>Make a new regular-season schedule from the settings (Schedule & Playoffs). This replaces the current one.</p><button class="btn" data-act="cSched">Make a new schedule</button></div>' +
+      '<div class="card form"><p>Re-score a finished week (for example after ESPN corrects a stat).</p><form data-form="cRescore" style="display:flex;gap:10px"><input class="input" name="week" type="number" min="1" max="18" value="' + Math.max(1, (b.week.current || 2) - 1) + '" style="width:100px"><button class="btn" type="submit">Re-score</button></form></div>';
+  };
+  APP.actions.cSched = (el) => APP.confirm('Make a new schedule?', 'This replaces the whole regular-season schedule.', 'Make it', true).then(y => { if (y) APP.run(el, 'schedule', { make: true }, 'New schedule made.'); });
+  APP.forms.cRescore = (f) => APP.run(f.querySelector('button'), 'rescore', { week: Number(f.week.value) }, 'Week re-scored.');
+
+  APP.views.c_payments = () => '<p><a href="#commish">← Commissioner</a></p><h1>Payments</h1><form data-form="cPay" class="card form"><label class="field"><span>Team</span><select class="input" name="team">' + APP.state.boot.teams.map(t => '<option value="' + t.id + '">' + U.esc(t.name) + '</option>').join('') + '</select></label><label class="field"><span>Amount paid (use a minus sign for money paid out to them)</span><input class="input" name="amount" type="number" step="0.01" required></label><label class="field"><span>Note (optional)</span><input class="input" name="note"></label><button class="btn gold block" type="submit">Record it</button></form><p><a href="#money">See the Money page</a></p>';
+  APP.forms.cPay = (f) => APP.run(f.querySelector('button'), 'payment', APP.formData(f), 'Recorded.').then(() => f.reset()).catch(() => {});
+  APP.views.c_announce = () => '<p><a href="#commish">← Commissioner</a></p><h1>Message Everyone</h1><form data-form="cAnn" class="card form"><label class="field"><span>Message</span><textarea class="input" name="text" required maxlength="1000"></textarea><small>Goes by email or phone notification, depending on what each person turned on.</small></label><button class="btn gold block" type="submit">Send</button></form>';
+  APP.forms.cAnn = (f) => APP.run(f.querySelector('button'), 'announce', { text: f.text.value }, 'Sent.').then(() => f.reset()).catch(() => {});
+
+  // ---- ESPN: import a league, and the trial-run mirror
+  APP.views.c_espn = () => {
+    const s = APP.settings();
+    if (!st.mlog) { APP.api('mirror', {}).then(r => { st.mlog = r.log; APP.render(); }).catch(() => { st.mlog = []; }); }
+    return '<p><a href="#commish">← Commissioner</a></p><h1>ESPN</h1><p class="lede">Bring in a league from ESPN: its settings, exact scoring, teams, schedule, rosters and results so far.</p>' +
+      '<form data-form="cEspn" class="card form"><label class="field"><span>ESPN league number</span><input class="input" name="leagueId" inputmode="numeric" value="' + U.esc(s.data.espnLeagueId) + '"><small>In your ESPN league’s web address, the number after <b>leagueId=</b>.</small></label>' +
+      '<details><summary style="cursor:pointer;font-weight:750;margin:6px 0 12px">For a private league: your ESPN cookies</summary><p class="muted small">On a computer, sign in to ESPN fantasy in Chrome. Open the developer tools (View → Developer → Developer Tools), then Application → Cookies → fantasy.espn.com, and copy <b>espn_s2</b> and <b>SWID</b> (with the curly brackets). They’re kept private in the league’s Google account and never shown on the site.</p>' +
+      '<label class="field"><span>espn_s2</span><input class="input" name="s2" autocomplete="off"></label><label class="field"><span>SWID</span><input class="input" name="swid" autocomplete="off"></label></details>' +
+      '<button class="btn" type="submit">Save</button></form>' +
+      '<div class="card form"><p>Import replaces this app’s settings, teams, schedule and rosters with the ESPN league’s.</p><button class="btn gold" data-act="cImport">Import from ESPN</button></div>' +
+      (APP.onEspn() ? '<h2>Copying ESPN</h2><div class="card form"><p>Your league plays on ESPN, so this app copies it by itself: every 10 minutes from 3 hours before each kickoff until the game ends, and every hour otherwise.</p><button class="btn" data-act="cMirrorNow">Copy now</button></div>' :
+      '<h2>Trial Run</h2><div class="card form"><label class="check"><input type="checkbox" data-change="cMirror"' + (s.data.mirror ? ' checked' : '') + '><span><b>Copy the ESPN league as it happens</b><br><span class="muted small">Every 10 minutes from 3 hours before each kickoff until the game ends (hourly otherwise): roster moves and lineups are copied in as each manager, anything this app would have done differently is noted, and final scores are compared with ESPN’s.</span></span></label><button class="btn" data-act="cMirrorNow">Copy now</button></div>') +
+      (st.mlog && st.mlog.length ? '<div class="rows">' + st.mlog.slice(0, 80).map(l => '<div class="row"><div class="grow"><div class="name' + (/diff|blocked|differs/.test(l.kind) ? ' down' : '') + '">' + U.esc(APP.team(l.team).name) + '</div><div class="sub" style="white-space:normal">' + U.esc(l.text) + '</div></div><span class="muted small">' + U.esc(U.when(l.at)) + '</span></div>').join('') + '</div>' : '');
+  };
+  APP.forms.cEspn = (f) => { const d = APP.formData(f); const body = { leagueId: d.leagueId }; if (d.s2) body.s2 = d.s2; if (d.swid) body.swid = d.swid; APP.run(f.querySelector('button'), 'espn', body, 'Saved.'); };
+  APP.actions.cImport = (el) => APP.confirm('Import from ESPN?', 'This replaces the settings, teams, schedule and rosters here with the ESPN league’s.', 'Import').then(y => { if (y) APP.run(el, 'espnImport', {}, false).then(r => APP.toast('Imported: ' + r.done.join(', ') + '.')).catch(() => {}); });
+  APP.actions.cMirror = (el) => APP.run(null, 'mirror', { on: el.checked }, el.checked ? 'The trial run is on.' : 'The trial run is off.');
+  APP.actions.cMirrorNow = (el) => APP.run(el, 'mirror', { run: true }, false).then(r => { st.mlog = r.log; APP.render(); }).catch(() => {});
+
+  APP.views.c_season = () => {
+    const b = APP.state.boot, s = APP.settings(), over = b.week.current == null && Object.keys(b.results || {}).length > 0;
+    return APP.back('#commish', 'Commissioner Tools') + '<h1>Start the ' + (s.league.season + 1) + ' Season</h1><p class="lede">Do this once, after the ' + s.league.season + ' season is over and before the draft</p>' +
+      '<div class="card form"><ol class="cm-steps"><li>The ' + s.league.season + ' season is saved (League History gets its champion and points winners, and everything is kept in the spreadsheet).</li>' +
+      '<li>Rosters empty out. Keepers that teams picked come back when you set up the draft.</li><li>The waiver order, trades and moves start over, and a new schedule is made.</li>' +
+      '<li>The draft order comes from the ' + s.league.season + ' season (' + ({ reverseTotal: 'reverse of total points', reverseStandings: 'reverse of the standings', random: 'random', manual: 'set by you' }[s.draft.order] || s.draft.order) + ').</li></ol>' +
+      (over ? '' : '<p class="err" style="margin-top:12px">The ' + s.league.season + ' season isn’t over yet.</p>') +
+      '<div class="btns"><button class="btn gold" data-act="cNewSeason"' + (over ? '' : ' disabled') + '>Start the ' + (s.league.season + 1) + ' Season</button></div></div>';
+  };
+  APP.actions.cNewSeason = (el) => {
+    const s = APP.settings();
+    APP.confirm('Start the ' + (s.league.season + 1) + ' season?', 'Rosters empty out and a new season begins. The ' + s.league.season + ' season is saved first. This can’t be undone from the app.', 'Start It', true)
+      .then(yes => { if (yes) APP.run(el, 'newSeason', {}).then(() => APP.go('#draft')).catch(() => {}); });
+  };
+  APP.views.c_status = () => {
+    if (!st.cstatus) { APP.api('status').then(r => { st.cstatus = r.status; APP.render(); }).catch(e => APP.toast(e.message)); return '<h1>How It’s Running</h1><div class="loading"><span class="spin"></span></div>'; }
+    const x = st.cstatus, last = x.last || {};
+    return '<p><a href="#commish">← Commissioner</a></p><h1>How It’s Running</h1><div class="tiles"><div class="tile"><b>' + (last.at ? U.esc(U.when(last.at)) : 'Never') + '</b><small>Last automatic update</small></div><div class="tile"><b>' + (last.secs != null ? last.secs + 's' : '–') + '</b><small>How long it took</small></div><div class="tile"><b>' + (x.emailsLeftToday == null ? '–' : x.emailsLeftToday) + '</b><small>Emails left today</small></div></div>' +
+      '<div class="card form"><p><b>Last update did:</b> ' + U.esc((last.done || []).join(', ') || 'nothing') + '</p><p><b>Automatic updates:</b> ' + (x.scheduled ? 'on (every 10 minutes)' : 'off: in the spreadsheet, use League → Set up') + '</p><p><b>Version:</b> ' + U.esc(x.version) + '</p><p class="muted small">Code last loaded from GitHub: ' + U.esc(x.codeFrom || 'not yet') + '</p></div>';
+  };
+})();

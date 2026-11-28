@@ -1,0 +1,141 @@
+# Every Setting
+
+The commissioner changes these in the app: **More → Commissioner**, then a section under League Settings. Every change takes effect right away. This page is made from the app itself, so it always matches.
+
+## League
+
+The basics.
+
+| Setting | What it Does | Starts as |
+| --- | --- | --- |
+| League name |  | My League |
+| Where your league plays | Choices: Right here (Draft, lineups, waivers, trades and scoring all happen in this app. NFL stats come from ESPN, but nobody needs an ESPN account); On ESPN, with this app alongside (Your league keeps playing on ESPN. This app shows scores, standings and extras like money and history). | Right here |
+| Season |  | 2026 |
+| New week starts on | After the last game of the week. Waivers and lineups move to the next week then. Choices: Sunday; Monday; Tuesday; Wednesday; Thursday; Friday; Saturday. | Tuesday |
+| At |  | 3:00 AM |
+| The title game is called | Shown in League History, like “Super Bowl” or “Championship.” | Championship |
+| Year the league started | For League History. Leave 0 if you’d rather not say. | 0 |
+
+## Look & Branding
+
+Your logo and colors show everywhere: the app, the browser tab, the home-screen icon and notifications.
+
+| Setting | What it Does | Starts as |
+| --- | --- | --- |
+| League logo | Pick one, or paste a link to a picture (a square picture works best). | the football logo |
+| Home-screen name | The short name under the icon on phones. Leave blank to use the league name. | blank |
+| Main color |  | #2f81f7 |
+| Light or dark | Each person can change this for themselves. Choices: Match the phone or computer; Always dark; Always light. | Match the phone or computer |
+| Text size | The starting size. Each person can change this for themselves. Choices: Normal; Large; Larger. | Normal |
+| Team defense is called | Choices: D/ST; DEF. | D/ST |
+| Show managers as | Choices: Full names; First name and last initial; Team names only. | First name and last initial |
+| Show win probability |  | on |
+| Keep showing last week until | After the week ends, This Week keeps showing the finished week for a while so everyone can see the results. | off |
+| Day | Choices: Sunday; Monday; Tuesday; Wednesday; Thursday; Friday; Saturday. | Tuesday |
+| Time |  | 5:00 PM |
+
+## Rosters & Lineups
+
+| Setting | What it Does | Starts as |
+| --- | --- | --- |
+| Lineup spots | FLEX takes a RB, WR or TE. OP (sometimes called Superflex) takes a QB, RB, WR or TE. | 1 QB, 2 RB, 2 WR, 1 TE, 1 FLEX, 1 D/ST, 1 K, 7 Bench, 1 IR |
+| Most players allowed at each position | 0 means no limit. | no limits |
+| Who can go on IR | Choices: Players marked Out, IR or Suspended; Only players on IR. | Players marked Out, IR or Suspended |
+| When players lock | Choices: Each player locks when his own game starts; Everyone locks when the week’s first game starts. | Each player locks when his own game starts |
+| Let managers turn on automatic lineups | The app sets their best lineup by projection before each game, skipping players who are out or on a bye. | on |
+| Bench counts (best possible lineup) | In those weeks lineups set themselves: during the week by projection, and at the end the best possible lineup counts, so a bench player who outscores a starter at a spot he can fill takes that spot. Choices: Never: the lineup you set is what counts; In the playoffs; All season. | Never: the lineup you set is what counts |
+
+## Scoring
+
+| Setting | What it Does | Starts as |
+| --- | --- | --- |
+| Scoring | Choices: Standard (No points for catches); Half PPR (Half a point per catch); PPR (A point per catch); Custom (Set every number yourself). | Standard |
+| Points for each stat | Every stat ESPN tracks. Leave a stat at 0 to ignore it. | Standard (see the Scoring page in the app) |
+
+## Schedule & Playoffs
+
+| Setting | What it Does | Starts as |
+| --- | --- | --- |
+| Regular season weeks |  | 14 |
+| First week (NFL week) |  | 1 |
+| Matchups | Choices: Everyone plays everyone, in a random order; Play your division twice. | Everyone plays everyone, in a random order |
+| Extra game against the league median | Each week you also get a win if you beat half the league’s scores. | off |
+| Standings ties are broken by | Choices: Total points; Head-to-head record, then total points; Division record, then total points. | Total points |
+| Playoff teams |  | 6 |
+| Weeks per playoff round | Choices: One; Two (scores add up). | One |
+| Top seeds get a bye | Only matters when the number of playoff teams isn’t 2, 4, 8 or 16. | on |
+| Re-seed after each round | The best remaining seed always plays the worst. | off |
+| Division winners get the top seeds |  | off |
+| Third-place game |  | on |
+| Teams out of the playoffs still get a matchup | Just for fun. Points still count toward total points either way. | on |
+| A tied playoff game goes to | Choices: The higher seed; The team with more bench points. | The higher seed |
+
+## Waivers & Free Agents
+
+| Setting | What it Does | Starts as |
+| --- | --- | --- |
+| Who gets a player when two teams want him | Choices: Waiver order (Starts in reverse draft order. Whoever gets a player moves to the back of the line); Reverse standings each week (Each week the order resets to the reverse of the standings. Whoever gets a player moves to the back for the rest of the week); Blind bidding (FAAB) (Each team has a budget for the season. The highest bid wins). | Waiver order |
+| Bidding budget for the season |  | $100 |
+| Allow $0 bids |  | on |
+| Days a dropped player stays on waivers |  | 2 |
+| Waivers are processed at | Eastern time. | 3:00 AM |
+| Free agents go on waivers once their game starts | So nobody can pick up a player after he’s already scored. | on |
+| Bye-week drop protection for K and D/ST | If you drop your kicker or defense during their bye week, you get first priority to pick them back up for the following week. | off |
+| Most pickups per week | 0 means no limit. | 0 |
+| Most pickups per season | 0 means no limit. | 0 |
+
+## Trades
+
+| Setting | What it Does | Starts as |
+| --- | --- | --- |
+| Allow trades |  | on |
+| After a trade is accepted | Choices: It goes through right away; The commissioner approves it; The league can vote to veto it. | It goes through right away |
+| Hours to vote |  | 24 |
+| Votes needed to veto |  | 4 |
+| Trade deadline (last week trades are allowed) | 0 means no deadline. | 0 |
+
+## Draft & Keepers
+
+| Setting | What it Does | Starts as |
+| --- | --- | --- |
+| Draft type | Choices: Snake (The order flips every round); Same order every round; Snake with a third-round flip (Like snake, but round 3 goes in the same order as round 2); Auction (Everyone bids on players with a budget). | Snake |
+| Draft date and time |  | blank |
+| How you draft | Choices: Live in the app (Everyone picks from their phone or computer); In person (The commissioner types in each pick). | Live in the app |
+| Seconds per pick | 0 means no clock. When the clock runs out, the app picks the best available player. | 90 |
+| Auction budget |  | $200 |
+| Draft order | Choices: Random; Set by the commissioner; Reverse of last season’s standings; Reverse of last season’s total points. | Random |
+| Keepers per team | 0 means no keepers. | 0 |
+| A keeper uses the team’s pick in | Choices: The round he was drafted in last year; One round earlier than last year; The first round; The last round; No pick: keepers are extra. | The round he was drafted in last year |
+| Undrafted keepers count as round |  | 10 |
+| A team can’t keep the same player two years in a row | Another team can still keep him (as if he went in round 1). | off |
+
+## Money
+
+Optional. Entry fees, fees for pickups and trades, prizes, and who has paid.
+
+| Setting | What it Does | Starts as |
+| --- | --- | --- |
+| Track money |  | off |
+| Entry fee |  | $0 |
+| Keeper fee by last year’s round | Round 1 first. A player kept last year counts as round 1. | none |
+| Free pickups per team |  | 0 |
+| Fee per pickup after that |  | $0 |
+| Fee per trade (each team) |  | $0 |
+| Weekly high score prize | Ties split it. | $0 |
+| Keeper, pickup and trade fees go to | Choices: The prize pot (Split by the prize percentages below); The two winners (Half to the champion and half to the total points winner). | The prize pot |
+| Prizes | Percent of what’s left after weekly prizes. Super Bowl places, then total points places. | Super Bowl 60/30/10% |
+
+## Notifications
+
+| Setting | What it Does | Starts as |
+| --- | --- | --- |
+| Send emails | Each person picks which emails they want. Google allows about 100 emails a day. | on |
+| Test mode: send every email to the commissioner instead |  | off |
+| Offer phone notifications (ntfy app) | Free. Each person turns them on in their settings. | on |
+| ntfy server |  | https://ntfy.sh |
+
+## House Rules
+
+| Setting | What it Does | Starts as |
+| --- | --- | --- |
+| Anything else | Shown at the end of the rules page. One rule per line. | blank |
