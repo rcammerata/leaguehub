@@ -39,7 +39,7 @@
   };
   A.checkUsername = (doc, username, uid) => {
     const u = String(username || '').trim();
-    if (!/^[A-Za-z0-9._ -]{3,30}$/.test(u)) fail('Usernames are 3 to 30 letters or numbers (dots, dashes and spaces are fine).');
+    if (!/^[A-Za-z0-9._ -]{3,30}$/.test(u)) fail('Usernames are 3 to 30 letters or numbers (dots, dashes, and spaces are fine).');
     const other = A.findByLogin(doc, u);
     if (other && other.id !== uid) fail('Someone already has that username.');
     return u;

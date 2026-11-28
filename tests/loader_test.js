@@ -40,7 +40,7 @@ check('No League menu: running lhSetup in the Apps Script editor gets things rea
   const logs = []; const realLog = console.log; console.log = (...a) => logs.push(a.join(' '));
   try { L.lhSetup(); } finally { console.log = realLog; g.SpreadsheetApp.getUi = realUi; }
   assert.ok(g.__.props.LH_SHEET_ID, 'the spreadsheet is remembered');
-  assert.match(logs.join('\n'), /Go back to the spreadsheet tab, reload it, and click League, then Set up/);
+  assert.match(logs.join('\n'), /Go back to the spreadsheet tab, reload it, and click League, then Set Up/);
   if (!SRC.needsToken) assert.strictEqual(g.__.triggers.length, 1, 'the 10-minute job is scheduled');
 });
 check('the menu’s functions do nothing when called from outside the spreadsheet (like the app page)', () => {
@@ -90,7 +90,7 @@ check('GitHub down and the cache empty: the copy in the spreadsheet is used', ()
   const b = JSON.parse(L.doGet({ parameter: { a: 'boot' } }).getContent()); assert.ok(b.ok, b.error);
   githubDown = false;
 });
-check('"Get the app link" shows the app and the Google address', () => {
+check('"Get the App Link" shows the app and the Google address', () => {
   alerts.length = 0; L.lhLink();
   // an edition whose Google web app serves the app itself: that address is the app
   if (global.LH.APP_PAGE) assert.match(alerts.join(''), /league’s app[\s\S]*macros\/s\/AKfycbTEST123\/exec/);

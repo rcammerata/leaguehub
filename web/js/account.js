@@ -7,11 +7,11 @@
   const LH = window.LH, U = LH.util, APP = window.APP, B = LH.brand;
   const field = (name, label, type, extra) => '<label class="field"><span>' + label + '</span><input class="input" name="' + name + '" type="' + (type || 'text') + '"' + (extra || '') + '></label>';
 
-  APP.views.connect = () => '<h1>Welcome</h1><p class="lede">This app isn’t connected to a league yet. Open the link your commissioner sent you.</p>' +
-    ((APP.C.product || {}).docsUrl ? '<div class="card form"><p><b>Starting a league?</b> It’s free and takes about 10 minutes with a Google account.</p><a class="btn gold" href="' + U.esc(APP.C.product.docsUrl) + '">How to set it up</a></div>' : '');
+  APP.views.connect = () => APP.title('Welcome') + '<p class="sub intro">This app isn’t connected to a league yet. Open the link your commissioner sent you.</p>' +
+    ((APP.C.product || {}).docsUrl ? '<div class="card form"><p><b>Starting a league?</b> It’s free and takes about 10 minutes with a Google account.</p><a class="btn gold" href="' + U.esc(APP.C.product.docsUrl) + '">How to Set it Up</a></div>' : '');
   APP.views.login = () => {
     if (APP.param('join')) return APP.views.join(APP.param('join'));
-    return '<h1>Sign In</h1><p class="lede">Use the username and password you made. New here? Open the invite link from your commissioner</p>' +
+    return APP.title('Sign In') + '<p class="sub intro">Use the username and password you made. New here? Open the invite link from your commissioner.</p>' +
       '<form data-form="login" class="card form">' + field('login', 'Username or email', 'text', ' autocomplete="username" autocapitalize="none" required') + field('password', 'Password', 'password', ' autocomplete="current-password" required') +
       '<label class="check"><input type="checkbox" name="keep" value="1" checked><span>Keep me signed in on this device<small>Turn this off on a shared or public computer.</small></span></label>' +
       '<button class="btn gold block" type="submit">Sign In</button></form><p><a class="link" href="#forgot">Forgot your password?</a></p>';
@@ -21,8 +21,8 @@
     code = code || APP.route().args[0] || APP.param('join');
     if (!APP.state.joinTeam && !APP.state.joinAsked) { APP.state.joinAsked = true; APP.api('invitedTeam', { code }).then(r => { APP.state.joinTeam = r.team; APP.render(); }).catch(e => { APP.state.joinTeam = '!' + e.message; APP.render(); }); }
     const t = APP.state.joinTeam || '';
-    if (t[0] === '!') return '<h1>Join the League</h1><div class="err">' + U.esc(t.slice(1)) + '</div>';
-    return '<h1>Join the League</h1><p class="lede">' + (t ? 'You’re taking over <b>' + U.esc(t) + '</b>. ' : '') + 'Make a login you’ll remember.</p><form data-form="join" class="card form"><input type="hidden" name="code" value="' + U.esc(code) + '">' +
+    if (t[0] === '!') return APP.title('Join the League') + '<div class="err">' + U.esc(t.slice(1)) + '</div>';
+    return APP.title('Join the League') + '<p class="sub intro">' + (t ? 'You’re taking over <b>' + U.esc(t) + '</b>. ' : '') + 'Make a login you’ll remember.</p><form data-form="join" class="card form"><input type="hidden" name="code" value="' + U.esc(code) + '">' +
       field('name', 'Your name', 'text', ' autocomplete="name" required') + field('username', 'Pick a username', 'text', ' autocomplete="username" autocapitalize="none" required minlength="3"') +
       field('password', 'Pick a password (at least 6 characters)', 'password', ' autocomplete="new-password" required minlength="6"') +
       '<label class="field"><span>Email (optional)</span><input class="input" name="email" type="email" autocomplete="email"><small>Only used for a forgotten password and the emails you choose.</small></label>' +
@@ -30,11 +30,11 @@
   };
   APP.forms.join = (f) => { const btn = f.querySelector('button'); btn.disabled = true; APP.api('join', APP.formData(f)).then(r => { APP.signedIn(r); APP.cleanUrl('#home'); APP.refresh(); }).catch(e => { APP.toast(e.message); btn.disabled = false; }); };
   APP.views.forgot = () => APP.state.resetFor ?
-    '<h1>Reset Your Password</h1><p class="lede">Type the 6-digit code from the email and a new password.</p><form data-form="reset" class="card form"><input type="hidden" name="login" value="' + U.esc(APP.state.resetFor) + '">' + field('code', 'Code', 'text', ' inputmode="numeric" required') + field('password', 'New password', 'password', ' autocomplete="new-password" required minlength="6"') + '<button class="btn gold block" type="submit">Save and sign in</button></form>' :
-    '<h1>Forgot Your Password?</h1><p class="lede">If your account has an email address, we’ll send you a code. If not, your commissioner can give you a temporary password.</p><form data-form="forgot" class="card form">' + field('login', 'Username or email', 'text', ' autocapitalize="none" required') + '<button class="btn gold block" type="submit">Send me a code</button></form><p><a href="#login">Back to sign in</a></p>';
+    APP.title('Reset Your Password') + '<p class="sub intro">Type the 6-digit code from the email and a new password.</p><form data-form="reset" class="card form"><input type="hidden" name="login" value="' + U.esc(APP.state.resetFor) + '">' + field('code', 'Code', 'text', ' inputmode="numeric" required') + field('password', 'New password', 'password', ' autocomplete="new-password" required minlength="6"') + '<button class="btn gold block" type="submit">Save and Sign In</button></form>' :
+    APP.title('Forgot Your Password?') + '<p class="sub intro">If your account has an email address, we’ll send you a code. If not, your commissioner can give you a temporary password.</p><form data-form="forgot" class="card form">' + field('login', 'Username or email', 'text', ' autocapitalize="none" required') + '<button class="btn gold block" type="submit">Send Me a Code</button></form><p><a class="link" href="#login">Back to Sign In</a></p>';
   APP.forms.forgot = (f) => APP.api('forgot', APP.formData(f)).then(r => { APP.toast(r.message); if (/on its way/.test(r.message)) { APP.state.resetFor = f.login.value; APP.render(); } }).catch(e => APP.toast(e.message));
   APP.forms.reset = (f) => APP.api('reset', APP.formData(f)).then(r => { APP.signedIn(r); APP.state.resetFor = null; APP.refresh(); APP.go('#home'); }).catch(e => APP.toast(e.message));
-  APP.views.mustChange = () => '<h1>Pick a New Password</h1><p class="lede">You signed in with a temporary password. Pick one only you know.</p><form data-form="newpw" class="card form">' + field('password', 'New password (at least 6 characters)', 'password', ' autocomplete="new-password" required minlength="6"') + '<button class="btn gold block" type="submit">Save</button></form>';
+  APP.views.mustChange = () => APP.title('Pick a New Password') + '<p class="sub intro">You signed in with a temporary password. Pick one only you know.</p><form data-form="newpw" class="card form">' + field('password', 'New password (at least 6 characters)', 'password', ' autocomplete="new-password" required minlength="6"') + '<button class="btn gold block" type="submit">Save</button></form>';
   APP.forms.newpw = (f) => APP.api('password', { password: f.password.value }).then(() => { APP.state.me.mustChange = false; APP.save('me', APP.state.me); APP.toast('Saved.'); APP.render(); }).catch(e => APP.toast(e.message));
   APP.actions.signOut = () => { APP.api('logout').catch(() => {}); APP.signedOut(); APP.go('#login'); };
 
@@ -43,22 +43,22 @@
     const P = (APP.C.product || {});
     if (!APP.state.setupInfo) { APP.api('setupCheck', { code }).then(r => { APP.state.setupInfo = r; APP.render(); }).catch(e => { APP.state.setupInfo = { error: e.message }; APP.render(); }); return '<div class="loading"><span class="spin"></span>Checking the setup link…</div>'; }
     const i = APP.state.setupInfo;
-    if (i.error) return '<h1>Set Up</h1><div class="err">' + U.esc(i.error) + '</div>' + (/reach the league|isn.t connected/.test(i.error) ? APP.views.apiFix() : '');
-    if (i.ready) return '<h1>All Set</h1><p class="lede">This league is already created.</p><a class="btn gold" href="' + location.pathname + '#login">Sign in</a>';
-    if (!i.codeOk) return '<h1>Set Up</h1><div class="err">This setup link has expired. In the spreadsheet, use League → Set up to make a new one.</div>';
-    return '<h1>Create Your League</h1><p class="lede">Just the basics. Everything else (rules, scoring, teams, managers) is in the Commissioner screen afterward.</p><form data-form="setup" class="card form"><input type="hidden" name="code" value="' + U.esc(code) + '">' +
+    if (i.error) return APP.title('Set Up') + '<div class="err">' + U.esc(i.error) + '</div>' + (/reach the league|isn.t connected/.test(i.error) ? APP.views.apiFix() : '');
+    if (i.ready) return APP.title('All Set') + '<p class="sub intro">This league is already created.</p><a class="btn gold" href="' + location.pathname + '#login">Sign In</a>';
+    if (!i.codeOk) return APP.title('Set Up') + '<div class="err">This setup link has expired. In the spreadsheet, click League, then Set Up, to make a new one.</div>';
+    return APP.title('Create Your League') + '<p class="sub intro">Just the basics. Everything else (rules, scoring, teams, and managers) is in Commissioner Tools afterward.</p><form data-form="setup" class="card form"><input type="hidden" name="code" value="' + U.esc(code) + '">' +
       '<label class="field"><span>League name</span><input class="input" name="leagueName" value="' + U.esc(((P.defaults || {})['league.name']) || '') + '" required maxlength="40"></label>' +
       '<label class="field"><span>Number of teams</span><input class="input" name="teams" type="number" min="2" max="20" value="12" required></label>' +
-      '<div class="field"><span>Where does your league play?</span>' + [['standalone', 'Right here, in this app', 'The draft, lineups, pickups, waivers and trades all happen in this app. Nobody needs an ESPN account.'], ['espn', 'On ESPN, with this app alongside', 'Keep playing on ESPN. This app copies your ESPN league and adds live scores, win chances, money, history and more.']]
+      '<div class="field"><span>Where does your league play?</span>' + [['standalone', 'Right here, in this app', 'The draft, lineups, pickups, waivers, and trades all happen in this app. Nobody needs an ESPN account.'], ['espn', 'On ESPN, with this app alongside', 'Keep playing on ESPN. This app copies your ESPN league and adds live scores, win chances, money, history, and more.']]
         .map(o => '<label class="choice"><input type="radio" name="mode" value="' + o[0] + '" required' + ((((P.defaults || {})['league.mode']) || '') === o[0] ? ' checked' : '') + '>' + o[1] + '<small>' + o[2] + '</small></label>').join('') + '</div>' +
       '<label class="field"><span>Start from</span><select class="input" name="preset">' + (i.presets || []).map(p => '<option value="' + p.id + '">' + U.esc(p.label) + '</option>').join('') + '</select><small>You can change every rule afterward.</small></label>' +
-      '<h3>You, the commissioner</h3>' + field('name', 'Your name', 'text', ' required autocomplete="name"') + field('username', 'Pick a username', 'text', ' required minlength="3" autocapitalize="none" autocomplete="username"') +
+      '<h3>You, the Commissioner</h3>' + field('name', 'Your name', 'text', ' required autocomplete="name"') + field('username', 'Pick a username', 'text', ' required minlength="3" autocapitalize="none" autocomplete="username"') +
       field('password', 'Pick a password (at least 6 characters)', 'password', ' required minlength="6" autocomplete="new-password"') + field('email', 'Email (for password resets)', 'email', ' autocomplete="email"') +
-      '<button class="btn gold block" type="submit">Create the league</button></form>';
+      '<button class="btn gold block" type="submit">Create the League</button></form>';
   };
   // When the link's Google address doesn't answer: paste the web app address (the one that ends in /exec)
   APP.views.apiFix = () => '<form data-form="apiFix" class="card form"><p><b>Let’s fix the league’s Google address.</b> In Apps Script, click <b>Deploy</b>, then <b>Manage deployments</b>, and copy the <b>Web app</b> URL (it ends in <b>/exec</b>). Make sure “Who has access” says <b>Anyone</b>.</p>' +
-    '<label class="field"><span>Web app URL</span><input class="input" name="api" placeholder="https://script.google.com/macros/s/…/exec" autocapitalize="none" autocomplete="off" required></label><button class="btn gold block" type="submit">Try again</button></form>';
+    '<label class="field"><span>Web app URL</span><input class="input" name="api" placeholder="https://script.google.com/macros/s/…/exec" autocapitalize="none" autocomplete="off" required></label><button class="btn gold block" type="submit">Try Again</button></form>';
   APP.forms.apiFix = (f) => {
     const u = f.api.value.trim();
     if (!/^https:\/\/script\.google\.com\/.+\/exec$/.test(u)) return APP.toast('That should start with https://script.google.com/ and end with /exec.');
@@ -78,18 +78,18 @@
     const dflt = { trades: [1, 1], waivers: [1, 1], lineup: [1, 1], draft: [0, 1], weekly: [1, 0], news: [1, 1], dms: [1, 1], board: [0, 1], league: [0, 0] };
     const on = (ch, k) => { const v = (np[ch] || {})[k]; return v == null ? !!dflt[k][ch === 'email' ? 0 : 1] : !!v; };
     const pushOn = !!(np.push && np.push.on);
-    const look = '<h2>Text Size and Look</h2><div class="card form"><div class="field"><span>Text size</span><div class="seg">' + [['normal', 'Normal'], ['large', 'Large'], ['larger', 'Larger']].map(o => '<button type="button" data-act="setSize" data-v="' + o[0] + '" aria-pressed="' + ((p.textSize || s.brand.textSize || 'normal') === o[0]) + '">' + o[1] + '</button>').join('') + '</div><small>Makes everything bigger on this device, so nothing gets cramped.</small></div>' +
+    const look = APP.section('Text Size and Look') + '<div class="card form"><div class="field"><span>Text size</span><div class="seg">' + [['normal', 'Normal'], ['large', 'Large'], ['larger', 'Larger']].map(o => '<button type="button" data-act="setSize" data-v="' + o[0] + '" aria-pressed="' + ((p.textSize || s.brand.textSize || 'normal') === o[0]) + '">' + o[1] + '</button>').join('') + '</div><small>Changes the text size on this device only.</small></div>' +
       '<div class="field"><span>Light or dark</span><div class="seg">' + [['auto', 'Automatic'], ['light', 'Light'], ['dark', 'Dark']].map(o => '<button type="button" data-act="setTheme" data-v="' + o[0] + '" aria-pressed="' + ((p.theme || 'auto') === o[0]) + '">' + o[1] + '</button>').join('') + '</div></div>' +
       '<label class="check" style="margin:4px 0 0"><input type="checkbox" data-change="setMotion"' + (p.still ? ' checked' : '') + '><span>Keep Top Scores from moving on its own</span></label></div>';
-    return '<h1>My Settings</h1><p class="lede">Signed in as ' + U.esc(me.name) + '</p>' + look +
-      (team ? '<h2>My Team</h2><div class="card form"><div style="display:flex;gap:14px;align-items:center;margin-bottom:12px">' + APP.logo(team, 'lg') + '<button class="btn" data-act="teamLogo">Change the logo</button></div>' +
-        '<form data-form="teamName"><label class="field"><span>Team name</span><input class="input" name="name" value="' + U.esc(APP.team(team).name) + '" maxlength="40" required></label><button class="btn gold" type="submit">Save the name</button></form></div>' : '') +
-      '<h2>Notifications</h2><div class="card form">' + (s.notify.email ? '<h3 style="margin-top:0">Email me about</h3>' + (me.email ? '' : '<p class="muted">Add your email address below to get emails.</p>') + kinds.map(k => '<label class="check"><input type="checkbox" data-change="pref" data-ch="email" data-k="' + k[0] + '"' + (on('email', k[0]) ? ' checked' : '') + '><span>' + k[1] + '</span></label>').join('') : '<p class="muted">This league doesn’t send emails right now.</p>') +
-      (s.notify.push ? '<h3>Phone notifications</h3><label class="check"><input type="checkbox" data-change="pushOn"' + (pushOn ? ' checked' : '') + '><span><b>Send notifications to my phone</b><br><span class="muted small">Uses the free ntfy app. No account needed.</span></span></label>' +
-        (pushOn ? APP.ntfySteps(np.push.topic, s) + kinds.map(k => '<label class="check"><input type="checkbox" data-change="pref" data-ch="push" data-k="' + k[0] + '"' + (on('push', k[0]) ? ' checked' : '') + '><span>' + k[1] + '</span></label>').join('') + '<button class="btn" data-act="testPush">Send me a test</button>' : '') : '') + '</div>' +
-      '<h2>Me</h2><form data-form="profile" class="card form">' + '<label class="field"><span>Name</span><input class="input" name="name" value="' + U.esc(me.name) + '" required></label><label class="field"><span>Username</span><input class="input" name="username" value="' + U.esc(me.username) + '" required autocapitalize="none"></label>' +
-      '<label class="field"><span>Email</span><input class="input" name="email" type="email" value="' + U.esc(me.email) + '"><small>For a forgotten password and the emails you pick.</small></label><button class="btn gold" type="submit">Save</button></form>' +
-      '<h2>Password</h2><form data-form="pw" class="card form">' + field('old', 'Current password', 'password', ' autocomplete="current-password" required') + field('password', 'New password (at least 6 characters)', 'password', ' autocomplete="new-password" required minlength="6"') + '<button class="btn gold" type="submit">Change my password</button></form>' +
+    return APP.title('My Settings', 'Signed in as ' + me.name) + look +
+      (team ? APP.section('My Team') + '<div class="card form"><div style="display:flex;gap:14px;align-items:center;margin-bottom:12px">' + APP.logo(team, 'lg') + '<button class="btn" data-act="teamLogo">Change Logo</button></div>' +
+        '<form data-form="teamName"><label class="field"><span>Team name</span><input class="input" name="name" value="' + U.esc(APP.team(team).name) + '" maxlength="40" required></label><button class="btn gold" type="submit">Save Name</button></form></div>' : '') +
+      APP.section('Notifications') + '<div class="card form">' + (s.notify.email ? '<h3 style="margin-top:0">Email Me About</h3>' + (me.email ? '' : '<p class="muted">Add your email address below to get emails.</p>') + kinds.map(k => '<label class="check"><input type="checkbox" data-change="pref" data-ch="email" data-k="' + k[0] + '"' + (on('email', k[0]) ? ' checked' : '') + '><span>' + k[1] + '</span></label>').join('') : '<p class="muted">This league doesn’t send emails right now.</p>') +
+      (s.notify.push ? '<h3>Phone Notifications</h3><label class="check"><input type="checkbox" data-change="pushOn"' + (pushOn ? ' checked' : '') + '><span><b>Send notifications to my phone</b><br><span class="muted small">Uses the free ntfy app. No account is needed.</span></span></label>' +
+        (pushOn ? APP.ntfySteps(np.push.topic, s) + kinds.map(k => '<label class="check"><input type="checkbox" data-change="pref" data-ch="push" data-k="' + k[0] + '"' + (on('push', k[0]) ? ' checked' : '') + '><span>' + k[1] + '</span></label>').join('') + '<button class="btn" data-act="testPush">Send a Test</button>' : '') : '') + '</div>' +
+      APP.section('Profile') + '<form data-form="profile" class="card form">' + '<label class="field"><span>Name</span><input class="input" name="name" value="' + U.esc(me.name) + '" required></label><label class="field"><span>Username</span><input class="input" name="username" value="' + U.esc(me.username) + '" required autocapitalize="none"></label>' +
+      '<label class="field"><span>Email</span><input class="input" name="email" type="email" value="' + U.esc(me.email) + '"><small>Used for a forgotten password and the emails you pick.</small></label><button class="btn gold" type="submit">Save</button></form>' +
+      APP.section('Password') + '<form data-form="pw" class="card form">' + field('old', 'Current password', 'password', ' autocomplete="current-password" required') + field('password', 'New password (at least 6 characters)', 'password', ' autocomplete="new-password" required minlength="6"') + '<button class="btn gold" type="submit">Change Password</button></form>' +
       '<div class="btns" style="margin-top:20px"><a class="btn" href="#install">Put the App on Your Phone</a><button class="btn" data-act="signOut">Sign Out</button></div>';
   };
   // How to set up ntfy, with links that open the app on the phone
@@ -107,39 +107,58 @@
   APP.forms.profile = (f) => APP.api('profile', APP.formData(f)).then(r => { APP.state.me = r.me; APP.save('me', r.me); APP.toast('Saved.'); APP.refresh(true); }).catch(e => APP.toast(e.message));
   APP.forms.pw = (f) => APP.api('password', APP.formData(f)).then(() => { APP.toast('Password changed.'); f.reset(); }).catch(e => APP.toast(e.message));
   APP.forms.teamName = (f) => APP.run(f.querySelector('button'), 'team', { team: APP.myTeam(), name: f.name.value }, 'Saved.');
-  APP.actions.teamLogo = () => APP.logoPicker(APP.team(APP.myTeam()).logo, APP.team(APP.myTeam()).name, (logo) => APP.run(null, 'team', { team: APP.myTeam(), logo }, 'Logo saved.'));
+  APP.actions.teamLogo = () => APP.logoPicker(APP.team(APP.myTeam()).logo, APP.team(APP.myTeam()).name, (logo) => APP.run(null, 'team', { team: APP.myTeam(), logo }, 'Logo saved.'), APP.myTeam());
 
-  // ---- Picking a logo: letters, an emoji, one of the icons, or a link to a picture
-  APP.logoPicker = (current, name, save) => {
+  // ---- Picking a logo: letters, an emoji, one of the icons, a picture from the phone or computer, or a link to a picture.
+  // An uploaded picture becomes a small square icon the league keeps, so it shows the same on every device and site.
+  APP.logoPicker = (current, name, save, team) => {
     const s = APP.settings(), lg = Object.assign({ type: 'initials', value: B.initials(name), color: s.brand.color }, current || {});
     const draw = () => {
-      const prev = '<img class="tl lg" id="lgPrev" alt="" src="' + U.esc(B.dataUrl(lg, s.brand.color)) + '">';
+      const prev = '<img class="tl lg" id="lgPrev" alt="" src="' + U.esc(lg.type === 'upload' ? (lg.data || B.dataUrl(null, s.brand.color)) : B.dataUrl(lg, s.brand.color)) + '">';
       const colors = '<div class="chips">' + B.COLORS.map(c => '<button class="chip" style="background:' + c + ';border-color:' + c + ';width:40px" aria-label="Color ' + c + '" data-c="' + c + '"' + (lg.color === c ? ' aria-pressed="true"' : '') + '></button>').join('') + '</div>';
-      const tabs = '<div class="seg">' + [['initials', 'Letters'], ['emoji', 'Emoji'], ['preset', 'Icons'], ['url', 'Picture']].map(t => '<button data-t="' + t[0] + '" aria-pressed="' + (lg.type === t[0] || (lg.type === 'mark' && t[0] === 'preset')) + '">' + t[1] + '</button>').join('') + '</div>';
+      const tabs = '<div class="seg" style="margin-bottom:10px">' + [['initials', 'Letters'], ['emoji', 'Emoji'], ['preset', 'Icons']].concat(team ? [['upload', 'Upload']] : []).concat([['url', 'Link']]).map(t => '<button data-t="' + t[0] + '" aria-pressed="' + (lg.type === t[0] || (lg.type === 'mark' && t[0] === 'preset')) + '">' + t[1] + '</button>').join('') + '</div>';
       let body = '';
       if (lg.type === 'initials') body = '<label class="field"><span>Letters (1 to 3)</span><input class="input" id="lgText" maxlength="3" value="' + U.esc(lg.value) + '"></label>' + colors;
       if (lg.type === 'emoji') body = '<div class="chips" style="flex-wrap:wrap">' + B.EMOJI.map(e => '<button class="chip" data-e="' + e + '" aria-pressed="' + (lg.value === e) + '" style="font-size:1.4rem">' + e + '</button>').join('') + '</div>' + colors;
       if (lg.type === 'preset' || lg.type === 'mark') body = '<div class="chips" style="flex-wrap:wrap">' + Object.keys(B.marks()).map(n => ['mark', n]).concat(B.ICON_NAMES.map(n => ['preset', n])).map(x => '<button class="chip" data-i="' + x[1] + '" data-k="' + x[0] + '" aria-pressed="' + (lg.value === x[1]) + '" style="padding:4px"><img alt="' + x[1] + '" width="40" height="40" src="' + U.esc(B.dataUrl({ type: x[0], value: x[1], color: lg.color || s.brand.color })) + '"></button>').join('') + '</div>' + colors;
+      if (lg.type === 'upload') body = '<label class="field"><span>Picture from your phone or computer</span><input class="input" id="lgFile" type="file" accept="image/*"><small>Square pictures look best. To get a team’s ESPN logo, open the team on ESPN, press and hold the logo, and save it to your photos first.</small></label>';
       if (lg.type === 'url') body = '<label class="field"><span>Link to a picture</span><input class="input" id="lgUrl" placeholder="https://" value="' + U.esc(lg.value && /^https/.test(lg.value) ? lg.value : '') + '"><small>Find a picture online, right-click (or press and hold) it, choose "Copy image address", and paste it here. Square pictures look best.</small></label>';
-      const d = APP.dialog('Pick a logo', '<div style="display:flex;justify-content:center;margin:0 0 12px">' + prev + '</div>' + tabs + body + '<button class="btn gold block" id="lgSave">Save</button>', { noFocus: true });
-      d.querySelectorAll('[data-t]').forEach(x => { x.onclick = () => { lg.type = x.getAttribute('data-t'); lg.value = lg.type === 'initials' ? B.initials(name) : lg.type === 'emoji' ? B.EMOJI[0] : lg.type === 'preset' ? 'trophy' : ''; draw(); }; });
+      const d = APP.dialog('Pick a Logo', '<div style="display:flex;justify-content:center;margin:0 0 12px">' + prev + '</div>' + tabs + body + '<button class="btn gold block" id="lgSave">Save</button>', { noFocus: true });
+      d.querySelectorAll('[data-t]').forEach(x => { x.onclick = () => { lg.type = x.getAttribute('data-t'); lg.value = lg.type === 'initials' ? B.initials(name) : lg.type === 'emoji' ? B.EMOJI[0] : lg.type === 'preset' ? 'trophy' : ''; lg.data = ''; draw(); }; });
       d.querySelectorAll('[data-c]').forEach(x => { x.onclick = () => { lg.color = x.getAttribute('data-c'); draw(); }; });
       d.querySelectorAll('[data-e]').forEach(x => { x.onclick = () => { lg.value = x.getAttribute('data-e'); draw(); }; });
       d.querySelectorAll('[data-i]').forEach(x => { x.onclick = () => { lg.type = x.getAttribute('data-k'); lg.value = x.getAttribute('data-i'); draw(); }; });
       const t = d.querySelector('#lgText'); if (t) t.oninput = () => { lg.value = t.value.toUpperCase(); d.querySelector('#lgPrev').src = B.dataUrl(lg, s.brand.color); };
       const u = d.querySelector('#lgUrl'); if (u) u.oninput = () => { lg.value = u.value.trim(); if (/^https:\/\//.test(lg.value)) d.querySelector('#lgPrev').src = lg.value; };
-      d.querySelector('#lgSave').onclick = () => { try { const clean = B.cleanImage(lg); APP.closeDialog(); save(clean); } catch (e) { APP.toast(e.message); } };
+      const f = d.querySelector('#lgFile'); if (f) f.onchange = () => { const file = f.files && f.files[0]; if (!file) return; APP.squareIcon(file).then(data => { lg.data = data; d.querySelector('#lgPrev').src = data; }).catch(e => APP.toast(e.message)); };
+      d.querySelector('#lgSave').onclick = () => {
+        if (lg.type === 'upload') {
+          if (!lg.data) return APP.toast('Pick a picture first.');
+          const btn = d.querySelector('#lgSave'); btn.disabled = true;
+          return APP.api('logoStore', { team, data: lg.data }).then(() => { APP.closeDialog(); APP.toast('Logo saved.'); APP.refresh(true); }).catch(e => { btn.disabled = false; APP.toast(e.message); });
+        }
+        try { const clean = B.cleanImage(lg); APP.closeDialog(); save(clean); } catch (e) { APP.toast(e.message); }
+      };
     };
     draw();
   };
+  // A picture file made into a 128 by 128 PNG (the whole picture fits, centered, on a clear square)
+  APP.squareIcon = (file) => new Promise((resolve, reject) => {
+    if (!/^image\//.test(file.type || '')) return reject(new Error('That file isn’t a picture.'));
+    const url = URL.createObjectURL(file), img = new Image();
+    img.onload = () => { try { const n = 128, c = document.createElement('canvas'); c.width = c.height = n; const w = img.naturalWidth || n, h = img.naturalHeight || n, k = Math.min(n / w, n / h);
+      c.getContext('2d').drawImage(img, (n - w * k) / 2, (n - h * k) / 2, w * k, h * k); URL.revokeObjectURL(url); resolve(c.toDataURL('image/png')); } catch (e) { reject(new Error('That picture couldn’t be used.')); } };
+    img.onerror = () => { URL.revokeObjectURL(url); reject(new Error('That picture couldn’t be opened. Try a PNG or JPG.')); };
+    img.src = url;
+  });
 
   // ---- Putting the app on the home screen
   APP.views.install = () => {
     const ios = /iPhone|iPad|iPod/.test(navigator.userAgent), android = /Android/.test(navigator.userAgent);
-    const iosSteps = '<h2>iPhone or iPad</h2><ol class="card form" style="padding-left:34px"><li>Open this page in <b>Safari</b> (the compass icon).</li><li>Tap the <b>Share</b> button (a square with an arrow pointing up) at the bottom of the screen.</li><li>Scroll down and tap <b>Add to Home Screen</b>.</li><li>Tap <b>Add</b> in the top right corner.</li></ol>';
-    const andSteps = '<h2>Android</h2><ol class="card form" style="padding-left:34px"><li>Open this page in <b>Chrome</b>.</li><li>Tap the <b>three dots</b> in the top right corner.</li><li>Tap <b>Add to Home screen</b> (or <b>Install app</b>).</li><li>Tap <b>Add</b> or <b>Install</b>.</li></ol>';
-    return '<h1>Put the App on Your Phone</h1><p class="lede">It takes about 10 seconds, and then the app opens from your home screen like any other app, with the league’s logo.</p>' +
+    const iosSteps = APP.section('iPhone or iPad') + '<ol class="card form" style="padding-left:34px"><li>Open this page in <b>Safari</b> (the compass icon).</li><li>Tap the <b>Share</b> button (a square with an arrow pointing up) at the bottom of the screen.</li><li>Scroll down and tap <b>Add to Home Screen</b>.</li><li>Tap <b>Add</b> in the top right corner.</li></ol>';
+    const andSteps = APP.section('Android') + '<ol class="card form" style="padding-left:34px"><li>Open this page in <b>Chrome</b>.</li><li>Tap the <b>three dots</b> in the top right corner.</li><li>Tap <b>Add to Home screen</b> (or <b>Install app</b>).</li><li>Tap <b>Add</b> or <b>Install</b>.</li></ol>';
+    return APP.title('Put the App on Your Phone') + '<p class="sub intro">It takes about 10 seconds. Then the app opens from your home screen like any other app.</p>' +
       (ios ? iosSteps + andSteps : android ? andSteps + iosSteps : iosSteps + andSteps) +
-      '<h2>Computer</h2><p class="card form">Bookmark this page. In Chrome or Edge you can also click the install icon at the right end of the address bar.</p>';
+      APP.section('Computer') + '<p class="card form">Bookmark this page. In Chrome or Edge you can also click the install icon at the right end of the address bar.</p>';
   };
 })();

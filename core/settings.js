@@ -35,20 +35,20 @@
   const DOW_OPTS = U.DOW.map((d, i) => [i, d]);
   const HOURS = Array.from({ length: 24 }, (_, h) => [h, (h % 12 || 12) + ':00 ' + (h < 12 ? 'AM' : 'PM')]);
   S.SECTIONS = [
-    { id: 'league', title: 'League', help: 'The basics.', fields: [
+    { id: 'league', title: 'League', help: 'Name, season, and when each week starts', fields: [
       { key: 'league.name', label: 'League name', type: 'text', max: 40, dflt: 'My League' },
       { key: 'league.mode', label: 'Where your league plays', type: 'choice', dflt: 'standalone', options: [
-        ['standalone', 'Right here', 'Draft, lineups, waivers, trades and scoring all happen in this app. NFL stats come from ESPN, but nobody needs an ESPN account.'],
-        ['espn', 'On ESPN, with this app alongside', 'Your league keeps playing on ESPN. This app shows scores, standings and extras like money and history.']] },
+        ['standalone', 'Right here', 'The draft, lineups, waivers, trades, and scoring all happen in this app. NFL stats come from ESPN, but nobody needs an ESPN account.'],
+        ['espn', 'On ESPN, with this app alongside', 'Your league keeps playing on ESPN. This app shows scores, standings, and extras like money and history.']] },
       { key: 'league.season', label: 'Season', type: 'number', min: 2020, max: 2100, dflt: new Date().getFullYear() },
       { key: 'league.rolloverDay', label: 'New week starts on', type: 'choice', options: DOW_OPTS, dflt: 2, help: 'After the last game of the week. Waivers and lineups move to the next week then.' },
       { key: 'league.rolloverHour', label: 'At', type: 'choice', options: HOURS, dflt: 3 },
       { key: 'league.champLabel', label: 'The title game is called', type: 'text', max: 24, dflt: 'Championship', help: 'Shown in League History, like “Super Bowl” or “Championship.”' },
       { key: 'league.founded', label: 'Year the league started', type: 'number', min: 0, max: 2100, dflt: 0, help: 'For League History. Leave 0 if you’d rather not say.' }
     ]},
-    { id: 'look', title: 'Look & Branding', help: 'Your logo and colors show everywhere: the app, the browser tab, the home-screen icon and notifications.', fields: [
-      { key: 'brand.logo', label: 'League logo', type: 'image', dflt: { type: 'preset', value: 'trophy' }, help: 'Pick one, or paste a link to a picture (a square picture works best).' },
-      { key: 'brand.appName', label: 'Home-screen name', type: 'text', max: 14, dflt: '', help: 'The short name under the icon on phones. Leave blank to use the league name.' },
+    { id: 'look', title: 'Look & Branding', help: 'Logo, colors, and how names and scores show', fields: [
+      { key: 'brand.logo', label: 'League logo', type: 'image', dflt: { type: 'preset', value: 'trophy' }, help: 'It shows in the app, on the browser tab, on the home screen, and in notifications. Square pictures look best.' },
+      { key: 'brand.appName', label: 'Short name', type: 'text', max: 14, dflt: '', help: 'Used under the icon on phones, and at the top of the app when the full name doesn’t fit. Leave it blank to use the league name.' },
       { key: 'brand.color', label: 'Main color', type: 'color', dflt: '#ffb612' },
       { key: 'brand.theme', label: 'Light or dark', type: 'choice', dflt: 'auto', options: [['auto', 'Match the phone or computer'], ['dark', 'Always dark'], ['light', 'Always light']], help: 'Each person can change this for themselves.' },
       { key: 'brand.textSize', label: 'Text size', type: 'choice', dflt: 'normal', options: [['normal', 'Normal'], ['large', 'Large'], ['larger', 'Larger']], help: 'The starting size. Each person can change this for themselves.' },
@@ -59,11 +59,11 @@
       { key: 'display.holdDay', label: 'Day', type: 'choice', options: DOW_OPTS, dflt: 2, when: 'display.holdLastWeek=true' },
       { key: 'display.holdHour', label: 'Time', type: 'choice', options: HOURS, dflt: 17, when: 'display.holdLastWeek=true' }
     ]},
-    { id: 'roster', title: 'Rosters & Lineups', fields: [
+    { id: 'roster', title: 'Rosters & Lineups', help: 'Lineup spots, position limits, IR, and locks', fields: [
       { key: 'roster.slots', label: 'Lineup spots', type: 'slots', dflt: { QB: 1, RB: 2, RBWR: 0, WR: 2, WRTE: 0, TE: 1, FLEX: 1, OP: 0, DST: 1, K: 1, BN: 7, IR: 1 },
-        help: 'FLEX takes a RB, WR or TE. OP (sometimes called Superflex) takes a QB, RB, WR or TE.' },
+        help: 'FLEX takes an RB, WR, or TE. OP (sometimes called Superflex) takes a QB, RB, WR, or TE.' },
       { key: 'roster.limits', label: 'Most players allowed at each position', type: 'limits', dflt: { QB: 0, RB: 0, WR: 0, TE: 0, K: 0, DST: 0 }, help: '0 means no limit.' },
-      { key: 'roster.irWho', label: 'Who can go on IR', type: 'choice', dflt: 'out', options: [['out', 'Players marked Out, IR or Suspended'], ['ir', 'Only players on IR']] },
+      { key: 'roster.irWho', label: 'Who can go on IR', type: 'choice', dflt: 'out', options: [['out', 'Players marked Out, IR, or Suspended'], ['ir', 'Only players on IR']] },
       { key: 'lineup.lock', label: 'When players lock', type: 'choice', dflt: 'player', options: [
         ['player', 'Each player locks when his own game starts'], ['week', 'Everyone locks when the week’s first game starts']] },
       { key: 'lineup.autoAllowed', label: 'Let managers turn on automatic lineups', type: 'toggle', dflt: true, help: 'The app sets their best lineup by projection before each game, skipping players who are out or on a bye.' },
@@ -71,12 +71,12 @@
         ['off', 'Never: the lineup you set is what counts'], ['playoffs', 'In the playoffs'], ['all', 'All season']],
         help: 'In those weeks lineups set themselves: during the week by projection, and at the end the best possible lineup counts, so a bench player who outscores a starter at a spot he can fill takes that spot.' }
     ]},
-    { id: 'scoring', title: 'Scoring', fields: [
+    { id: 'scoring', title: 'Scoring', help: 'Points for each stat', fields: [
       { key: 'scoring.preset', label: 'Scoring', type: 'choice', dflt: 'standard', options: [
         ['standard', 'Standard', 'No points for catches.'], ['half', 'Half PPR', 'Half a point per catch.'], ['ppr', 'PPR', 'A point per catch.'], ['custom', 'Custom', 'Set every number yourself.']] },
       { key: 'scoring.items', label: 'Points for each stat', type: 'scoring', dflt: null, help: 'Every stat ESPN tracks. Leave a stat at 0 to ignore it.' }
     ]},
-    { id: 'schedule', title: 'Schedule & Playoffs', fields: [
+    { id: 'schedule', title: 'Schedule & Playoffs', help: 'Regular season, playoffs, and tiebreakers', fields: [
       { key: 'schedule.regularWeeks', label: 'Regular season weeks', type: 'number', min: 1, max: 17, dflt: 14 },
       { key: 'schedule.startWeek', label: 'First week (NFL week)', type: 'number', min: 1, max: 17, dflt: 1 },
       { key: 'schedule.type', label: 'Matchups', type: 'choice', dflt: 'random', options: [['random', 'Everyone plays everyone, in a random order'], ['division', 'Play your division twice']] },
@@ -84,14 +84,14 @@
       { key: 'schedule.tiebreak', label: 'Standings ties are broken by', type: 'choice', dflt: 'points', options: [['points', 'Total points'], ['h2h', 'Head-to-head record, then total points'], ['division', 'Division record, then total points']] },
       { key: 'playoffs.teams', label: 'Playoff teams', type: 'number', min: 2, max: 16, dflt: 6 },
       { key: 'playoffs.weeksPerRound', label: 'Weeks per playoff round', type: 'choice', dflt: 1, options: [[1, 'One'], [2, 'Two (scores add up)']] },
-      { key: 'playoffs.byes', label: 'Top seeds get a bye', type: 'toggle', dflt: true, help: 'Only matters when the number of playoff teams isn’t 2, 4, 8 or 16.' },
+      { key: 'playoffs.byes', label: 'Top seeds get a bye', type: 'toggle', dflt: true, help: 'Only matters when the number of playoff teams isn’t 2, 4, 8, or 16.' },
       { key: 'playoffs.reseed', label: 'Re-seed after each round', type: 'toggle', dflt: false, help: 'The best remaining seed always plays the worst.' },
       { key: 'playoffs.divisionWinners', label: 'Division winners get the top seeds', type: 'toggle', dflt: false },
       { key: 'playoffs.thirdPlace', label: 'Third-place game', type: 'toggle', dflt: true },
       { key: 'playoffs.consolation', label: 'Teams out of the playoffs still get a matchup', type: 'toggle', dflt: true, help: 'Just for fun. Points still count toward total points either way.' },
       { key: 'playoffs.tie', label: 'A tied playoff game goes to', type: 'choice', dflt: 'seed', options: [['seed', 'The higher seed'], ['bench', 'The team with more bench points']] }
     ]},
-    { id: 'waivers', title: 'Waivers & Free Agents', fields: [
+    { id: 'waivers', title: 'Waivers & Free Agents', help: 'Waiver order, bidding, and pickup limits', fields: [
       { key: 'waivers.type', label: 'Who gets a player when two teams want him', type: 'choice', dflt: 'rolling', options: [
         ['rolling', 'Waiver order', 'Starts in reverse draft order. Whoever gets a player moves to the back of the line.'],
         ['reverse', 'Reverse standings each week', 'Each week the order resets to the reverse of the standings. Whoever gets a player moves to the back for the rest of the week.'],
@@ -106,7 +106,7 @@
       { key: 'waivers.addsPerWeek', label: 'Most pickups per week', type: 'number', min: 0, max: 50, dflt: 0, help: '0 means no limit.' },
       { key: 'waivers.addsPerSeason', label: 'Most pickups per season', type: 'number', min: 0, max: 200, dflt: 0, help: '0 means no limit.' }
     ]},
-    { id: 'trades', title: 'Trades', fields: [
+    { id: 'trades', title: 'Trades', help: 'Approvals, vetoes, and the deadline', fields: [
       { key: 'trades.allowed', label: 'Allow trades', type: 'toggle', dflt: true },
       { key: 'trades.review', label: 'After a trade is accepted', type: 'choice', dflt: 'none', when: 'trades.allowed=true', options: [
         ['none', 'It goes through right away'], ['commish', 'The commissioner approves it'], ['vote', 'The league can vote to veto it']] },
@@ -114,7 +114,7 @@
       { key: 'trades.vetoVotes', label: 'Votes needed to veto', type: 'number', min: 1, max: 15, dflt: 4, when: 'trades.review=vote' },
       { key: 'trades.deadlineWeek', label: 'Trade deadline (last week trades are allowed)', type: 'number', min: 0, max: 17, dflt: 0, help: '0 means no deadline.', when: 'trades.allowed=true' }
     ]},
-    { id: 'draft', title: 'Draft & Keepers', fields: [
+    { id: 'draft', title: 'Draft & Keepers', help: 'Draft type, order, clock, and keepers', fields: [
       { key: 'draft.type', label: 'Draft type', type: 'choice', dflt: 'snake', options: [
         ['snake', 'Snake', 'The order flips every round.'], ['linear', 'Same order every round'],
         ['3rr', 'Snake with a third-round flip', 'Like snake, but round 3 goes in the same order as round 2.'], ['auction', 'Auction', 'Everyone bids on players with a budget.']] },
@@ -131,7 +131,7 @@
       { key: 'keepers.undraftedRound', label: 'Undrafted keepers count as round', type: 'number', min: 1, max: 30, dflt: 10, when: 'keepers.max>0' },
       { key: 'keepers.noRepeat', label: 'A team can’t keep the same player two years in a row', type: 'toggle', dflt: false, when: 'keepers.max>0', help: 'Another team can still keep him (as if he went in round 1).' }
     ]},
-    { id: 'money', title: 'Money', help: 'Optional. Entry fees, fees for pickups and trades, prizes, and who has paid.', fields: [
+    { id: 'money', title: 'Money', help: 'Entry fees, pickup and trade fees, prizes, and who has paid', fields: [
       { key: 'money.enabled', label: 'Track money', type: 'toggle', dflt: false },
       { key: 'money.entry', label: 'Entry fee', type: 'money', dflt: 0, when: 'money.enabled=true' },
       { key: 'money.keeperFees', label: 'Keeper fee by last year’s round', type: 'fees', dflt: [], when: 'money.enabled=true', help: 'Round 1 first. A player kept last year counts as round 1.' },
@@ -139,18 +139,18 @@
       { key: 'money.moveFee', label: 'Fee per pickup after that', type: 'money', dflt: 0, when: 'money.enabled=true' },
       { key: 'money.tradeFee', label: 'Fee per trade (each team)', type: 'money', dflt: 0, when: 'money.enabled=true' },
       { key: 'money.weeklyPrize', label: 'Weekly high score prize', type: 'money', dflt: 0, when: 'money.enabled=true', help: 'Ties split it.' },
-      { key: 'money.feesTo', label: 'Keeper, pickup and trade fees go to', type: 'choice', dflt: 'pot', when: 'money.enabled=true', options: [
+      { key: 'money.feesTo', label: 'Keeper, pickup, and trade fees go to', type: 'choice', dflt: 'pot', when: 'money.enabled=true', options: [
         ['pot', 'The prize pot', 'Split by the prize percentages below.'], ['winners', 'The two winners', 'Half to the champion and half to the total points winner.']] },
       { key: 'money.payouts', label: 'Prizes', type: 'payouts', dflt: { champion: [60, 30, 10], points: [] }, when: 'money.enabled=true',
-        help: 'Percent of what’s left after weekly prizes. Super Bowl places, then total points places.' }
+        help: 'Percent of what’s left after weekly prizes.' }
     ]},
-    { id: 'notify', title: 'Notifications', fields: [
+    { id: 'notify', title: 'Notifications', help: 'Emails and phone notifications', fields: [
       { key: 'notify.email', label: 'Send emails', type: 'toggle', dflt: true, help: 'Each person picks which emails they want. Google allows about 100 emails a day.' },
       { key: 'notify.emailTest', label: 'Test mode: send every email to the commissioner instead', type: 'toggle', dflt: false, when: 'notify.email=true' },
       { key: 'notify.push', label: 'Offer phone notifications (ntfy app)', type: 'toggle', dflt: true, help: 'Free. Each person turns them on in their settings.' },
       { key: 'notify.ntfyServer', label: 'ntfy server', type: 'text', dflt: 'https://ntfy.sh', when: 'notify.push=true', advanced: true }
     ]},
-    { id: 'rules', title: 'House Rules', fields: [
+    { id: 'rules', title: 'House Rules', help: 'Anything else for the League Rules page', fields: [
       { key: 'rules.notes', label: 'Anything else', type: 'longtext', dflt: '', help: 'Shown at the end of the rules page. One rule per line.' }
     ]}
   ];

@@ -4,12 +4,12 @@ The commissioner changes these in the app: **More → Commissioner**, then a sec
 
 ## League
 
-The basics.
+Name, season, and when each week starts.
 
 | Setting | What it Does | Starts as |
 | --- | --- | --- |
 | League name |  | My League |
-| Where your league plays | Choices: Right here (Draft, lineups, waivers, trades and scoring all happen in this app. NFL stats come from ESPN, but nobody needs an ESPN account); On ESPN, with this app alongside (Your league keeps playing on ESPN. This app shows scores, standings and extras like money and history). | Right here |
+| Where your league plays | Choices: Right here (The draft, lineups, waivers, trades, and scoring all happen in this app. NFL stats come from ESPN, but nobody needs an ESPN account); On ESPN, with this app alongside (Your league keeps playing on ESPN. This app shows scores, standings, and extras like money and history). | Right here |
 | Season |  | 2026 |
 | New week starts on | After the last game of the week. Waivers and lineups move to the next week then. Choices: Sunday; Monday; Tuesday; Wednesday; Thursday; Friday; Saturday. | Tuesday |
 | At |  | 3:00 AM |
@@ -18,12 +18,12 @@ The basics.
 
 ## Look & Branding
 
-Your logo and colors show everywhere: the app, the browser tab, the home-screen icon and notifications.
+Logo, colors, and how names and scores show.
 
 | Setting | What it Does | Starts as |
 | --- | --- | --- |
-| League logo | Pick one, or paste a link to a picture (a square picture works best). | the football logo |
-| Home-screen name | The short name under the icon on phones. Leave blank to use the league name. | blank |
+| League logo | It shows in the app, on the browser tab, on the home screen, and in notifications. Square pictures look best. | the football logo |
+| Short name | Used under the icon on phones, and at the top of the app when the full name doesn’t fit. Leave it blank to use the league name. | blank |
 | Main color |  | #2f81f7 |
 | Light or dark | Each person can change this for themselves. Choices: Match the phone or computer; Always dark; Always light. | Match the phone or computer |
 | Text size | The starting size. Each person can change this for themselves. Choices: Normal; Large; Larger. | Normal |
@@ -36,16 +36,20 @@ Your logo and colors show everywhere: the app, the browser tab, the home-screen 
 
 ## Rosters & Lineups
 
+Lineup spots, position limits, IR, and locks.
+
 | Setting | What it Does | Starts as |
 | --- | --- | --- |
-| Lineup spots | FLEX takes a RB, WR or TE. OP (sometimes called Superflex) takes a QB, RB, WR or TE. | 1 QB, 2 RB, 2 WR, 1 TE, 1 FLEX, 1 D/ST, 1 K, 7 Bench, 1 IR |
+| Lineup spots | FLEX takes an RB, WR, or TE. OP (sometimes called Superflex) takes a QB, RB, WR, or TE. | 1 QB, 2 RB, 2 WR, 1 TE, 1 FLEX, 1 D/ST, 1 K, 7 Bench, 1 IR |
 | Most players allowed at each position | 0 means no limit. | no limits |
-| Who can go on IR | Choices: Players marked Out, IR or Suspended; Only players on IR. | Players marked Out, IR or Suspended |
+| Who can go on IR | Choices: Players marked Out, IR, or Suspended; Only players on IR. | Players marked Out, IR, or Suspended |
 | When players lock | Choices: Each player locks when his own game starts; Everyone locks when the week’s first game starts. | Each player locks when his own game starts |
 | Let managers turn on automatic lineups | The app sets their best lineup by projection before each game, skipping players who are out or on a bye. | on |
 | Bench counts (best possible lineup) | In those weeks lineups set themselves: during the week by projection, and at the end the best possible lineup counts, so a bench player who outscores a starter at a spot he can fill takes that spot. Choices: Never: the lineup you set is what counts; In the playoffs; All season. | Never: the lineup you set is what counts |
 
 ## Scoring
+
+Points for each stat.
 
 | Setting | What it Does | Starts as |
 | --- | --- | --- |
@@ -53,6 +57,8 @@ Your logo and colors show everywhere: the app, the browser tab, the home-screen 
 | Points for each stat | Every stat ESPN tracks. Leave a stat at 0 to ignore it. | Standard (see the Scoring page in the app) |
 
 ## Schedule & Playoffs
+
+Regular season, playoffs, and tiebreakers.
 
 | Setting | What it Does | Starts as |
 | --- | --- | --- |
@@ -63,7 +69,7 @@ Your logo and colors show everywhere: the app, the browser tab, the home-screen 
 | Standings ties are broken by | Choices: Total points; Head-to-head record, then total points; Division record, then total points. | Total points |
 | Playoff teams |  | 6 |
 | Weeks per playoff round | Choices: One; Two (scores add up). | One |
-| Top seeds get a bye | Only matters when the number of playoff teams isn’t 2, 4, 8 or 16. | on |
+| Top seeds get a bye | Only matters when the number of playoff teams isn’t 2, 4, 8, or 16. | on |
 | Re-seed after each round | The best remaining seed always plays the worst. | off |
 | Division winners get the top seeds |  | off |
 | Third-place game |  | on |
@@ -71,6 +77,8 @@ Your logo and colors show everywhere: the app, the browser tab, the home-screen 
 | A tied playoff game goes to | Choices: The higher seed; The team with more bench points. | The higher seed |
 
 ## Waivers & Free Agents
+
+Waiver order, bidding, and pickup limits.
 
 | Setting | What it Does | Starts as |
 | --- | --- | --- |
@@ -86,6 +94,8 @@ Your logo and colors show everywhere: the app, the browser tab, the home-screen 
 
 ## Trades
 
+Approvals, vetoes, and the deadline.
+
 | Setting | What it Does | Starts as |
 | --- | --- | --- |
 | Allow trades |  | on |
@@ -95,6 +105,8 @@ Your logo and colors show everywhere: the app, the browser tab, the home-screen 
 | Trade deadline (last week trades are allowed) | 0 means no deadline. | 0 |
 
 ## Draft & Keepers
+
+Draft type, order, clock, and keepers.
 
 | Setting | What it Does | Starts as |
 | --- | --- | --- |
@@ -111,7 +123,7 @@ Your logo and colors show everywhere: the app, the browser tab, the home-screen 
 
 ## Money
 
-Optional. Entry fees, fees for pickups and trades, prizes, and who has paid.
+Entry fees, pickup and trade fees, prizes, and who has paid.
 
 | Setting | What it Does | Starts as |
 | --- | --- | --- |
@@ -122,10 +134,12 @@ Optional. Entry fees, fees for pickups and trades, prizes, and who has paid.
 | Fee per pickup after that |  | $0 |
 | Fee per trade (each team) |  | $0 |
 | Weekly high score prize | Ties split it. | $0 |
-| Keeper, pickup and trade fees go to | Choices: The prize pot (Split by the prize percentages below); The two winners (Half to the champion and half to the total points winner). | The prize pot |
-| Prizes | Percent of what’s left after weekly prizes. Super Bowl places, then total points places. | Super Bowl 60/30/10% |
+| Keeper, pickup, and trade fees go to | Choices: The prize pot (Split by the prize percentages below); The two winners (Half to the champion and half to the total points winner). | The prize pot |
+| Prizes | Percent of what’s left after weekly prizes. | Super Bowl 60/30/10% |
 
 ## Notifications
+
+Emails and phone notifications.
 
 | Setting | What it Does | Starts as |
 | --- | --- | --- |
@@ -135,6 +149,8 @@ Optional. Entry fees, fees for pickups and trades, prizes, and who has paid.
 | ntfy server |  | https://ntfy.sh |
 
 ## House Rules
+
+Anything else for the League Rules page.
 
 | Setting | What it Does | Starts as |
 | --- | --- | --- |

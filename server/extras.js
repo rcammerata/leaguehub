@@ -164,6 +164,14 @@
         if (Object.keys(ch).length) { league.settings = LH.settings.apply(league.settings, ch); ST.put('league', league); API.changed(); }
         P.setProperty('LH_NEW_DEFAULTS_1', '1');
       }
+      // the edition's own league name and short name (an ESPN import used to replace the name with ESPN's)
+      if (!P.getProperty('LH_NEW_DEFAULTS_2')) {
+        const dflt = (LH.PRODUCT || {}).defaults || {}, ch = {}, cur = league.settings;
+        if (dflt['league.name'] && cur.league.name !== dflt['league.name']) ch['league.name'] = dflt['league.name'];
+        if (dflt['brand.appName'] && !cur.brand.appName) ch['brand.appName'] = dflt['brand.appName'];
+        if (Object.keys(ch).length) { league.settings = LH.settings.apply(league.settings, ch); ST.put('league', league); API.changed(); }
+        P.setProperty('LH_NEW_DEFAULTS_2', '1');
+      }
       const seed = (LH.PRODUCT || {}).history || [];
       if (seed.length && !P.getProperty('LH_HIST_SEEDED')) {
         seed.forEach(h => { if (!(league.history || []).some(x => Number(x.season) === Number(h.season))) putSeason(league, X.cleanSeason(h)); });

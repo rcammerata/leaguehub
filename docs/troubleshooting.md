@@ -6,12 +6,12 @@ What to do when something doesn't look right
 
 | What you see | What to do |
 | --- | --- |
-| No **League** menu in the spreadsheet | Reload the page and wait 10 seconds. Still nothing: go to the Apps Script tab, pick **lhSetup** in the list at the top, click **Run**, then go back to the spreadsheet, reload it, and click **League**, then **Set up**. See [No League Menu?](setup.md#no-league-menu) |
+| No **League** menu in the spreadsheet | Reload the page and wait 10 seconds. Still nothing: go to the Apps Script tab, pick **lhSetup** in the list at the top, click **Run**, then go back to the spreadsheet, reload it, and click **League**, then **Set Up**. See [No League Menu?](setup.md#no-league-menu) |
 | "Google hasn't verified this app" | Normal for a script you add yourself. Click **Advanced**, then **Go to (your project)**, then **Allow**. |
-| "Publish this script as a web app first" | Do [step 2 of Setup](setup.md#2-publish-it-as-a-web-app), then click **League**, then **Set up** again. |
+| "Publish this script as a web app first" | Do [step 2 of Setup](setup.md#2-publish-it-as-a-web-app), then click **League**, then **Set Up** again. |
 | It asks for "the web app address" | In Apps Script, click **Deploy**, then **Manage deployments**, and copy the **Web app** address (it ends in `/exec`). |
-| "This setup link has expired" | Click **League**, then **Set up** again for a new one (each works once, for 3 days). |
-| "This league is already set up" | It worked already. Click **League**, then **Get the app link**. |
+| "This setup link has expired" | Click **League**, then **Set Up** again for a new one (each works once, for 3 days). |
+| "This league is already set up" | It worked already. Click **League**, then **Get the App Link**. |
 
 ## Using the App
 

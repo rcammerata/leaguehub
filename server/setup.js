@@ -53,11 +53,11 @@
       if (!sh) sh = ss.insertSheet('Start Here', 0);
       const app = league ? String(league.settings.data.appUrl || P.appUrl || '') : '';
       const rows = league ? [[league.settings.league.name || P.name || 'Your league'],
-        ['This spreadsheet runs your league. Everything (rules, teams, managers, the draft) is managed in the app, not here.'],
-        [app ? 'The app: ' + app : 'The app: use League → Get the app link (in the menu above).'],
-        ['The League menu above has: Get the app link, Update now, and Status.'],
-        ['Your league is kept in hidden tabs whose names start with _ . Please don’t delete or rename them.']] :
-        [[P.name || 'League'], ['Almost done: click League → Set up in the menu above, then click "Create the league" in the window that opens.'], [''], [''], ['']];
+        ['This spreadsheet runs your league. Everything (rules, teams, managers, and the draft) is managed in the app, not here.'],
+        [app ? 'The app: ' + app : 'The app: click League, then Get the App Link, in the menu above.'],
+        ['The League menu above has Get the App Link, Update Now, and Status.'],
+        ['Your league is kept in hidden tabs whose names start with an underscore (_). Please don’t delete or rename them.']] :
+        [[P.name || 'League'], ['Almost done: click League, then Set Up, in the menu above. Then click Create the League in the window that opens.'], [''], [''], ['']];
       sh.getRange(1, 1, rows.length, 1).setValues(rows);
       try { sh.getRange(1, 1).setFontSize(18).setFontWeight('bold'); sh.setColumnWidth(1, 820); ss.setActiveSheet(sh); } catch (e) {}
       PropertiesService.getScriptProperties().setProperty('LH_START_TAB', '1');

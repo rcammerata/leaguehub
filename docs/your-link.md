@@ -8,13 +8,13 @@ When you published the script as a web app (step 2 of [Setup](setup.md)), Google
 
 `https://script.google.com/macros/s/AKfy…/exec`
 
-That address **is** your league's app. Anyone who opens it sees your league (and can sign in to make changes). Find it any time in the spreadsheet: **League**, then **Get the app link**. In the app it's under **More**, then **Commissioner Tools**, then **Share the App**.
+That address **is** your league's app. Anyone who opens it sees your league (and can sign in to make changes). Find it any time in the spreadsheet: **League**, then **Get the App Link**. In the app it's under **More**, then **Commissioner Tools**, then **Share the App**.
 
 ## A Short Link
 
 That address is long, so League Hub makes a short one for you:
 
-- **In the spreadsheet**: **League**, then **Get the app link** shows a short link (like `tinyurl.com/abc123`) next to the full one. It's made the first time you open that window, and it never changes.
+- **In the spreadsheet**: **League**, then **Get the App Link** shows a short link (like `tinyurl.com/abc123`) next to the full one. It's made the first time you open that window, and it never changes.
 - **With a name you pick**: in the app, **More**, then **Commissioner Tools**, then **Share the App**. Type a name (like `ourleague`) and tap **Make the Short Link** for `tinyurl.com/ourleague`.
 
 Short links come from TinyURL, which is free and needs no account. They just send people to your league's address.

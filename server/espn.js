@@ -30,7 +30,8 @@
     const set = d.settings || {}, rs = set.rosterSettings || {}, sc = set.scoringSettings || {}, ss = set.scheduleSettings || {}, acq = set.acquisitionSettings || {}, tr = set.tradeSettings || {}, ds = set.draftSettings || {};
     const changes = {};
     if (want.settings) {
-      if (set.name) changes['league.name'] = String(set.name).slice(0, 40);
+      // an edition with its own league name keeps it; other leagues take the name from ESPN
+      if (set.name && !((LH.PRODUCT || {}).defaults || {})['league.name']) changes['league.name'] = String(set.name).slice(0, 40);
       const slots = { QB: 0, RB: 0, RBWR: 0, WR: 0, WRTE: 0, TE: 0, FLEX: 0, OP: 0, DST: 0, K: 0, BN: 0, IR: 0 };
       Object.keys(rs.lineupSlotCounts || {}).forEach(k => { const sl = S.SLOT_BY_ESPN[k]; if (sl) slots[sl.key] += Number(rs.lineupSlotCounts[k]) || 0; });
       changes['roster.slots'] = slots;

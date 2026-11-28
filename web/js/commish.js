@@ -9,18 +9,18 @@
   const st = APP.state;
 
   APP.views.commish = (sec) => {
-    if (!APP.isCommish()) return '<h1>Commissioner</h1><div class="card form">Only the commissioner can see this.</div>';
+    if (!APP.isCommish()) return APP.title('Commissioner Tools') + '<div class="card form">Only the commissioner can see this.</div>';
     const s = APP.settings();
     if (sec && S.SECTIONS.some(x => x.id === sec)) return APP.views.commishSection(sec);
     if (sec && APP.views['c_' + sec]) return APP.views['c_' + sec]();
     const item = (go, title, sub) => '<a class="item two" href="' + (go.charAt(0) === '#' ? go : '#commish/' + go) + '"><div><div class="tn">' + U.esc(title) + '</div><div class="t2">' + U.esc(sub) + '</div></div>' + APP.icon('chev', 'go') + '</a>';
-    return '<h1>Commissioner Tools</h1><p class="lede">Everything about how ' + U.esc(s.league.name) + ' works</p>' +
-      '<h2>League Settings</h2><div class="card list">' + S.SECTIONS.map(x => item(x.id, x.title, x.help || '')).join('') + '</div>' +
-      '<h2>People and Teams</h2><div class="card list">' + item('share', 'Share the App', 'The link for your league, and a short one') + item('teams', 'Teams & Divisions', 'Names, logos and divisions') + item('managers', 'Managers', 'Invite links, logins and passwords') + '</div>' +
-      '<h2>Tools</h2><div class="card list">' + item('moves', 'Fix a Roster or Lineup', 'Add or drop for any team, change a lineup, undo a move') + item('process', 'Waivers & Trades', 'Process claims now, approve trades') +
-      item('games', 'Schedule & Scores', 'Make or change the schedule, re-score a week') + (s.money.enabled ? item('payments', 'Payments', 'Record who has paid') : '') + item('announce', 'Message Everyone', 'Sends to everyone’s email or phone (their choice)') +
-      item('#history', 'League History', 'Add or fix past seasons') + (s.keepers.max ? item('#keepers', 'Keepers', 'See everyone’s picks, set one for a team, close picking') : '') + item('season', 'Start the Next Season', 'Once the season is over: save it and get ready for the draft') + '</div>' +
-      '<h2>Data</h2><div class="card list">' + item('espn', 'ESPN', 'Import an ESPN league, or copy one for a trial run') + item('status', 'How It’s Running', 'Last update, emails left today, the app version') + '</div>';
+    return APP.title('Commissioner Tools', 'Everything about how ' + s.league.name + ' works') +
+      APP.section('League Settings') + '<div class="card list">' + S.SECTIONS.map(x => item(x.id, x.title, x.help || '')).join('') + '</div>' +
+      APP.section('People and Teams') + '<div class="card list">' + item('share', 'Share the App', 'Your league’s link, and a short one') + item('teams', 'Teams & Divisions', 'Names, logos, and divisions') + item('managers', 'Managers', 'Invite links, logins, and passwords') + '</div>' +
+      APP.section('Tools') + '<div class="card list">' + item('moves', 'Fix a Roster or Lineup', 'Add or drop for any team, change a lineup, or undo a move') + item('process', 'Waivers & Trades', 'Process claims now, or approve trades') +
+      item('games', 'Schedule & Scores', 'Make a new schedule, or re-score a week') + (s.money.enabled ? item('payments', 'Payments', 'Record who has paid') : '') + item('announce', 'Message Everyone', 'Sends to each person’s email or phone, whichever they picked') +
+      item('#history', 'League History', 'Add or fix past seasons') + (s.keepers.max ? item('#keepers', 'Keepers', 'See everyone’s picks, set a team’s keeper, or close picking') : '') + item('season', 'Start the Next Season', 'After the season ends, save it and get ready for the draft') + '</div>' +
+      APP.section('Data') + '<div class="card list">' + item('espn', 'ESPN', 'Import an ESPN league, or copy one for a trial run') + item('status', 'App Status', 'Last update, emails left today, and the app version') + '</div>';
   };
 
   // ---- A settings section, drawn from the settings list
@@ -41,14 +41,14 @@
       case 'slots': return '<div class="field">' + label + '<div class="tiles">' + S.SLOTS.map(sl => '<label class="tile"><small>' + U.esc(S.slotLabel(s, sl.key)) + '</small><input class="input" type="number" min="0" max="10" name="' + f.key + '.' + sl.key + '" value="' + (v[sl.key] || 0) + '"></label>').join('') + '</div>' + help + '</div>';
       case 'limits': return '<div class="field">' + label + '<div class="tiles">' + S.POSITIONS.map(p => '<label class="tile"><small>' + U.esc(S.posLabel(s, p)) + '</small><input class="input" type="number" min="0" max="20" name="' + f.key + '.' + p + '" value="' + (v[p] || 0) + '"></label>').join('') + '</div>' + help + '</div>';
       case 'fees': return '<label class="field">' + label + '<input class="input" name="' + f.key + '" value="' + U.esc((v || []).join(', ')) + '" placeholder="50, 40, 30, 20, 10"><small>Dollar amounts separated by commas, round 1 first. ' + U.esc(f.help || '') + '</small></label>';
-      case 'payouts': return '<div class="field">' + label + '<label class="field"><small>Super Bowl places, percent each, separated by commas (1st first)</small><input class="input" name="' + f.key + '.champion" value="' + U.esc((v.champion || []).join(', ')) + '"></label><label class="field"><small>Total points places</small><input class="input" name="' + f.key + '.points" value="' + U.esc((v.points || []).join(', ')) + '"></label>' + help + '</div>';
-      case 'scoring': return '<div class="field">' + label + '<button type="button" class="btn" data-act="scoringEdit">Edit points for each stat</button>' + help + '</div>';
+      case 'payouts': return '<div class="field">' + label + '<label class="field"><small>' + U.esc((s.league.champLabel || 'Championship') + ': percent for each place, separated by commas, 1st place first.') + '</small><input class="input" name="' + f.key + '.champion" value="' + U.esc((v.champion || []).join(', ')) + '"></label><label class="field"><small>Total Points: percent for each place, the same way.</small><input class="input" name="' + f.key + '.points" value="' + U.esc((v.points || []).join(', ')) + '"></label>' + help + '</div>';
+      case 'scoring': return '<div class="field">' + label + '<button type="button" class="btn" data-act="scoringEdit">Edit Points for Each Stat</button>' + help + '</div>';
     }
     return '';
   };
   APP.views.commishSection = (id) => {
     const s = APP.settings(), sec = S.SECTIONS.filter(x => x.id === id)[0];
-    return '<p><a href="#commish">← Commissioner</a></p><h1>' + U.esc(sec.title) + '</h1>' + (sec.help ? '<p class="lede">' + U.esc(sec.help) + '</p>' : '') +
+    return APP.back('#commish', 'Commissioner Tools') + APP.title(sec.title, sec.help) +
       '<form data-form="settings" class="card form" data-sec="' + id + '">' + sec.fields.filter(f => !f.advanced || st.showAdvanced).map(f => '<div data-when="' + U.esc(f.when || '') + '"' + (S.visible(s, f) ? '' : ' class="hide"') + '>' + input(f, U.deepGet(s, f.key), s) + '</div>').join('') +
       '<button class="btn gold block" type="submit">Save</button></form>';
   };
@@ -77,37 +77,38 @@
     f.querySelectorAll('[data-when]').forEach(div => { const w = div.getAttribute('data-when'); div.classList.toggle('hide', !!w && !S.visible(s, { when: w })); });
   });
   APP.actions.pickColor = (el) => { const inp = document.querySelector('input[name="' + el.getAttribute('data-k') + '"]'); if (inp) inp.value = el.getAttribute('data-c'); };
-  APP.actions.leagueLogo = () => APP.logoPicker(APP.settings().brand.logo, APP.settings().league.name, (logo) => APP.run(null, 'settings', { changes: { 'brand.logo': logo } }, 'Logo saved. It shows everywhere: the app, the tab icon and the home-screen icon.'));
+  APP.actions.leagueLogo = () => APP.logoPicker(APP.settings().brand.logo, APP.settings().league.name, (logo) => APP.run(null, 'settings', { changes: { 'brand.logo': logo } }, 'Logo saved. It shows in the app, on the browser tab, and on the home screen.'));
   APP.actions.scoringEdit = () => {
     const s = APP.settings(), items = s.scoring.items, groups = U.groupBy(Object.keys(LH.scoring.STATS).map(k => ({ id: k, label: LH.scoring.STATS[k][0], group: LH.scoring.STATS[k][1] })), 'group');
-    APP.dialog('Points for each stat', '<p class="muted">Leave a stat at 0 to ignore it. Negative numbers take points away.</p><form id="scF">' + LH.scoring.GROUPS.filter(g => groups[g]).map(g => '<h3>' + g + '</h3>' + groups[g].map(x =>
+    APP.dialog('Points for Each Stat', '<p class="muted">Leave a stat at 0 to ignore it. Negative numbers take points away.</p><form id="scF">' + LH.scoring.GROUPS.filter(g => groups[g]).map(g => '<h3>' + g + '</h3>' + groups[g].map(x =>
       '<label style="display:flex;gap:10px;align-items:center;margin:6px 0"><span style="flex:1">' + U.esc(x.label) + '</span><input class="input" style="width:110px;min-height:42px" type="number" step="0.01" name="' + x.id + '" value="' + (items[x.id] || 0) + '"></label>').join('')).join('') +
-      '<button class="btn gold block" type="submit">Save scoring</button></form>', { noFocus: true });
-    document.getElementById('scF').onsubmit = (e) => { e.preventDefault(); const o = {}; [].forEach.call(e.target.elements, el => { if (el.name && Number(el.value)) o[el.name] = Number(el.value); }); APP.closeDialog(); APP.run(null, 'settings', { changes: { 'scoring.items': o } }, 'Scoring saved. Scores are figured with it from now on.'); };
+      '<button class="btn gold block" type="submit">Save Scoring</button></form>', { noFocus: true });
+    document.getElementById('scF').onsubmit = (e) => { e.preventDefault(); const o = {}; [].forEach.call(e.target.elements, el => { if (el.name && Number(el.value)) o[el.name] = Number(el.value); }); APP.closeDialog(); APP.run(null, 'settings', { changes: { 'scoring.items': o } }, 'Scoring saved. New scores use it from now on.'); };
   };
 
   // ---- Share the app: the full link (with the league's Google address in it), a short TinyURL, and how to install
   APP.views.c_share = () => {
     const s = APP.settings(), full = APP.homeUrl(), short = s.data.shortUrl || '';
-    const box = (url, label) => '<div class="card form"><p><b>' + label + '</b></p><input class="input" readonly value="' + U.esc(url) + '" onclick="this.select()"><div class="btns"><button class="btn" data-act="cCopy" data-v="' + U.esc(url) + '">Copy</button></div></div>';
-    return '<p><a href="#commish">← Commissioner</a></p><h1>Share the App</h1><p class="lede">Anyone with the link can see scores and standings. Making changes needs a login (send each manager their invite link from Managers).</p>' +
-      box(full, 'Your league’s link') + (short ? box(short, 'Short link') : '') +
-      '<form data-form="cShort" class="card form"><p><b>' + (short ? 'Make a different short link' : 'Make a short link') + '</b></p><p class="muted small">Uses TinyURL (free, no account). Pick a name, or leave it blank for random letters.</p><label class="field"><span>tinyurl.com/</span><input class="input" name="alias" placeholder="ourleague" autocapitalize="none" maxlength="30"></label><button class="btn gold" type="submit">Make the short link</button></form>' +
-      '<p><a href="#install">How to put the app on a phone</a></p>';
+    const box = (url, label) => '<div class="card form"><h3 style="margin:0 0 8px">' + label + '</h3><input class="input" readonly value="' + U.esc(url) + '" onclick="this.select()"><div class="btns"><button class="btn sm" data-act="cCopy" data-v="' + U.esc(url) + '">Copy</button></div></div>';
+    return APP.back('#commish', 'Commissioner Tools') + APP.title('Share the App') + '<p class="sub intro">Anyone with the link can see scores and standings. Making changes needs a login, so send each manager their invite link from Managers.</p>' +
+      box(full, 'Your League’s Link') + (short ? box(short, 'Short Link') : '') +
+      '<form data-form="cShort" class="card form"><h3 style="margin:0 0 4px">' + (short ? 'Make a Different Short Link' : 'Make a Short Link') + '</h3><p class="muted small" style="margin:0 0 8px">Uses TinyURL, which is free and needs no account. Pick a name, or leave it blank for random letters.</p><label class="field"><span>tinyurl.com/</span><input class="input" name="alias" placeholder="ourleague" autocapitalize="none" maxlength="30"></label><button class="btn gold" type="submit">Make the Short Link</button></form>' +
+      '<p><a class="link" href="#install">How to Put the App on a Phone</a></p>';
   };
   APP.actions.cCopy = (el) => { const v = el.getAttribute('data-v'); (navigator.clipboard ? navigator.clipboard.writeText(v) : Promise.reject()).then(() => APP.toast('Copied.'), () => APP.toast('Press and hold the link to copy it.')); };
-  APP.forms.cShort = (f) => APP.run(f.querySelector('button'), 'shortLink', { alias: f.alias.value }, false).then(r => { APP.toast('Made: ' + r.url); return APP.refresh(true); }).catch(() => {});
+  APP.forms.cShort = (f) => APP.run(f.querySelector('button'), 'shortLink', { alias: f.alias.value }, false).then(r => { APP.toast('Short link made: ' + r.url); return APP.refresh(true); }).catch(() => {});
 
   // ---- Teams and divisions
   APP.views.c_teams = () => {
     const b = APP.state.boot, divs = b.divisions || [];
-    return '<p><a href="#commish">← Commissioner</a></p><h1>Teams & Divisions</h1><form data-form="teams">' +
-      '<h2>Divisions</h2><div class="card form"><label class="field"><span>Division names, separated by commas (leave blank for none)</span><input class="input" name="divs" value="' + U.esc(divs.map(d => d.name).join(', ')) + '"></label></div>' +
-      '<h2>Teams</h2>' + b.teams.map(t => '<div class="card form"><div style="display:flex;gap:12px;align-items:center;margin-bottom:10px">' + APP.logo(t.id, 'lg') + '<button type="button" class="btn sm" data-act="cTeamLogo" data-id="' + t.id + '">Logo</button></div>' +
-        '<label class="field"><span>Name</span><input class="input" name="name_' + t.id + '" value="' + U.esc(t.name) + '" maxlength="40"></label>' +
-        '<label class="field"><span>Short name (up to 4 letters)</span><input class="input" name="abbrev_' + t.id + '" value="' + U.esc(t.abbrev) + '" maxlength="4"></label>' +
-        (divs.length ? '<label class="field"><span>Division</span><select class="input" name="div_' + t.id + '"><option value="">None</option>' + divs.map(d => '<option value="' + d.id + '"' + (t.division === d.id ? ' selected' : '') + '>' + U.esc(d.name) + '</option>').join('') + '</select></label>' : '') + '</div>').join('') +
-      '<button class="btn gold block" type="submit">Save</button></form>';
+    return APP.back('#commish', 'Commissioner Tools') + APP.title('Teams & Divisions', 'Tap a logo to change it') + '<form data-form="teams">' +
+      '<div class="card list te-list' + (divs.length ? ' has-div' : '') + '"><div class="te te-h"><span>Logo</span><span>Name</span><span>Short</span>' + (divs.length ? '<span>Division</span>' : '') + '</div>' +
+      b.teams.map(t => '<div class="te"><button type="button" class="te-logo" data-act="cTeamLogo" data-id="' + t.id + '" aria-label="Change the logo for ' + U.esc(t.name) + '">' + APP.logo(t.id, 'md') + '</button>' +
+        '<input class="input" name="name_' + t.id + '" value="' + U.esc(t.name) + '" maxlength="40" aria-label="Team name">' +
+        '<input class="input" name="abbrev_' + t.id + '" value="' + U.esc(t.abbrev) + '" maxlength="4" aria-label="Short name, up to 4 letters">' +
+        (divs.length ? '<select class="input" name="div_' + t.id + '" aria-label="Division"><option value="">None</option>' + divs.map(d => '<option value="' + d.id + '"' + (t.division === d.id ? ' selected' : '') + '>' + U.esc(d.name) + '</option>').join('') + '</select>' : '') + '</div>').join('') + '</div>' +
+      APP.section('Divisions') + '<div class="card form"><label class="field" style="margin:0"><span>Division names, separated by commas</span><input class="input" name="divs" value="' + U.esc(divs.map(d => d.name).join(', ')) + '"><small>Leave it blank for no divisions.</small></label></div>' +
+      '<button class="btn gold block" type="submit" style="margin-top:12px">Save</button></form>';
   };
   APP.forms.teams = (f) => {
     const b = APP.state.boot, names = String(f.divs.value).split(',').map(x => x.trim()).filter(Boolean);
@@ -115,40 +116,39 @@
     const teams = b.teams.map(t => ({ id: t.id, name: f['name_' + t.id].value, abbrev: f['abbrev_' + t.id].value, division: f['div_' + t.id] ? f['div_' + t.id].value : t.division }));
     APP.run(f.querySelector('button[type=submit]'), 'teams', { divisions: divs, teams }, 'Saved.');
   };
-  APP.actions.cTeamLogo = (el) => { const id = el.getAttribute('data-id'); APP.logoPicker(APP.team(id).logo, APP.team(id).name, (logo) => APP.run(null, 'teams', { teams: [{ id, logo }] }, 'Logo saved.')); };
+  APP.actions.cTeamLogo = (el) => { const id = el.getAttribute('data-id'); APP.logoPicker(APP.team(id).logo, APP.team(id).name, (logo) => APP.run(null, 'teams', { teams: [{ id, logo }] }, 'Logo saved.'), id); };
 
   // ---- Managers
   APP.views.c_managers = () => {
-    if (!st.users) { APP.api('users').then(r => { st.users = r; APP.render(); }).catch(e => APP.toast(e.message)); return '<h1>Managers</h1><div class="loading"><span class="spin"></span></div>'; }
+    if (!st.users) { APP.api('users').then(r => { st.users = r; APP.render(); }).catch(e => APP.toast(e.message)); return APP.back('#commish', 'Commissioner Tools') + APP.title('Managers') + '<div class="loading"><span class="spin"></span>Loading managers…</div>'; }
     const b = APP.state.boot, users = st.users.users;
-    return '<p><a href="#commish">← Commissioner</a></p><h1>Managers</h1><p class="lede">Send each manager their team’s invite link, or make their login for them.</p>' +
+    return APP.back('#commish', 'Commissioner Tools') + APP.title('Managers', 'Send each manager an invite link, or make a login for them') + '<div class="card list">' +
       b.teams.map(t => { const us = users.filter(u => u.teams.indexOf(t.id) > -1);
-        return '<div class="card form"><div style="display:flex;gap:10px;align-items:center">' + APP.logo(t.id) + '<b>' + U.esc(t.name) + '</b></div>' +
-          (us.length ? us.map(u => '<p>' + U.esc(u.name) + ' <span class="muted">(' + U.esc(u.username) + (u.role === 'commish' ? ', commissioner' : '') + ')</span><br><button class="btn sm" data-act="cTemp" data-id="' + u.id + '">Temporary password</button> ' + (u.role !== 'commish' ? '<button class="btn sm" data-act="cRemove" data-id="' + u.id + '">Remove</button>' : '') + '</p>').join('') : '<p class="muted">No manager yet.</p>') +
-          '<div class="btns"><button class="btn sm" data-act="cInvite" data-team="' + t.id + '">Invite link</button><button class="btn sm" data-act="cAddUser" data-team="' + t.id + '">Make a login</button></div></div>'; }).join('');
+        return '<div class="cmg"><div class="cmg-t">' + APP.logo(t.id, 'sm') + '<b class="tn">' + U.esc(t.name) + '</b><span class="cmg-b"><button class="btn sm" data-act="cInvite" data-team="' + t.id + '">Invite Link</button><button class="btn sm" data-act="cAddUser" data-team="' + t.id + '">Make a Login</button></span></div>' +
+          (us.length ? us.map(u => '<div class="cmg-u"><span class="tn">' + U.esc(u.name) + ' <span class="muted">(' + U.esc(u.username) + (u.role === 'commish' ? ', commissioner' : '') + ')</span></span><span class="cmg-b"><button class="btn sm" data-act="cTemp" data-id="' + u.id + '">Temporary Password</button>' + (u.role !== 'commish' ? '<button class="btn sm" data-act="cRemove" data-id="' + u.id + '">Remove</button>' : '') + '</span></div>').join('') : '<div class="cmg-u muted">No manager yet</div>') + '</div>'; }).join('') + '</div>';
   };
   APP.actions.cInvite = (el) => APP.api('invite', { team: el.getAttribute('data-team') }).then(r => {
     const home = APP.homeUrl(), link = home + (home.indexOf('?') > -1 ? '&' : '?') + 'join=' + r.code;
-    APP.dialog('Invite link', '<p>Send this to the manager of <b>' + U.esc(APP.team(el.getAttribute('data-team')).name) + '</b>. It works once, for 60 days.</p><input class="input" readonly value="' + U.esc(link) + '" onclick="this.select()"><div class="btns"><button class="btn gold" id="cpy">Copy the link</button></div>');
+    APP.dialog('Invite Link', '<p>Send this to the manager of <b>' + U.esc(APP.team(el.getAttribute('data-team')).name) + '</b>. It works once, for 60 days.</p><input class="input" readonly value="' + U.esc(link) + '" onclick="this.select()"><div class="btns"><button class="btn gold" id="cpy">Copy the Link</button></div>');
     document.getElementById('cpy').onclick = () => { navigator.clipboard.writeText(link).then(() => APP.toast('Copied.')); };
   }).catch(e => APP.toast(e.message));
   APP.actions.cAddUser = (el) => {
     const team = el.getAttribute('data-team');
-    APP.dialog('Make a login', '<form id="auF"><p class="muted">For ' + U.esc(APP.team(team).name) + '. You’ll get a temporary password to give them; they pick their own when they first sign in.</p><label class="field"><span>Their name</span><input class="input" name="name" required></label><label class="field"><span>Username</span><input class="input" name="username" required minlength="3" autocapitalize="none"></label><label class="field"><span>Email (optional)</span><input class="input" name="email" type="email"></label><button class="btn gold block" type="submit">Make the login</button></form>');
-    document.getElementById('auF').onsubmit = (e) => { e.preventDefault(); const d = APP.formData(e.target); d.team = team; APP.api('addUser', d).then(r => { st.users = null; APP.dialog('Login made', '<p>Username: <b>' + U.esc(d.username) + '</b><br>Temporary password: <b style="font-size:1.3rem;user-select:all">' + U.esc(r.password) + '</b></p><p class="muted">Give these to ' + U.esc(d.name) + '. They’ll pick their own password when they sign in.</p>'); APP.render(); }).catch(er => APP.toast(er.message)); };
+    APP.dialog('Make a Login', '<form id="auF"><p class="muted">For ' + U.esc(APP.team(team).name) + '. You’ll get a temporary password to give them, and they pick their own when they first sign in.</p><label class="field"><span>Their name</span><input class="input" name="name" required></label><label class="field"><span>Username</span><input class="input" name="username" required minlength="3" autocapitalize="none"></label><label class="field"><span>Email (optional)</span><input class="input" name="email" type="email"></label><button class="btn gold block" type="submit">Make the Login</button></form>');
+    document.getElementById('auF').onsubmit = (e) => { e.preventDefault(); const d = APP.formData(e.target); d.team = team; APP.api('addUser', d).then(r => { st.users = null; APP.dialog('Login Made', '<p>Username: <b>' + U.esc(d.username) + '</b><br>Temporary password: <b style="font-size:1.3rem;user-select:all">' + U.esc(r.password) + '</b></p><p class="muted">Give these to ' + U.esc(d.name) + '. They’ll pick their own password when they sign in.</p>'); APP.render(); }).catch(er => APP.toast(er.message)); };
   };
-  APP.actions.cTemp = (el) => APP.confirm('Give a temporary password?', 'Their current password stops working, and they’ll pick a new one when they sign in.', 'Yes').then(y => { if (y) APP.api('tempPassword', { uid: el.getAttribute('data-id') }).then(r => APP.dialog('Temporary password', '<p>Give them this: <b style="font-size:1.4rem;user-select:all">' + U.esc(r.password) + '</b></p>')).catch(e => APP.toast(e.message)); });
-  APP.actions.cRemove = (el) => APP.confirm('Remove this manager?', 'They’ll be signed out and can’t sign in again. Their team stays.', 'Remove', true).then(y => { if (y) APP.api('userSet', { uid: el.getAttribute('data-id'), remove: true }).then(() => { st.users = null; APP.render(); }).catch(e => APP.toast(e.message)); });
+  APP.actions.cTemp = (el) => APP.confirm('Give a Temporary Password?', 'Their current password stops working, and they’ll pick a new one when they sign in.', 'Yes').then(y => { if (y) APP.api('tempPassword', { uid: el.getAttribute('data-id') }).then(r => APP.dialog('Temporary Password', '<p>Give them this: <b style="font-size:1.4rem;user-select:all">' + U.esc(r.password) + '</b></p>')).catch(e => APP.toast(e.message)); });
+  APP.actions.cRemove = (el) => APP.confirm('Remove This Manager?', 'They’ll be signed out and can’t sign in again. Their team stays.', 'Remove', true).then(y => { if (y) APP.api('userSet', { uid: el.getAttribute('data-id'), remove: true }).then(() => { st.users = null; APP.render(); }).catch(e => APP.toast(e.message)); });
 
   // ---- Fix a roster or lineup
   APP.views.c_moves = () => {
     const b = APP.state.boot, team = st.cteam || b.teams[0].id, roster = b.rosters[team] || [];
-    return '<p><a href="#commish">← Commissioner</a></p><h1>Fix a Roster or Lineup</h1><p class="lede">These skip waivers, limits and locks, and every one is logged in Activity.</p>' +
+    return APP.back('#commish', 'Commissioner Tools') + APP.title('Fix a Roster or Lineup') + '<p class="sub intro">These skip waivers, limits, and locks. Every change shows in Activity.</p>' +
       '<label class="field"><span>Team</span><select class="input" data-change="cTeam">' + b.teams.map(t => '<option value="' + t.id + '"' + (t.id === team ? ' selected' : '') + '>' + U.esc(t.name) + '</option>').join('') + '</select></label>' +
-      '<h2>Roster</h2><div class="rows">' + roster.map(e => { const p = APP.player(e.id); return '<div class="row"><span class="slot">' + U.esc(APP.slot(e.slot)) + '</span><div class="grow"><div class="name">' + U.esc(p.n) + '</div><div class="sub">' + U.esc(APP.pos(p.pos) + ', ' + p.tm) + '</div></div><select class="input" style="width:auto;min-height:40px" data-change="cSlot" data-id="' + e.id + '">' +
+      APP.section('Roster') + '<div class="rows">' + roster.map(e => { const p = APP.player(e.id); return '<div class="row"><span class="slot">' + U.esc(APP.slot(e.slot)) + '</span><div class="grow"><div class="name">' + U.esc(p.n) + '</div><div class="sub">' + U.esc(APP.pos(p.pos) + ', ' + p.tm) + '</div></div><select class="input" style="width:auto;min-height:40px" data-change="cSlot" data-id="' + e.id + '">' +
         S.SLOTS.filter(sl => sl.bench || sl.ir || (APP.settings().roster.slots[sl.key] && LH.lineup.fits(p.pos, sl.key))).map(sl => '<option value="' + sl.key + '"' + (sl.key === e.slot ? ' selected' : '') + '>' + U.esc(APP.slot(sl.key)) + '</option>').join('') + '</select><button class="btn sm" data-act="cDrop" data-id="' + e.id + '">Drop</button></div>'; }).join('') + '</div>' +
       '<form data-form="cAdd" class="card form"><label class="field"><span>Add a player (type a name, then pick)</span><input class="input" name="q" placeholder="Player name"></label><button class="btn" type="submit">Find</button></form>' +
-      '<h2>Undo a move</h2><div class="rows">' + (b.tx || []).filter(t => (t.type === 'add' || t.type === 'claim') && !t.undone).slice(0, 15).map(t => '<div class="row"><div class="grow"><div class="name">' + U.esc(APP.team(t.team).name) + '</div><div class="sub">Added ' + U.esc(t.adds.map(id => APP.player(id).n).join(', ')) + (t.drops.length ? ', dropped ' + U.esc(t.drops.map(id => APP.player(id).n).join(', ')) : '') + '</div></div><button class="btn sm" data-act="cUndo" data-id="' + t.id + '">Undo</button></div>').join('') + '</div>';
+      APP.section('Undo a Move') + '<div class="rows">' + (b.tx || []).filter(t => (t.type === 'add' || t.type === 'claim') && !t.undone).slice(0, 15).map(t => '<div class="row"><div class="grow"><div class="name">' + U.esc(APP.team(t.team).name) + '</div><div class="sub">Added ' + U.esc(t.adds.map(id => APP.player(id).n).join(', ')) + (t.drops.length ? ', dropped ' + U.esc(t.drops.map(id => APP.player(id).n).join(', ')) : '') + '</div></div><button class="btn sm" data-act="cUndo" data-id="' + t.id + '">Undo</button></div>').join('') + '</div>';
   };
   APP.actions.cTeam = (el) => { st.cteam = el.value; APP.render(); };
   APP.actions.cSlot = (el) => { const b = APP.state.boot, team = st.cteam || b.teams[0].id; const roster = b.rosters[team].map(e => ({ id: e.id, slot: Number(e.id) === Number(el.getAttribute('data-id')) ? el.value : e.slot })); APP.run(null, 'commishLineup', { team, roster, note: 'Commissioner changed the lineup' }, 'Lineup changed.'); };
@@ -160,60 +160,60 @@
   APP.actions.cAddOne = (el) => { APP.closeDialog(); APP.run(null, 'commishMove', { team: st.cteam || APP.state.boot.teams[0].id, adds: [Number(el.getAttribute('data-id'))], drops: [] }, 'Added.'); };
   APP.actions.cUndo = (el) => APP.run(el, 'undo', { id: el.getAttribute('data-id') }, 'Undone.');
 
-  APP.views.c_process = () => '<p><a href="#commish">← Commissioner</a></p><h1>Waivers & Trades</h1><div class="card form"><p>Waivers run by themselves every day at ' + ((APP.settings().waivers.hour % 12) || 12) + (APP.settings().waivers.hour < 12 ? ' AM' : ' PM') + ' Eastern. You can run them now.</p><button class="btn gold" data-act="cWaivers">Process waiver claims now</button></div>' +
+  APP.views.c_process = () => APP.back('#commish', 'Commissioner Tools') + APP.title('Waivers & Trades') + '<div class="card form"><p>Waivers run by themselves every day at ' + ((APP.settings().waivers.hour % 12) || 12) + (APP.settings().waivers.hour < 12 ? ' AM' : ' PM') + ' Eastern. You can run them now.</p><button class="btn gold" data-act="cWaivers">Process Waiver Claims Now</button></div>' +
     '<p>Trades waiting for you are on the <a href="#trades">Trades</a> page.</p>';
   APP.actions.cWaivers = (el) => APP.run(el, 'waiversNow', {}, false).then(r => APP.toast(r.results ? U.plural(r.results, 'claim') + ' processed.' : 'No claims were due.')).catch(() => {});
 
   APP.views.c_games = () => {
     const b = APP.state.boot;
-    return '<p><a href="#commish">← Commissioner</a></p><h1>Schedule & Scores</h1><div class="card form"><p>Make a new regular-season schedule from the settings (Schedule & Playoffs). This replaces the current one.</p><button class="btn" data-act="cSched">Make a new schedule</button></div>' +
-      '<div class="card form"><p>Re-score a finished week (for example after ESPN corrects a stat).</p><form data-form="cRescore" style="display:flex;gap:10px"><input class="input" name="week" type="number" min="1" max="18" value="' + Math.max(1, (b.week.current || 2) - 1) + '" style="width:100px"><button class="btn" type="submit">Re-score</button></form></div>';
+    return APP.back('#commish', 'Commissioner Tools') + APP.title('Schedule & Scores') + '<div class="card form"><p>Make a new regular season schedule from the settings in Schedule & Playoffs. This replaces the current one.</p><button class="btn" data-act="cSched">Make a New Schedule</button></div>' +
+      '<div class="card form"><p>Re-score a finished week, for example after ESPN corrects a stat.</p><form data-form="cRescore" style="display:flex;gap:10px"><input class="input" name="week" type="number" min="1" max="18" value="' + Math.max(1, (b.week.current || 2) - 1) + '" style="width:100px"><button class="btn" type="submit">Re-Score</button></form></div>';
   };
-  APP.actions.cSched = (el) => APP.confirm('Make a new schedule?', 'This replaces the whole regular-season schedule.', 'Make it', true).then(y => { if (y) APP.run(el, 'schedule', { make: true }, 'New schedule made.'); });
+  APP.actions.cSched = (el) => APP.confirm('Make a New Schedule?', 'This replaces the whole regular season schedule.', 'Make It', true).then(y => { if (y) APP.run(el, 'schedule', { make: true }, 'New schedule made.'); });
   APP.forms.cRescore = (f) => APP.run(f.querySelector('button'), 'rescore', { week: Number(f.week.value) }, 'Week re-scored.');
 
-  APP.views.c_payments = () => '<p><a href="#commish">← Commissioner</a></p><h1>Payments</h1><form data-form="cPay" class="card form"><label class="field"><span>Team</span><select class="input" name="team">' + APP.state.boot.teams.map(t => '<option value="' + t.id + '">' + U.esc(t.name) + '</option>').join('') + '</select></label><label class="field"><span>Amount paid (use a minus sign for money paid out to them)</span><input class="input" name="amount" type="number" step="0.01" required></label><label class="field"><span>Note (optional)</span><input class="input" name="note"></label><button class="btn gold block" type="submit">Record it</button></form><p><a href="#money">See the Money page</a></p>';
+  APP.views.c_payments = () => APP.back('#commish', 'Commissioner Tools') + APP.title('Payments') + '<form data-form="cPay" class="card form"><label class="field"><span>Team</span><select class="input" name="team">' + APP.state.boot.teams.map(t => '<option value="' + t.id + '">' + U.esc(t.name) + '</option>').join('') + '</select></label><label class="field"><span>Amount paid (use a minus sign for money paid out to them)</span><input class="input" name="amount" type="number" step="0.01" required></label><label class="field"><span>Note (optional)</span><input class="input" name="note"></label><button class="btn gold block" type="submit">Record It</button></form><p><a class="link" href="#money">See the Money Page</a></p>';
   APP.forms.cPay = (f) => APP.run(f.querySelector('button'), 'payment', APP.formData(f), 'Recorded.').then(() => f.reset()).catch(() => {});
-  APP.views.c_announce = () => '<p><a href="#commish">← Commissioner</a></p><h1>Message Everyone</h1><form data-form="cAnn" class="card form"><label class="field"><span>Message</span><textarea class="input" name="text" required maxlength="1000"></textarea><small>Goes by email or phone notification, depending on what each person turned on.</small></label><button class="btn gold block" type="submit">Send</button></form>';
+  APP.views.c_announce = () => APP.back('#commish', 'Commissioner Tools') + APP.title('Message Everyone') + '<form data-form="cAnn" class="card form"><label class="field"><span>Message</span><textarea class="input" name="text" required maxlength="1000"></textarea><small>Goes by email or phone notification, whichever each person turned on.</small></label><button class="btn gold block" type="submit">Send</button></form>';
   APP.forms.cAnn = (f) => APP.run(f.querySelector('button'), 'announce', { text: f.text.value }, 'Sent.').then(() => f.reset()).catch(() => {});
 
   // ---- ESPN: import a league, and the trial-run mirror
   APP.views.c_espn = () => {
     const s = APP.settings();
     if (!st.mlog) { APP.api('mirror', {}).then(r => { st.mlog = r.log; APP.render(); }).catch(() => { st.mlog = []; }); }
-    return '<p><a href="#commish">← Commissioner</a></p><h1>ESPN</h1><p class="lede">Bring in a league from ESPN: its settings, exact scoring, teams, schedule, rosters and results so far.</p>' +
+    return APP.back('#commish', 'Commissioner Tools') + APP.title('ESPN') + '<p class="sub intro">Bring in a league from ESPN: its settings, exact scoring, teams, schedule, rosters, and results so far.</p>' +
       '<form data-form="cEspn" class="card form"><label class="field"><span>ESPN league number</span><input class="input" name="leagueId" inputmode="numeric" value="' + U.esc(s.data.espnLeagueId) + '"><small>In your ESPN league’s web address, the number after <b>leagueId=</b>.</small></label>' +
-      '<details><summary style="cursor:pointer;font-weight:750;margin:6px 0 12px">For a private league: your ESPN cookies</summary><p class="muted small">On a computer, sign in to ESPN fantasy in Chrome. Open the developer tools (View → Developer → Developer Tools), then Application → Cookies → fantasy.espn.com, and copy <b>espn_s2</b> and <b>SWID</b> (with the curly brackets). They’re kept private in the league’s Google account and never shown on the site.</p>' +
+      '<details><summary style="cursor:pointer;font-weight:750;margin:6px 0 12px">For a Private League: Your ESPN Cookies</summary><p class="muted small">On a computer, sign in to ESPN Fantasy in Chrome. Open the developer tools (View, then Developer, then Developer Tools), then click Application, Cookies, and fantasy.espn.com. Copy <b>espn_s2</b> and <b>SWID</b>, including the curly brackets. They’re kept private in the league’s Google account and never shown on the site.</p>' +
       '<label class="field"><span>espn_s2</span><input class="input" name="s2" autocomplete="off"></label><label class="field"><span>SWID</span><input class="input" name="swid" autocomplete="off"></label></details>' +
       '<button class="btn" type="submit">Save</button></form>' +
-      '<div class="card form"><p>Import replaces this app’s settings, teams, schedule and rosters with the ESPN league’s.</p><button class="btn gold" data-act="cImport">Import from ESPN</button></div>' +
-      (APP.onEspn() ? '<h2>Copying ESPN</h2><div class="card form"><p>Your league plays on ESPN, so this app copies it by itself: every 10 minutes from 3 hours before each kickoff until the game ends, and every hour otherwise.</p><button class="btn" data-act="cMirrorNow">Copy now</button></div>' :
-      '<h2>Trial Run</h2><div class="card form"><label class="check"><input type="checkbox" data-change="cMirror"' + (s.data.mirror ? ' checked' : '') + '><span><b>Copy the ESPN league as it happens</b><br><span class="muted small">Every 10 minutes from 3 hours before each kickoff until the game ends (hourly otherwise): roster moves and lineups are copied in as each manager, anything this app would have done differently is noted, and final scores are compared with ESPN’s.</span></span></label><button class="btn" data-act="cMirrorNow">Copy now</button></div>') +
+      '<div class="card form"><p>Importing replaces this app’s settings, teams, schedule, and rosters with the ESPN league’s.</p><button class="btn gold" data-act="cImport">Import from ESPN</button></div>' +
+      (APP.onEspn() ? APP.section('Copying ESPN') + '<div class="card form"><p>Your league plays on ESPN, so this app copies it by itself: every 10 minutes from 3 hours before each kickoff until the game ends, and every hour otherwise.</p><button class="btn" data-act="cMirrorNow">Copy Now</button></div>' :
+      APP.section('Trial Run') + '<div class="card form"><label class="check"><input type="checkbox" data-change="cMirror"' + (s.data.mirror ? ' checked' : '') + '><span><b>Copy the ESPN league as it happens</b><br><span class="muted small">Every 10 minutes from 3 hours before each kickoff until the game ends, and hourly otherwise. Roster moves and lineups are copied in, anything this app would have done differently is noted, and final scores are compared with ESPN’s.</span></span></label><button class="btn" data-act="cMirrorNow">Copy Now</button></div>') +
       (st.mlog && st.mlog.length ? '<div class="rows">' + st.mlog.slice(0, 80).map(l => '<div class="row"><div class="grow"><div class="name' + (/diff|blocked|differs/.test(l.kind) ? ' down' : '') + '">' + U.esc(APP.team(l.team).name) + '</div><div class="sub" style="white-space:normal">' + U.esc(l.text) + '</div></div><span class="muted small">' + U.esc(U.when(l.at)) + '</span></div>').join('') + '</div>' : '');
   };
   APP.forms.cEspn = (f) => { const d = APP.formData(f); const body = { leagueId: d.leagueId }; if (d.s2) body.s2 = d.s2; if (d.swid) body.swid = d.swid; APP.run(f.querySelector('button'), 'espn', body, 'Saved.'); };
-  APP.actions.cImport = (el) => APP.confirm('Import from ESPN?', 'This replaces the settings, teams, schedule and rosters here with the ESPN league’s.', 'Import').then(y => { if (y) APP.run(el, 'espnImport', {}, false).then(r => APP.toast('Imported: ' + r.done.join(', ') + '.')).catch(() => {}); });
+  APP.actions.cImport = (el) => APP.confirm('Import from ESPN?', 'This replaces the settings, teams, schedule, and rosters here with the ESPN league’s.', 'Import').then(y => { if (y) APP.run(el, 'espnImport', {}, false).then(r => APP.toast('Imported ' + APP.and(r.done) + '.')).catch(() => {}); });
   APP.actions.cMirror = (el) => APP.run(null, 'mirror', { on: el.checked }, el.checked ? 'The trial run is on.' : 'The trial run is off.');
   APP.actions.cMirrorNow = (el) => APP.run(el, 'mirror', { run: true }, false).then(r => { st.mlog = r.log; APP.render(); }).catch(() => {});
 
   APP.views.c_season = () => {
     const b = APP.state.boot, s = APP.settings(), over = b.week.current == null && Object.keys(b.results || {}).length > 0;
-    return APP.back('#commish', 'Commissioner Tools') + '<h1>Start the ' + (s.league.season + 1) + ' Season</h1><p class="lede">Do this once, after the ' + s.league.season + ' season is over and before the draft</p>' +
-      '<div class="card form"><ol class="cm-steps"><li>The ' + s.league.season + ' season is saved (League History gets its champion and points winners, and everything is kept in the spreadsheet).</li>' +
-      '<li>Rosters empty out. Keepers that teams picked come back when you set up the draft.</li><li>The waiver order, trades and moves start over, and a new schedule is made.</li>' +
+    return APP.back('#commish', 'Commissioner Tools') + APP.title('Start the ' + (s.league.season + 1) + ' Season', 'Do this once, after the ' + s.league.season + ' season ends and before the draft') +
+      '<div class="card form"><ol class="cm-steps"><li>The ' + s.league.season + ' season is saved. League History gets its champion and points winners, and everything is kept in the spreadsheet.</li>' +
+      '<li>Rosters empty out. Keepers that teams picked come back when you set up the draft.</li><li>The waiver order, trades, and moves start over, and a new schedule is made.</li>' +
       '<li>The draft order comes from the ' + s.league.season + ' season (' + ({ reverseTotal: 'reverse of total points', reverseStandings: 'reverse of the standings', random: 'random', manual: 'set by you' }[s.draft.order] || s.draft.order) + ').</li></ol>' +
       (over ? '' : '<p class="err" style="margin-top:12px">The ' + s.league.season + ' season isn’t over yet.</p>') +
       '<div class="btns"><button class="btn gold" data-act="cNewSeason"' + (over ? '' : ' disabled') + '>Start the ' + (s.league.season + 1) + ' Season</button></div></div>';
   };
   APP.actions.cNewSeason = (el) => {
     const s = APP.settings();
-    APP.confirm('Start the ' + (s.league.season + 1) + ' season?', 'Rosters empty out and a new season begins. The ' + s.league.season + ' season is saved first. This can’t be undone from the app.', 'Start It', true)
+    APP.confirm('Start the ' + (s.league.season + 1) + ' Season?', 'Rosters empty out and a new season begins. The ' + s.league.season + ' season is saved first. This can’t be undone from the app.', 'Start It', true)
       .then(yes => { if (yes) APP.run(el, 'newSeason', {}).then(() => APP.go('#draft')).catch(() => {}); });
   };
   APP.views.c_status = () => {
-    if (!st.cstatus) { APP.api('status').then(r => { st.cstatus = r.status; APP.render(); }).catch(e => APP.toast(e.message)); return '<h1>How It’s Running</h1><div class="loading"><span class="spin"></span></div>'; }
+    if (!st.cstatus) { APP.api('status').then(r => { st.cstatus = r.status; APP.render(); }).catch(e => APP.toast(e.message)); return APP.back('#commish', 'Commissioner Tools') + APP.title('App Status') + '<div class="loading"><span class="spin"></span>Loading…</div>'; }
     const x = st.cstatus, last = x.last || {};
-    return '<p><a href="#commish">← Commissioner</a></p><h1>How It’s Running</h1><div class="tiles"><div class="tile"><b>' + (last.at ? U.esc(U.when(last.at)) : 'Never') + '</b><small>Last automatic update</small></div><div class="tile"><b>' + (last.secs != null ? last.secs + 's' : '–') + '</b><small>How long it took</small></div><div class="tile"><b>' + (x.emailsLeftToday == null ? '–' : x.emailsLeftToday) + '</b><small>Emails left today</small></div></div>' +
-      '<div class="card form"><p><b>Last update did:</b> ' + U.esc((last.done || []).join(', ') || 'nothing') + '</p><p><b>Automatic updates:</b> ' + (x.scheduled ? 'on (every 10 minutes)' : 'off: in the spreadsheet, use League → Set up') + '</p><p><b>Version:</b> ' + U.esc(x.version) + '</p><p class="muted small">Code last loaded from GitHub: ' + U.esc(x.codeFrom || 'not yet') + '</p></div>';
+    return APP.back('#commish', 'Commissioner Tools') + APP.title('App Status') + '<div class="tiles"><div class="tile"><b>' + (last.at ? U.esc(U.when(last.at)) : 'Never') + '</b><small>Last automatic update</small></div><div class="tile"><b>' + (last.secs != null ? last.secs + 's' : '–') + '</b><small>How long it took</small></div><div class="tile"><b>' + (x.emailsLeftToday == null ? '–' : x.emailsLeftToday) + '</b><small>Emails left today</small></div></div>' +
+      '<div class="card form"><p><b>Last update did:</b> ' + U.esc((last.done || []).join(', ') || 'nothing') + '</p><p><b>Automatic updates:</b> ' + (x.scheduled ? 'On, every 10 minutes' : 'Off. In the spreadsheet, click League, then Set Up.') + '</p><p><b>Version:</b> ' + U.esc(x.version) + '</p><p class="muted small">Code last loaded from GitHub: ' + U.esc(x.codeFrom || 'not yet') + '</p></div>';
   };
 })();

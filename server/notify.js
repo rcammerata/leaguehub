@@ -12,8 +12,10 @@
     { id: 'waivers', label: 'Your waiver claim results', email: true, push: true },
     { id: 'lineup', label: 'A starter of yours is out or on a bye', email: true, push: true },
     { id: 'draft', label: 'Your draft pick is up', email: false, push: true },
-    { id: 'weekly', label: 'Weekly summary (scores, standings and moves)', email: true, push: false },
+    { id: 'weekly', label: 'Weekly summary (scores, standings, and moves)', email: true, push: false },
     { id: 'news', label: 'Messages from the commissioner', email: true, push: true },
+    { id: 'dms', label: 'Direct messages to your team', email: true, push: true },
+    { id: 'board', label: 'Message board posts and replies', email: false, push: true },
     { id: 'league', label: 'Every move anyone makes', email: false, push: false }
   ];
   N.cleanPrefs = (p, old) => {

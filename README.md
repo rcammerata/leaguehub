@@ -1,4 +1,4 @@
-<a href="https://rcammerata.github.io/leaguehub/demo/"><img src="docs/images/social-preview.png" width="100%" alt="League Hub: run your fantasy football league, or add it to your ESPN league. Draft, lineups, waivers and trades, live scores, money."></a>
+<a href="https://rcammerata.github.io/leaguehub/demo/"><img src="docs/images/social-preview.png" width="100%" alt="League Hub: run your fantasy football league, or add it to your ESPN league. The draft, lineups, waivers, trades, live scores, and money."></a>
 
 **League Hub runs your whole fantasy football league:** the draft, lineups, waivers, trades, live scores, a message board, and league money, in an app your league opens on their phones. It's free, it runs in your own Google account, and there's no website to host and no code to write. Setup takes about 10 minutes.
 
@@ -44,7 +44,7 @@ You can bring your ESPN league in either way: settings, scoring, teams, schedule
 ## What You Need
 
 - A Google account (a free Gmail account is fine). Only the commissioner needs one.
-- About 10 minutes on a computer. After that, everything (rules, teams, managers, the draft) is done in the app, on a phone or a computer.
+- About 10 minutes on a computer. After that, everything (rules, teams, managers, and the draft) is done in the app, on a phone or a computer.
 
 ## Set it Up
 
@@ -52,8 +52,8 @@ Every click is in **[the setup guide](docs/setup.md)**. In short:
 
 1. Make a Google Sheet ([sheets.new](https://sheets.new)), open **Extensions**, then **Apps Script**, and paste [Loader.gs](dist/Loader.gs).
 2. **Deploy** it as a web app (Execute as: Me, Who has access: Anyone).
-3. Back in the sheet, click **League**, then **Set up**, and create your league. (No **League** menu? In Apps Script, pick **lhSetup** in the list at the top and click **Run**, then go back to the sheet, reload it, and click **League**, then **Set up**.)
-4. That web app's address is your league's app. **League**, then **Get the app link** shows it, with a short link to send your league.
+3. Back in the sheet, click **League**, then **Set Up**, and create your league. (No **League** menu? In Apps Script, pick **lhSetup** in the list at the top and click **Run**, then go back to the sheet, reload it, and click **League**, then **Set Up**.)
+4. That web app's address is your league's app. **League**, then **Get the App Link** shows it, with a short link to send your league.
 
 ## Guides
 
@@ -65,7 +65,7 @@ Every click is in **[the setup guide](docs/setup.md)**. In short:
 | [Leagues on ESPN](docs/espn.md) | Bringing your ESPN league in, keeping play on ESPN, private league codes |
 | [Phones and Notifications](docs/phones.md) | The home-screen app, email, and phone notifications |
 | [Troubleshooting](docs/troubleshooting.md) | What to do when something doesn't look right |
-| [How it Works](docs/how-it-works.md) | The parts, the 10-minute timer, scores and win chances, Google's limits, privacy |
+| [How it Works](docs/how-it-works.md) | The parts, the 10-minute timer, scores and win chances, Google's limits, and privacy |
 | [Development](docs/development.md) | The code, the tests, the demo, and how a version is built |
 
 ## Privacy

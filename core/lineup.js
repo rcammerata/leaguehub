@@ -23,7 +23,7 @@
       if (!sl) throw new Error('That isn’t a lineup spot.');
       if (e.slot !== was && locked(e.id)) throw new Error((p.n || 'That player') + '’s game has started, so he can’t be moved until next week.');
       if (!L.fits(p.pos, e.slot)) throw new Error((p.n || 'That player') + ' can’t play ' + S.slotLabel(s, e.slot) + '.');
-      if (sl.ir && e.slot !== was && !L.irOk(s, p.inj)) throw new Error((p.n || 'That player') + ' can only go on IR when he’s ' + (s.roster.irWho === 'ir' ? 'on IR' : 'out, on IR or suspended') + '.');
+      if (sl.ir && e.slot !== was && !L.irOk(s, p.inj)) throw new Error((p.n || 'That player') + ' can only go on IR when he’s ' + (s.roster.irWho === 'ir' ? 'on IR' : 'out, on IR, or suspended') + '.');
       counts[e.slot] = (counts[e.slot] || 0) + 1;
     });
     S.SLOTS.forEach(sl => {

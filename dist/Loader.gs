@@ -33,10 +33,10 @@ function lhApi(body) { return JSON.stringify(lhLoad_().api.call(JSON.parse(body 
 function onOpen() {
   const ui = lhUi_(); if (!ui) return;
   ui.createMenu('League')
-    .addItem('Set up', 'lhSetup')
-    .addItem('Get the app link', 'lhLink')
-    .addItem('Change the GitHub key', 'lhKey')
-    .addItem('Update now', 'lhUpdateNow')
+    .addItem('Set Up', 'lhSetup')
+    .addItem('Get the App Link', 'lhLink')
+    .addItem('Change the GitHub Key', 'lhKey')
+    .addItem('Update Now', 'lhUpdateNow')
     .addItem('Status', 'lhStatus')
     .addToUi();
 }
@@ -114,13 +114,13 @@ function lhReadCopy_() {
 function lhSetup() {
   const ui = lhUi_(), props = PropertiesService.getScriptProperties();
   // Run from the Apps Script editor (when the spreadsheet shows no League menu): Google asks for permission, the app
-  // is loaded and the 10-minute job is scheduled. Then the rest happens back in the spreadsheet: League, then Set up.
+  // is loaded and the 10-minute job is scheduled. Then the rest happens back in the spreadsheet: League, then Set Up.
   if (!ui) {
-    if (props.getProperty('LH_SHEET_ID')) { console.log('Already prepared. Go back to the spreadsheet, reload it, and click League, then Set up.'); return; }
+    if (props.getProperty('LH_SHEET_ID')) { console.log('Already prepared. Go back to the spreadsheet, reload it, and click League, then Set Up.'); return; }
     const ss = SpreadsheetApp.getActive(); if (!ss) { console.log('Open Apps Script from the spreadsheet (Extensions, then Apps Script) and run this again.'); return; }
     props.setProperty('LH_SHEET_ID', ss.getId());
     try { lhCode_(); lhLoad_().jobs.install(); } catch (e) { console.log('The app couldn’t be loaded yet: ' + e.message); }
-    console.log('Done. Go back to the spreadsheet tab, reload it, and click League, then Set up, to finish.');
+    console.log('Done. Go back to the spreadsheet tab, reload it, and click League, then Set Up, to finish.');
     return;
   }
   props.setProperty('LH_SHEET_ID', SpreadsheetApp.getActive().getId());
@@ -134,7 +134,7 @@ function lhSetup() {
   const code = LH.setup.code();
   // The app opens from this script's own web address, or (for an edition with its own website) from there
   const app = LH.APP_PAGE ? '' : props.getProperty('LH_APP_URL') || (LH.PRODUCT && LH.PRODUCT.appUrl) || '';
-  if (!LH.APP_PAGE && !app) { ui.alert('The app’s web address is missing. Add a Script Property named LH_APP_URL with it, then use League → Set up again.'); return; }
+  if (!LH.APP_PAGE && !app) { ui.alert('The app’s web address is missing. Add a Script Property named LH_APP_URL with it, then click League, then Set Up, again.'); return; }
   const link = LH.APP_PAGE ? url + '?setup=' + code : app + (app.indexOf('?') > -1 ? '&' : '?') + 'setup=' + code + '&api=' + encodeURIComponent(url);
   lhShow_('Almost done', '<p>Click this link to create your league (it works once, for 3 days):</p>' + lhLinkHtml_(link, 'Create the league'));
 }

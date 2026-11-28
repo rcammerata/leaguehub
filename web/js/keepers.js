@@ -14,7 +14,7 @@
   APP.views.keepers = () => {
     const s = APP.settings(), b = APP.state.boot, k = st.keep;
     if (!k || Date.now() - (st.keepAt || 0) > 60000) { if (!st.keepLoading) { st.keepLoading = true; setTimeout(() => load().then(() => { st.keepLoading = false; }), 0); } }
-    let html = '<h1>Keepers</h1><p class="lede">' + (s.keepers.max ? 'Each team can keep ' + APP.plural(s.keepers.max, 'player', 'players') + (s.money.enabled && (s.money.keeperFees || []).some(Boolean) ? '. Keeper fees are based on where the player went in this season’s draft' : '') : 'This league doesn’t have keepers') + '</p>';
+    let html = APP.title('Keepers', s.keepers.max ? (s.keepers.max === 1 ? 'Each team keeps 1 player' : 'Each team keeps up to ' + s.keepers.max + ' players') : 'This league doesn’t have keepers');
     if (!k) return html + '<div class="loading"><span class="spin"></span>Loading keepers…</div>';
     if (k.error) return html + '<div class="err">' + esc(k.error) + '</div>';
     const row = (team, p) => '<tr><td><div class="tw">' + APP.logo(team, 'sm') + '<div><div class="tn">' + esc(APP.team(team).name) + '</div>' + APP.mgr(team) + '</div></div></td><td class="kp">' + (p ? esc(p.n) + ' (' + esc(tag(p)) + ')' : 'None') + '</td><td class="num big">' + (p ? feeText(p) : '–') + '</td></tr>';
@@ -22,10 +22,7 @@
     const teams = b.teams.slice().sort((x, y) => x.name.localeCompare(y.name));
     // Next season's picks
     const my = APP.myTeam(), mine = (k.mine || {})[my] || [], picked = ((k.picks || {})[my] || []).map(p => p.id);
-    html += '<h2>' + k.next + ' Keepers</h2>';
-    if (k.open) html += '<p class="lede">Pick ' + (s.keepers.max > 1 ? 'up to ' + s.keepers.max + ' players' : 'your keeper') + ' for ' + k.next + '. You can change it until the commissioner closes keeper picks</p>';
-    else if (k.locked) html += '<p class="lede">Keeper picks are closed</p>';
-    else html += '<p class="lede">Picking opens when the ' + k.season + ' season is over. Here’s what each of your players would cost</p>';
+    html += APP.section(k.next + ' Keepers', k.open ? 'Pick yours (you can change it until picking closes)' : k.locked ? 'Picking is closed' : 'Picking opens when the ' + k.season + ' season ends');
     if (!k.haveRounds) html += '<div class="notice">This season’s draft rounds aren’t in the app yet, so every player shows as undrafted for now.</div>';
     if (my && mine.length) {
       html += '<div class="card list">' + mine.map(p => {
@@ -34,12 +31,12 @@
           '<div class="val"><b>' + feeText(p) + '</b>' + (k.open ? '<small><input type="checkbox" data-change="keepPick" data-id="' + p.id + '"' + (on ? ' checked' : '') + (blocked ? ' disabled' : '') + ' aria-label="Keep ' + esc(p.n) + '" style="width:20px;height:20px;accent-color:var(--gold)"></small>' : '') + '</div></label>';
       }).join('') + '</div><p class="sub">' + esc(tagHelp(s)) + '</p>';
     } else if (my) html += '<div class="card empty"><p class="sub">Nobody on your roster right now.</p></div>';
-    if (!k.hidden && Object.keys(k.picks || {}).length) html += '<h3>Everyone’s ' + k.next + ' Keepers</h3>' + table(teams.map(t => { const list = (k.picks || {})[t.id] || []; return list.length ? list.map(p => row(t.id, p)).join('') : row(t.id, null); }).join(''));
+    if (!k.hidden && Object.keys(k.picks || {}).length) html += APP.section('Everyone’s ' + k.next + ' Keepers', '', 'h3') + table(teams.map(t => { const list = (k.picks || {})[t.id] || []; return list.length ? list.map(p => row(t.id, p)).join('') : row(t.id, null); }).join(''));
     else if (k.hidden && k.open) html += '<p class="sub">Everyone’s keepers show here once picking closes.</p>';
     if (APP.isCommish()) html += '<div class="btns">' + (k.locked ? '<button class="btn" data-act="keepLock" data-v="0">Open Keeper Picks Again</button>' : '<button class="btn" data-act="keepLock" data-v="1">Close Keeper Picks</button>') + '<button class="btn" data-act="keepSet">Set a Team’s Keeper</button></div>';
     // This season's keepers (from the draft)
     if ((k.current || []).length || k.haveRounds) {
-      html += '<h2>' + k.season + ' Keepers</h2><p class="lede">Kept going into this season’s draft</p>';
+      html += APP.section(k.season + ' Keepers', 'From this season’s draft');
       const byTeam = {}; (k.current || []).forEach(x => { (byTeam[x.team] = byTeam[x.team] || []).push(x.player); });
       html += table(teams.map(t => (byTeam[t.id] || [null]).map(p => row(t.id, p)).join('')).join(''));
     }

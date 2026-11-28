@@ -19,9 +19,9 @@
       return '<div class="item two"><div class="tap" data-act="pcard" data-id="' + p.id + '" style="cursor:pointer;min-width:0"><div class="tn">' + esc(p.n) + APP.injTag(p.inj) + '</div>' +
         '<div class="t2">' + esc(APP.pos(p.pos) + ', ' + p.tm + ', ' + g) + '</div><div class="t3">Projected ' + APP.pts(p.proj) + ', ' + p.own + '% rostered' + (p.status === 'waivers' && p.until ? ', on waivers until ' + esc(U.when(p.until)) : '') + '</div></div>' + status + '</div>';
     }).join('');
-    return '<h1>Players</h1><p class="lede">' + (APP.onEspn() ? 'Who’s available and who has whom' : 'Free agents can be added right away. Players on waivers need a claim') + '</p>' + (APP.onEspn() ? APP.espnNote('add and drop players') : '') +
+    return APP.title('Players', APP.onEspn() ? '' : 'Add free agents now, and claim players on waivers') + (APP.onEspn() ? APP.espnNote('add and drop players') : '') +
       '<form data-form="psearch" class="search"><input class="input" name="q" type="search" placeholder="Search by name" aria-label="Search by name" value="' + esc(f.q) + '" autocomplete="off" enterkeyhint="search"></form>' +
-      '<div class="chips">' + chips + '</div><div class="seg"><button type="button" aria-pressed="' + (f.show === 'available') + '" data-act="pfShow" data-v="available">Available</button><button type="button" aria-pressed="' + (f.show === 'all') + '" data-act="pfShow" data-v="all">Everyone</button></div>' +
+      '<div class="chips">' + chips + '</div><div class="segs"><div class="seg"><button type="button" aria-pressed="' + (f.show === 'available') + '" data-act="pfShow" data-v="available">Available</button><button type="button" aria-pressed="' + (f.show === 'all') + '" data-act="pfShow" data-v="all">Everyone</button></div></div>' +
       (st.ploading ? '<div class="loading"><span class="spin"></span>Looking up players…</div>' : '<div class="card list">' + (rows || '<div class="item two"><div class="faint">No players found.</div><div></div></div>') + '</div>');
   };
   APP.actions.playersLoad = () => {

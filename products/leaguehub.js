@@ -3,7 +3,7 @@
 // so a commissioner needs only a Google account: no website, no hosting.
 module.exports = {
   id: 'leaguehub', name: 'League Hub', shortName: 'League Hub',
-  description: 'Run your fantasy football league: live scores, lineups, waivers, trades, the draft and league money.',
+  description: 'Run your fantasy football league: live scores, lineups, waivers, trades, the draft, and league money.',
   source: { repo: 'rcammerata/leaguehub', ref: 'main', path: 'dist/server.js', needsToken: false },
   selfHost: true,
   appUrl: process.env.LH_APP_URL || '',

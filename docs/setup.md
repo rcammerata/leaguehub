@@ -26,7 +26,7 @@ Want to look around first? Open the **[demo](https://rcammerata.github.io/league
 ## 3. Create the League
 
 1. Go back to the spreadsheet's tab and **reload the page**. After a few seconds a **League** menu appears next to **Help**.
-2. Click **League**, then **Set up**. If Google asks for permission again, allow it. If it asks for the web app address, paste the one you copied (it ends in `/exec`).
+2. Click **League**, then **Set Up**. If Google asks for permission again, allow it. If it asks for the web app address, paste the one you copied (it ends in `/exec`).
 3. A small window opens. Click **Create the league**.
 4. Fill in the form:
    - Your league's name and number of teams
@@ -43,11 +43,11 @@ Google sometimes doesn't show a new script's menu until the script has run once.
 1. Go back to the **Apps Script** tab.
 2. At the top, next to **Debug**, pick **lhSetup** in the list of functions.
 3. Click **Run**. If Google asks for permission, allow it (see step 2.5 above).
-4. When the log at the bottom says **Done**, go back to the spreadsheet tab, **reload it**, and click **League**, then **Set up** to finish.
+4. When the log at the bottom says **Done**, go back to the spreadsheet tab, **reload it**, and click **League**, then **Set Up** to finish.
 
 ## 4. Invite Your League
 
-Your league's app is the web app's address. In the spreadsheet, **League**, then **Get the app link** shows it, along with a short link (like `tinyurl.com/abc123`) that's easier to send. See [Your League's Link](your-link.md).
+Your league's app is the web app's address. In the spreadsheet, **League**, then **Get the App Link** shows it, along with a short link (like `tinyurl.com/abc123`) that's easier to send. See [Your League's Link](your-link.md).
 
 In the app, tap **More**, then **Commissioner Tools**:
 
@@ -73,11 +73,11 @@ Google asks you to allow these when you set it up:
 | Run when you're not around | Every 10 minutes it checks for waivers to process, trades to settle, lineups to set, and the new week. |
 | Display content in prompts and sidebars | The small windows the **League** menu opens, with your league's links. |
 
-League Hub updates itself: about every 10 minutes it checks GitHub for a newer version. A copy is kept in the spreadsheet in case GitHub is down. To update right away, click **League**, then **Update now**.
+League Hub updates itself: about every 10 minutes it checks GitHub for a newer version. A copy is kept in the spreadsheet in case GitHub is down. To update right away, click **League**, then **Update Now**.
 
 ## If Something Goes Wrong
 
 See [Troubleshooting](troubleshooting.md). The two most common:
 
 - **No League menu**: see [No League Menu?](#no-league-menu) above.
-- **"Publish this script as a web app first"**: do step 2, then use **League**, then **Set up** again.
+- **"Publish this script as a web app first"**: do step 2, then use **League**, then **Set Up** again.

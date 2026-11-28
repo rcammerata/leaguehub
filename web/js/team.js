@@ -21,7 +21,7 @@
     const b = APP.state.boot, me = APP.state.me, s = APP.settings(), esc = U.esc;
     if (pick) APP.save('team', pick);
     const team = APP.myTeam();
-    if (!team) return '<h1>My Team</h1><div class="card empty"><p><b>You don’t have a team in this league yet.</b></p><p class="sub">Ask the commissioner to add you to one.</p></div>';
+    if (!team) return APP.title('My Team') + '<div class="card empty"><p><b>You don’t have a team in this league yet.</b></p><p class="sub">Ask the commissioner to add you to one.</p></div>';
     const mine = me.teams && me.teams.length ? me.teams : (me.role === 'commish' ? b.teams.map(t => t.id) : []);
     const switcher = mine.length > 1 ? '<label class="field" style="margin:14px 0 0;max-width:340px"><span>Showing</span><select class="input" data-change="pickTeam">' + mine.map(id => '<option value="' + id + '"' + (id === team ? ' selected' : '') + '>' + esc(APP.team(id).name) + '</option>').join('') + '</select></label>' : '';
     const roster = rosterRows(team), sel = APP.state.moving;
@@ -46,16 +46,16 @@
     const sc = (b.scores || {})[team] || {}, prio = (b.order || []).indexOf(team) + 1, r = (b.standings || []).filter(x => x.id === team)[0];
     const t = APP.team(team);
     const info = [t.manager, r && r.w + r.l + r.t ? r.w + '-' + r.l + (r.t ? '-' + r.t : '') + ', ' + APP.ordinal(r.rank) : ''].filter(Boolean).join(', ');
-    return '<div class="tw" style="gap:14px">' + APP.logo(team, 'lg') + '<div><h1>' + esc(t.name) + '</h1>' + (info ? '<p class="lede" style="margin:4px 0 0">' + esc(info) + '</p>' : '') + '</div></div>' + switcher +
-      '<div class="tiles" style="margin-top:16px">' + (b.week.shown ? '<div class="tile"><b>' + APP.pts(sc.actual) + '</b><small>Week ' + b.week.shown + ' Points</small></div><div class="tile"><b>' + APP.pts(sc.proj) + '</b><small>Projected</small></div>' : '') +
+    return '<div class="tw th">' + APP.logo(team, 'md') + '<div><h1>' + esc(t.name) + '</h1>' + (info ? '<p class="lede" style="margin:2px 0 0">' + esc(info) + '</p>' : '') + '</div></div>' + switcher +
+      '<div class="tiles" style="margin-top:12px">' + (b.week.shown ? '<div class="tile"><b>' + APP.pts(sc.actual) + '</b><small>Week ' + b.week.shown + ' Points</small></div><div class="tile"><b>' + APP.pts(sc.proj) + '</b><small>Projected</small></div>' : '') +
       (b.faab ? '<div class="tile"><b>' + U.money(b.faab[team]) + '</b><small>Bidding Budget Left</small></div>' : '<div class="tile"><b>' + (prio || '–') + '</b><small>Waiver Priority</small></div>') + '</div>' +
       (espn ? APP.espnNote('set your lineup') : bestBall ? '<div class="notice">Your bench counts this week, so there’s no lineup to set: your best possible lineup is what counts.</div>' :
         '<div class="notice">' + (sel ? 'Now tap where <b>' + esc((byId[sel] || {}).n) + '</b> should go (or tap him again to cancel).' : 'To change your lineup, tap a player, then tap where he should go. A ' + APP.icon('lock', 'lock') + ' means his game has started.') + '</div>' +
         '<div class="btns"><button class="btn gold" data-act="bestLineup">Set My Best Lineup</button>' + (s.lineup.autoAllowed ? '<label class="check" style="margin:0;align-items:center"><input type="checkbox" data-change="autoLineup"' + (auto ? ' checked' : '') + '><span>Set my lineup automatically before every game</span></label>' : '') + '</div>') +
-      '<h2>Starters</h2><div class="card list">' + st + '</div><h2>Bench</h2><div class="card list">' + (bench || '<div class="item two"><div class="faint">Nobody on the bench.</div><div></div></div>') + (sel ? row(null, 'BN') : '') + '</div>' +
-      (s.roster.slots.IR ? '<h2>IR</h2><div class="card list">' + (ir || '<div class="item two"><div class="faint">Nobody on IR.</div><div></div></div>') + '</div>' : '') +
-      (espn ? '' : '<div class="btns" style="margin-top:16px"><button class="btn" data-go="#players">Add a Player</button><button class="btn" data-act="dropPick">Drop a Player</button><button class="btn" data-go="#trades">Trades</button></div>') +
-      (claims.length ? '<h2>My Waiver Claims</h2><p class="lede">Claims are tried in this order</p><div class="card list">' + claims.map((c, i) => '<div class="item"><span class="slot">' + (i + 1) + '</span><div><div class="tn">Add ' + esc(APP.player(c.add).n) + '</div><div class="t2">' + (c.drop ? 'Drop ' + esc(APP.player(c.drop).n) : 'No drop') + (b.faab ? ', bid ' + U.money(c.bid) : '') + '</div></div>' +
+      APP.section('Starters') + '<div class="card list">' + st + '</div>' + APP.section('Bench') + '<div class="card list">' + (bench || '<div class="item two"><div class="faint">Nobody on the bench.</div><div></div></div>') + (sel ? row(null, 'BN') : '') + '</div>' +
+      (s.roster.slots.IR ? APP.section('IR') + '<div class="card list">' + (ir || '<div class="item two"><div class="faint">Nobody on IR.</div><div></div></div>') + '</div>' : '') +
+      (espn ? '' : '<div class="btns" style="margin-top:12px"><button class="btn" data-go="#players">Add a Player</button><button class="btn" data-act="dropPick">Drop a Player</button><button class="btn" data-go="#trades">Trades</button></div>') +
+      (claims.length ? APP.section('My Waiver Claims', 'Tried in this order') + '<div class="card list">' + claims.map((c, i) => '<div class="item"><span class="slot">' + (i + 1) + '</span><div><div class="tn">Add ' + esc(APP.player(c.add).n) + '</div><div class="t2">' + (c.drop ? 'Drop ' + esc(APP.player(c.drop).n) : 'No drop') + (b.faab ? ', bid ' + U.money(c.bid) : '') + '</div></div>' +
         '<div class="btns" style="margin:0">' + (i ? '<button class="iconbtn" data-act="claimUp" data-id="' + c.id + '" aria-label="Move up">' + APP.icon('up') + '</button>' : '') + '<button class="btn sm" data-act="claimCancel" data-id="' + c.id + '">Cancel</button></div></div>').join('') + '</div>' : '');
   };
   APP.actions.pickTeam = (el) => { APP.save('team', el.value); APP.render(); };

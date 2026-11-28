@@ -196,13 +196,13 @@
     const b = APP.state.boot, r = APP.route();
     APP.applyLook();
     const el = document.getElementById('app');
-    const show = (html, tab) => { APP.after = APP.after || []; el.innerHTML = APP.frame(html, tab); const list = APP.after; APP.after = []; list.forEach(f => { try { f(); } catch (e) { console.error(e); } }); };
+    const show = (html, tab) => { APP.after = APP.after || []; el.innerHTML = APP.frame(html, tab); const list = APP.after; APP.after = []; list.forEach(f => { try { f(); } catch (e) { console.error(e); } }); if (APP.fitAll) APP.fitAll(); };
     const qsSetup = APP.param('setup');
     if (qsSetup && r.name !== 'setup') { location.hash = '#setup/' + qsSetup; return; }
     APP.after = [];
     if (!APP.apiUrl() && r.name !== 'setup') return show(APP.views.connect());
     if (!b && !OPEN[r.name]) return show(APP.state.err ? '<div class="err">' + U.esc(APP.state.err) + '</div><button class="btn gold" data-act="reload">Try Again</button>' : '<div class="loading"><span class="spin"></span>Loading the league…</div>');
-    if (b && b.setup && r.name !== 'setup') return show('<h1>Almost Ready</h1><p class="lede">This league hasn’t been created yet. Open the link from the spreadsheet’s League menu (League, then Set Up) to create it.</p>');
+    if (b && b.setup && r.name !== 'setup') return show(APP.title('Almost Ready') + '<p class="sub intro">This league hasn’t been created yet. In the spreadsheet, click League, then Set Up, to create it.</p>');
     if (!APP.state.token && !OPEN[r.name]) return show(APP.views.login());
     if (APP.state.me && APP.state.me.mustChange && r.name !== 'settings') return show(APP.views.mustChange());
     const view = APP.views[r.name] || APP.views.home;
@@ -226,14 +226,34 @@
     const cur = (t) => tab === t ? ' aria-current="page"' : '';
     const desk = signed ? '<nav class="desk-nav" aria-label="Pages">' + DESK.map(t => '<a href="#' + t[0] + '"' + cur(t[0]) + '>' + t[1] + (t[0] === 'messages' ? dot(n) : '') + '</a>').join('') + '</nav>' : '';
     const bar = signed ? '<nav class="tabbar" aria-label="Pages">' + TABS.map(t => '<a href="#' + t[0] + '"' + (tab === t[0] || (t[0] === 'more' && tab === 'messages') ? ' aria-current="page"' : '') + '>' + APP.icon(t[2]) + t[1] + (t[0] === 'more' ? dot(n) : '') + '</a>').join('') + '</nav>' : '';
-    const banner = APP.demo ? '<div class="banner"><p><span>A demo with a made-up league. Look around: nothing you change is saved.</span>' + (P.docsUrl ? '<a href="' + U.esc(P.docsUrl) + '" target="_blank" rel="noopener">Set Up Your Own League</a>' : '') + '</p></div>' : APP.state.err && b ? '<div class="banner"><p><span>Couldn’t reach the league. Showing the scores from ' + U.esc(U.when(b.at)) + '.</span><button type="button" data-act="reload">Try Again</button></p></div>' : '';
+    const banner = APP.demo ? '<div class="banner"><p><span>A demo with a made-up league. Nothing you change is saved.</span>' + (P.docsUrl ? '<a href="' + U.esc(P.docsUrl) + '" target="_blank" rel="noopener">Set Up Your Own League</a>' : '') + '</p></div>' : APP.state.err && b ? '<div class="banner"><p><span>Couldn’t reach the league. Showing the scores from ' + U.esc(U.when(b.at)) + '.</span><button type="button" data-act="reload">Try Again</button></p></div>' : '';
+    const short = (s && s.brand.appName) || P.shortName || name;
+    APP.onScreen(APP.fitBrand);
     return '<header class="top"><div class="top-in"><a class="brand" href="#home" aria-label="' + U.esc(name) + ' home"><img class="lg" alt="" src="' + U.esc(LH.brand.dataUrl(logo, color)) + '">' +
-      '<div class="wordmark">' + U.esc(name) + '<span>Fantasy Football</span></div></a>' + desk +
+      '<div class="wordmark" data-full="' + U.esc(name) + '" data-short="' + U.esc(short) + '">' + U.esc(name) + '<span>Fantasy Football</span></div></a>' + desk +
       (title ? '<div class="status" id="status" aria-live="polite"><b>' + U.esc(title) + '</b><small>' + U.esc(updated) + '</small></div>' : '<div class="status"></div>') +
-      (b && !b.setup ? '<button class="refresh' + (APP.state.busy ? ' spin' : '') + '" type="button" data-act="reload" aria-label="Refresh">' + APP.icon('refresh') + '</button>' : '') + '</div></header>' +
+      (b && !b.setup ? '<button class="refresh' + (APP.state.busy ? ' busy' : '') + '" type="button" data-act="reload" aria-label="Refresh">' + APP.icon('refresh') + '</button>' : '') + '</div></header>' +
       banner + '<main id="main">' + inner + '</main>' + bar;
   };
-  APP.paintStatus = () => { const btn = document.querySelector('.refresh'); if (btn) btn.classList.add('spin'); };
+  APP.paintStatus = () => { const btn = document.querySelector('.refresh'); if (btn) btn.classList.add('busy'); };
+  // The league's name fits the header: narrower letters, then smaller ones, then the short name
+  APP.fitBrand = () => {
+    const w = document.querySelector('.wordmark'); if (!w || !w.firstChild) return;
+    const full = w.getAttribute('data-full') || '', short = w.getAttribute('data-short') || full;
+    w.firstChild.nodeValue = full; w.style.fontSize = ''; w.style.fontStretch = '';
+    const fits = () => w.scrollWidth <= w.clientWidth + 1;
+    if (fits()) return;
+    let stretch = 125, size = parseFloat(getComputedStyle(w).fontSize);
+    while (!fits() && stretch > 88) { stretch -= 6; w.style.fontStretch = stretch + '%'; }
+    while (!fits() && size > 14) { size -= 0.5; w.style.fontSize = size + 'px'; }
+    if (!fits() && short !== full) { w.firstChild.nodeValue = short; w.style.fontSize = ''; w.style.fontStretch = ''; }
+  };
+  window.addEventListener('resize', () => { clearTimeout(APP._fitB); APP._fitB = setTimeout(APP.fitBrand, 120); });
+  // A page's title with its note beside it, and a section heading with its note beside it
+  // A list in plain English, with the Oxford comma: "a", "a and b", "a, b, and c"
+  APP.and = (list) => { const a = (list || []).filter(Boolean).map(String); return a.length < 3 ? a.join(' and ') : a.slice(0, -1).join(', ') + ', and ' + a[a.length - 1]; };
+  APP.title = (h, note) => '<div class="ph"><h1>' + U.esc(h) + '</h1>' + (note ? '<span class="lede">' + U.esc(note) + '</span>' : '') + '</div>';
+  APP.section = (h, note, tag) => '<div class="sh"><' + (tag || 'h2') + '>' + U.esc(h) + '</' + (tag || 'h2') + '>' + (note ? '<span class="lede">' + U.esc(note) + '</span>' : '') + '</div>';
 
   // ---- Clicks: data-go="#page" moves, data-act="name" runs APP.actions[name](element)
   document.addEventListener('click', (e) => {

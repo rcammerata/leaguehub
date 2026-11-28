@@ -1,6 +1,6 @@
-/* League Hub app, built 2026-11-28 18:07 */
+/* League Hub app, built 2026-11-28 22:39 */
 ;
-window.LH_CONFIG = {"api":"","product":{"id":"leaguehub","name":"League Hub","shortName":"League Hub","color":"#2f81f7","logo":{"type":"preset","value":"football","color":"#2f81f7"},"marks":{},"defaults":{"brand.color":"#2f81f7","brand.logo":{"type":"preset","value":"football","color":"#2f81f7"}},"appUrl":"","docsUrl":"https://github.com/rcammerata/leaguehub/blob/main/docs/setup.md","history":[],"iconUrl":"https://raw.githubusercontent.com/rcammerata/leaguehub/main/docs/images/icon-192.png","selfHost":true},"version":"2026-11-28 18:07","demo":true};
+window.LH_CONFIG = {"api":"","product":{"id":"leaguehub","name":"League Hub","shortName":"League Hub","color":"#2f81f7","logo":{"type":"preset","value":"football","color":"#2f81f7"},"marks":{},"defaults":{"brand.color":"#2f81f7","brand.logo":{"type":"preset","value":"football","color":"#2f81f7"}},"appUrl":"","docsUrl":"https://github.com/rcammerata/leaguehub/blob/main/docs/setup.md","history":[],"iconUrl":"https://raw.githubusercontent.com/rcammerata/leaguehub/main/docs/images/icon-192.png","selfHost":true},"version":"2026-11-28 22:39","demo":true};
 ;
 /*
  * League engine, part 1: shared helpers.
@@ -256,20 +256,20 @@ window.LH_CONFIG = {"api":"","product":{"id":"leaguehub","name":"League Hub","sh
   const DOW_OPTS = U.DOW.map((d, i) => [i, d]);
   const HOURS = Array.from({ length: 24 }, (_, h) => [h, (h % 12 || 12) + ':00 ' + (h < 12 ? 'AM' : 'PM')]);
   S.SECTIONS = [
-    { id: 'league', title: 'League', help: 'The basics.', fields: [
+    { id: 'league', title: 'League', help: 'Name, season, and when each week starts', fields: [
       { key: 'league.name', label: 'League name', type: 'text', max: 40, dflt: 'My League' },
       { key: 'league.mode', label: 'Where your league plays', type: 'choice', dflt: 'standalone', options: [
-        ['standalone', 'Right here', 'Draft, lineups, waivers, trades and scoring all happen in this app. NFL stats come from ESPN, but nobody needs an ESPN account.'],
-        ['espn', 'On ESPN, with this app alongside', 'Your league keeps playing on ESPN. This app shows scores, standings and extras like money and history.']] },
+        ['standalone', 'Right here', 'The draft, lineups, waivers, trades, and scoring all happen in this app. NFL stats come from ESPN, but nobody needs an ESPN account.'],
+        ['espn', 'On ESPN, with this app alongside', 'Your league keeps playing on ESPN. This app shows scores, standings, and extras like money and history.']] },
       { key: 'league.season', label: 'Season', type: 'number', min: 2020, max: 2100, dflt: new Date().getFullYear() },
       { key: 'league.rolloverDay', label: 'New week starts on', type: 'choice', options: DOW_OPTS, dflt: 2, help: 'After the last game of the week. Waivers and lineups move to the next week then.' },
       { key: 'league.rolloverHour', label: 'At', type: 'choice', options: HOURS, dflt: 3 },
       { key: 'league.champLabel', label: 'The title game is called', type: 'text', max: 24, dflt: 'Championship', help: 'Shown in League History, like “Super Bowl” or “Championship.”' },
       { key: 'league.founded', label: 'Year the league started', type: 'number', min: 0, max: 2100, dflt: 0, help: 'For League History. Leave 0 if you’d rather not say.' }
     ]},
-    { id: 'look', title: 'Look & Branding', help: 'Your logo and colors show everywhere: the app, the browser tab, the home-screen icon and notifications.', fields: [
-      { key: 'brand.logo', label: 'League logo', type: 'image', dflt: { type: 'preset', value: 'trophy' }, help: 'Pick one, or paste a link to a picture (a square picture works best).' },
-      { key: 'brand.appName', label: 'Home-screen name', type: 'text', max: 14, dflt: '', help: 'The short name under the icon on phones. Leave blank to use the league name.' },
+    { id: 'look', title: 'Look & Branding', help: 'Logo, colors, and how names and scores show', fields: [
+      { key: 'brand.logo', label: 'League logo', type: 'image', dflt: { type: 'preset', value: 'trophy' }, help: 'It shows in the app, on the browser tab, on the home screen, and in notifications. Square pictures look best.' },
+      { key: 'brand.appName', label: 'Short name', type: 'text', max: 14, dflt: '', help: 'Used under the icon on phones, and at the top of the app when the full name doesn’t fit. Leave it blank to use the league name.' },
       { key: 'brand.color', label: 'Main color', type: 'color', dflt: '#ffb612' },
       { key: 'brand.theme', label: 'Light or dark', type: 'choice', dflt: 'auto', options: [['auto', 'Match the phone or computer'], ['dark', 'Always dark'], ['light', 'Always light']], help: 'Each person can change this for themselves.' },
       { key: 'brand.textSize', label: 'Text size', type: 'choice', dflt: 'normal', options: [['normal', 'Normal'], ['large', 'Large'], ['larger', 'Larger']], help: 'The starting size. Each person can change this for themselves.' },
@@ -280,11 +280,11 @@ window.LH_CONFIG = {"api":"","product":{"id":"leaguehub","name":"League Hub","sh
       { key: 'display.holdDay', label: 'Day', type: 'choice', options: DOW_OPTS, dflt: 2, when: 'display.holdLastWeek=true' },
       { key: 'display.holdHour', label: 'Time', type: 'choice', options: HOURS, dflt: 17, when: 'display.holdLastWeek=true' }
     ]},
-    { id: 'roster', title: 'Rosters & Lineups', fields: [
+    { id: 'roster', title: 'Rosters & Lineups', help: 'Lineup spots, position limits, IR, and locks', fields: [
       { key: 'roster.slots', label: 'Lineup spots', type: 'slots', dflt: { QB: 1, RB: 2, RBWR: 0, WR: 2, WRTE: 0, TE: 1, FLEX: 1, OP: 0, DST: 1, K: 1, BN: 7, IR: 1 },
-        help: 'FLEX takes a RB, WR or TE. OP (sometimes called Superflex) takes a QB, RB, WR or TE.' },
+        help: 'FLEX takes an RB, WR, or TE. OP (sometimes called Superflex) takes a QB, RB, WR, or TE.' },
       { key: 'roster.limits', label: 'Most players allowed at each position', type: 'limits', dflt: { QB: 0, RB: 0, WR: 0, TE: 0, K: 0, DST: 0 }, help: '0 means no limit.' },
-      { key: 'roster.irWho', label: 'Who can go on IR', type: 'choice', dflt: 'out', options: [['out', 'Players marked Out, IR or Suspended'], ['ir', 'Only players on IR']] },
+      { key: 'roster.irWho', label: 'Who can go on IR', type: 'choice', dflt: 'out', options: [['out', 'Players marked Out, IR, or Suspended'], ['ir', 'Only players on IR']] },
       { key: 'lineup.lock', label: 'When players lock', type: 'choice', dflt: 'player', options: [
         ['player', 'Each player locks when his own game starts'], ['week', 'Everyone locks when the week’s first game starts']] },
       { key: 'lineup.autoAllowed', label: 'Let managers turn on automatic lineups', type: 'toggle', dflt: true, help: 'The app sets their best lineup by projection before each game, skipping players who are out or on a bye.' },
@@ -292,12 +292,12 @@ window.LH_CONFIG = {"api":"","product":{"id":"leaguehub","name":"League Hub","sh
         ['off', 'Never: the lineup you set is what counts'], ['playoffs', 'In the playoffs'], ['all', 'All season']],
         help: 'In those weeks lineups set themselves: during the week by projection, and at the end the best possible lineup counts, so a bench player who outscores a starter at a spot he can fill takes that spot.' }
     ]},
-    { id: 'scoring', title: 'Scoring', fields: [
+    { id: 'scoring', title: 'Scoring', help: 'Points for each stat', fields: [
       { key: 'scoring.preset', label: 'Scoring', type: 'choice', dflt: 'standard', options: [
         ['standard', 'Standard', 'No points for catches.'], ['half', 'Half PPR', 'Half a point per catch.'], ['ppr', 'PPR', 'A point per catch.'], ['custom', 'Custom', 'Set every number yourself.']] },
       { key: 'scoring.items', label: 'Points for each stat', type: 'scoring', dflt: null, help: 'Every stat ESPN tracks. Leave a stat at 0 to ignore it.' }
     ]},
-    { id: 'schedule', title: 'Schedule & Playoffs', fields: [
+    { id: 'schedule', title: 'Schedule & Playoffs', help: 'Regular season, playoffs, and tiebreakers', fields: [
       { key: 'schedule.regularWeeks', label: 'Regular season weeks', type: 'number', min: 1, max: 17, dflt: 14 },
       { key: 'schedule.startWeek', label: 'First week (NFL week)', type: 'number', min: 1, max: 17, dflt: 1 },
       { key: 'schedule.type', label: 'Matchups', type: 'choice', dflt: 'random', options: [['random', 'Everyone plays everyone, in a random order'], ['division', 'Play your division twice']] },
@@ -305,14 +305,14 @@ window.LH_CONFIG = {"api":"","product":{"id":"leaguehub","name":"League Hub","sh
       { key: 'schedule.tiebreak', label: 'Standings ties are broken by', type: 'choice', dflt: 'points', options: [['points', 'Total points'], ['h2h', 'Head-to-head record, then total points'], ['division', 'Division record, then total points']] },
       { key: 'playoffs.teams', label: 'Playoff teams', type: 'number', min: 2, max: 16, dflt: 6 },
       { key: 'playoffs.weeksPerRound', label: 'Weeks per playoff round', type: 'choice', dflt: 1, options: [[1, 'One'], [2, 'Two (scores add up)']] },
-      { key: 'playoffs.byes', label: 'Top seeds get a bye', type: 'toggle', dflt: true, help: 'Only matters when the number of playoff teams isn’t 2, 4, 8 or 16.' },
+      { key: 'playoffs.byes', label: 'Top seeds get a bye', type: 'toggle', dflt: true, help: 'Only matters when the number of playoff teams isn’t 2, 4, 8, or 16.' },
       { key: 'playoffs.reseed', label: 'Re-seed after each round', type: 'toggle', dflt: false, help: 'The best remaining seed always plays the worst.' },
       { key: 'playoffs.divisionWinners', label: 'Division winners get the top seeds', type: 'toggle', dflt: false },
       { key: 'playoffs.thirdPlace', label: 'Third-place game', type: 'toggle', dflt: true },
       { key: 'playoffs.consolation', label: 'Teams out of the playoffs still get a matchup', type: 'toggle', dflt: true, help: 'Just for fun. Points still count toward total points either way.' },
       { key: 'playoffs.tie', label: 'A tied playoff game goes to', type: 'choice', dflt: 'seed', options: [['seed', 'The higher seed'], ['bench', 'The team with more bench points']] }
     ]},
-    { id: 'waivers', title: 'Waivers & Free Agents', fields: [
+    { id: 'waivers', title: 'Waivers & Free Agents', help: 'Waiver order, bidding, and pickup limits', fields: [
       { key: 'waivers.type', label: 'Who gets a player when two teams want him', type: 'choice', dflt: 'rolling', options: [
         ['rolling', 'Waiver order', 'Starts in reverse draft order. Whoever gets a player moves to the back of the line.'],
         ['reverse', 'Reverse standings each week', 'Each week the order resets to the reverse of the standings. Whoever gets a player moves to the back for the rest of the week.'],
@@ -327,7 +327,7 @@ window.LH_CONFIG = {"api":"","product":{"id":"leaguehub","name":"League Hub","sh
       { key: 'waivers.addsPerWeek', label: 'Most pickups per week', type: 'number', min: 0, max: 50, dflt: 0, help: '0 means no limit.' },
       { key: 'waivers.addsPerSeason', label: 'Most pickups per season', type: 'number', min: 0, max: 200, dflt: 0, help: '0 means no limit.' }
     ]},
-    { id: 'trades', title: 'Trades', fields: [
+    { id: 'trades', title: 'Trades', help: 'Approvals, vetoes, and the deadline', fields: [
       { key: 'trades.allowed', label: 'Allow trades', type: 'toggle', dflt: true },
       { key: 'trades.review', label: 'After a trade is accepted', type: 'choice', dflt: 'none', when: 'trades.allowed=true', options: [
         ['none', 'It goes through right away'], ['commish', 'The commissioner approves it'], ['vote', 'The league can vote to veto it']] },
@@ -335,7 +335,7 @@ window.LH_CONFIG = {"api":"","product":{"id":"leaguehub","name":"League Hub","sh
       { key: 'trades.vetoVotes', label: 'Votes needed to veto', type: 'number', min: 1, max: 15, dflt: 4, when: 'trades.review=vote' },
       { key: 'trades.deadlineWeek', label: 'Trade deadline (last week trades are allowed)', type: 'number', min: 0, max: 17, dflt: 0, help: '0 means no deadline.', when: 'trades.allowed=true' }
     ]},
-    { id: 'draft', title: 'Draft & Keepers', fields: [
+    { id: 'draft', title: 'Draft & Keepers', help: 'Draft type, order, clock, and keepers', fields: [
       { key: 'draft.type', label: 'Draft type', type: 'choice', dflt: 'snake', options: [
         ['snake', 'Snake', 'The order flips every round.'], ['linear', 'Same order every round'],
         ['3rr', 'Snake with a third-round flip', 'Like snake, but round 3 goes in the same order as round 2.'], ['auction', 'Auction', 'Everyone bids on players with a budget.']] },
@@ -352,7 +352,7 @@ window.LH_CONFIG = {"api":"","product":{"id":"leaguehub","name":"League Hub","sh
       { key: 'keepers.undraftedRound', label: 'Undrafted keepers count as round', type: 'number', min: 1, max: 30, dflt: 10, when: 'keepers.max>0' },
       { key: 'keepers.noRepeat', label: 'A team can’t keep the same player two years in a row', type: 'toggle', dflt: false, when: 'keepers.max>0', help: 'Another team can still keep him (as if he went in round 1).' }
     ]},
-    { id: 'money', title: 'Money', help: 'Optional. Entry fees, fees for pickups and trades, prizes, and who has paid.', fields: [
+    { id: 'money', title: 'Money', help: 'Entry fees, pickup and trade fees, prizes, and who has paid', fields: [
       { key: 'money.enabled', label: 'Track money', type: 'toggle', dflt: false },
       { key: 'money.entry', label: 'Entry fee', type: 'money', dflt: 0, when: 'money.enabled=true' },
       { key: 'money.keeperFees', label: 'Keeper fee by last year’s round', type: 'fees', dflt: [], when: 'money.enabled=true', help: 'Round 1 first. A player kept last year counts as round 1.' },
@@ -360,18 +360,18 @@ window.LH_CONFIG = {"api":"","product":{"id":"leaguehub","name":"League Hub","sh
       { key: 'money.moveFee', label: 'Fee per pickup after that', type: 'money', dflt: 0, when: 'money.enabled=true' },
       { key: 'money.tradeFee', label: 'Fee per trade (each team)', type: 'money', dflt: 0, when: 'money.enabled=true' },
       { key: 'money.weeklyPrize', label: 'Weekly high score prize', type: 'money', dflt: 0, when: 'money.enabled=true', help: 'Ties split it.' },
-      { key: 'money.feesTo', label: 'Keeper, pickup and trade fees go to', type: 'choice', dflt: 'pot', when: 'money.enabled=true', options: [
+      { key: 'money.feesTo', label: 'Keeper, pickup, and trade fees go to', type: 'choice', dflt: 'pot', when: 'money.enabled=true', options: [
         ['pot', 'The prize pot', 'Split by the prize percentages below.'], ['winners', 'The two winners', 'Half to the champion and half to the total points winner.']] },
       { key: 'money.payouts', label: 'Prizes', type: 'payouts', dflt: { champion: [60, 30, 10], points: [] }, when: 'money.enabled=true',
-        help: 'Percent of what’s left after weekly prizes. Super Bowl places, then total points places.' }
+        help: 'Percent of what’s left after weekly prizes.' }
     ]},
-    { id: 'notify', title: 'Notifications', fields: [
+    { id: 'notify', title: 'Notifications', help: 'Emails and phone notifications', fields: [
       { key: 'notify.email', label: 'Send emails', type: 'toggle', dflt: true, help: 'Each person picks which emails they want. Google allows about 100 emails a day.' },
       { key: 'notify.emailTest', label: 'Test mode: send every email to the commissioner instead', type: 'toggle', dflt: false, when: 'notify.email=true' },
       { key: 'notify.push', label: 'Offer phone notifications (ntfy app)', type: 'toggle', dflt: true, help: 'Free. Each person turns them on in their settings.' },
       { key: 'notify.ntfyServer', label: 'ntfy server', type: 'text', dflt: 'https://ntfy.sh', when: 'notify.push=true', advanced: true }
     ]},
-    { id: 'rules', title: 'House Rules', fields: [
+    { id: 'rules', title: 'House Rules', help: 'Anything else for the League Rules page', fields: [
       { key: 'rules.notes', label: 'Anything else', type: 'longtext', dflt: '', help: 'Shown at the end of the rules page. One rule per line.' }
     ]}
   ];
@@ -503,7 +503,7 @@ window.LH_CONFIG = {"api":"","product":{"id":"leaguehub","name":"League Hub","sh
       if (!sl) throw new Error('That isn’t a lineup spot.');
       if (e.slot !== was && locked(e.id)) throw new Error((p.n || 'That player') + '’s game has started, so he can’t be moved until next week.');
       if (!L.fits(p.pos, e.slot)) throw new Error((p.n || 'That player') + ' can’t play ' + S.slotLabel(s, e.slot) + '.');
-      if (sl.ir && e.slot !== was && !L.irOk(s, p.inj)) throw new Error((p.n || 'That player') + ' can only go on IR when he’s ' + (s.roster.irWho === 'ir' ? 'on IR' : 'out, on IR or suspended') + '.');
+      if (sl.ir && e.slot !== was && !L.irOk(s, p.inj)) throw new Error((p.n || 'That player') + ' can only go on IR when he’s ' + (s.roster.irWho === 'ir' ? 'on IR' : 'out, on IR, or suspended') + '.');
       counts[e.slot] = (counts[e.slot] || 0) + 1;
     });
     S.SLOTS.forEach(sl => {
@@ -1748,13 +1748,13 @@ window.LH_CONFIG = {"api":"","product":{"id":"leaguehub","name":"League Hub","sh
     const b = APP.state.boot, r = APP.route();
     APP.applyLook();
     const el = document.getElementById('app');
-    const show = (html, tab) => { APP.after = APP.after || []; el.innerHTML = APP.frame(html, tab); const list = APP.after; APP.after = []; list.forEach(f => { try { f(); } catch (e) { console.error(e); } }); };
+    const show = (html, tab) => { APP.after = APP.after || []; el.innerHTML = APP.frame(html, tab); const list = APP.after; APP.after = []; list.forEach(f => { try { f(); } catch (e) { console.error(e); } }); if (APP.fitAll) APP.fitAll(); };
     const qsSetup = APP.param('setup');
     if (qsSetup && r.name !== 'setup') { location.hash = '#setup/' + qsSetup; return; }
     APP.after = [];
     if (!APP.apiUrl() && r.name !== 'setup') return show(APP.views.connect());
     if (!b && !OPEN[r.name]) return show(APP.state.err ? '<div class="err">' + U.esc(APP.state.err) + '</div><button class="btn gold" data-act="reload">Try Again</button>' : '<div class="loading"><span class="spin"></span>Loading the league…</div>');
-    if (b && b.setup && r.name !== 'setup') return show('<h1>Almost Ready</h1><p class="lede">This league hasn’t been created yet. Open the link from the spreadsheet’s League menu (League, then Set Up) to create it.</p>');
+    if (b && b.setup && r.name !== 'setup') return show(APP.title('Almost Ready') + '<p class="sub intro">This league hasn’t been created yet. In the spreadsheet, click League, then Set Up, to create it.</p>');
     if (!APP.state.token && !OPEN[r.name]) return show(APP.views.login());
     if (APP.state.me && APP.state.me.mustChange && r.name !== 'settings') return show(APP.views.mustChange());
     const view = APP.views[r.name] || APP.views.home;
@@ -1778,14 +1778,34 @@ window.LH_CONFIG = {"api":"","product":{"id":"leaguehub","name":"League Hub","sh
     const cur = (t) => tab === t ? ' aria-current="page"' : '';
     const desk = signed ? '<nav class="desk-nav" aria-label="Pages">' + DESK.map(t => '<a href="#' + t[0] + '"' + cur(t[0]) + '>' + t[1] + (t[0] === 'messages' ? dot(n) : '') + '</a>').join('') + '</nav>' : '';
     const bar = signed ? '<nav class="tabbar" aria-label="Pages">' + TABS.map(t => '<a href="#' + t[0] + '"' + (tab === t[0] || (t[0] === 'more' && tab === 'messages') ? ' aria-current="page"' : '') + '>' + APP.icon(t[2]) + t[1] + (t[0] === 'more' ? dot(n) : '') + '</a>').join('') + '</nav>' : '';
-    const banner = APP.demo ? '<div class="banner"><p><span>A demo with a made-up league. Look around: nothing you change is saved.</span>' + (P.docsUrl ? '<a href="' + U.esc(P.docsUrl) + '" target="_blank" rel="noopener">Set Up Your Own League</a>' : '') + '</p></div>' : APP.state.err && b ? '<div class="banner"><p><span>Couldn’t reach the league. Showing the scores from ' + U.esc(U.when(b.at)) + '.</span><button type="button" data-act="reload">Try Again</button></p></div>' : '';
+    const banner = APP.demo ? '<div class="banner"><p><span>A demo with a made-up league. Nothing you change is saved.</span>' + (P.docsUrl ? '<a href="' + U.esc(P.docsUrl) + '" target="_blank" rel="noopener">Set Up Your Own League</a>' : '') + '</p></div>' : APP.state.err && b ? '<div class="banner"><p><span>Couldn’t reach the league. Showing the scores from ' + U.esc(U.when(b.at)) + '.</span><button type="button" data-act="reload">Try Again</button></p></div>' : '';
+    const short = (s && s.brand.appName) || P.shortName || name;
+    APP.onScreen(APP.fitBrand);
     return '<header class="top"><div class="top-in"><a class="brand" href="#home" aria-label="' + U.esc(name) + ' home"><img class="lg" alt="" src="' + U.esc(LH.brand.dataUrl(logo, color)) + '">' +
-      '<div class="wordmark">' + U.esc(name) + '<span>Fantasy Football</span></div></a>' + desk +
+      '<div class="wordmark" data-full="' + U.esc(name) + '" data-short="' + U.esc(short) + '">' + U.esc(name) + '<span>Fantasy Football</span></div></a>' + desk +
       (title ? '<div class="status" id="status" aria-live="polite"><b>' + U.esc(title) + '</b><small>' + U.esc(updated) + '</small></div>' : '<div class="status"></div>') +
-      (b && !b.setup ? '<button class="refresh' + (APP.state.busy ? ' spin' : '') + '" type="button" data-act="reload" aria-label="Refresh">' + APP.icon('refresh') + '</button>' : '') + '</div></header>' +
+      (b && !b.setup ? '<button class="refresh' + (APP.state.busy ? ' busy' : '') + '" type="button" data-act="reload" aria-label="Refresh">' + APP.icon('refresh') + '</button>' : '') + '</div></header>' +
       banner + '<main id="main">' + inner + '</main>' + bar;
   };
-  APP.paintStatus = () => { const btn = document.querySelector('.refresh'); if (btn) btn.classList.add('spin'); };
+  APP.paintStatus = () => { const btn = document.querySelector('.refresh'); if (btn) btn.classList.add('busy'); };
+  // The league's name fits the header: narrower letters, then smaller ones, then the short name
+  APP.fitBrand = () => {
+    const w = document.querySelector('.wordmark'); if (!w || !w.firstChild) return;
+    const full = w.getAttribute('data-full') || '', short = w.getAttribute('data-short') || full;
+    w.firstChild.nodeValue = full; w.style.fontSize = ''; w.style.fontStretch = '';
+    const fits = () => w.scrollWidth <= w.clientWidth + 1;
+    if (fits()) return;
+    let stretch = 125, size = parseFloat(getComputedStyle(w).fontSize);
+    while (!fits() && stretch > 88) { stretch -= 6; w.style.fontStretch = stretch + '%'; }
+    while (!fits() && size > 14) { size -= 0.5; w.style.fontSize = size + 'px'; }
+    if (!fits() && short !== full) { w.firstChild.nodeValue = short; w.style.fontSize = ''; w.style.fontStretch = ''; }
+  };
+  window.addEventListener('resize', () => { clearTimeout(APP._fitB); APP._fitB = setTimeout(APP.fitBrand, 120); });
+  // A page's title with its note beside it, and a section heading with its note beside it
+  // A list in plain English, with the Oxford comma: "a", "a and b", "a, b, and c"
+  APP.and = (list) => { const a = (list || []).filter(Boolean).map(String); return a.length < 3 ? a.join(' and ') : a.slice(0, -1).join(', ') + ', and ' + a[a.length - 1]; };
+  APP.title = (h, note) => '<div class="ph"><h1>' + U.esc(h) + '</h1>' + (note ? '<span class="lede">' + U.esc(note) + '</span>' : '') + '</div>';
+  APP.section = (h, note, tag) => '<div class="sh"><' + (tag || 'h2') + '>' + U.esc(h) + '</' + (tag || 'h2') + '>' + (note ? '<span class="lede">' + U.esc(note) + '</span>' : '') + '</div>';
 
   // ---- Clicks: data-go="#page" moves, data-act="name" runs APP.actions[name](element)
   document.addEventListener('click', (e) => {
@@ -1936,7 +1956,7 @@ window.LH_CONFIG = {"api":"","product":{"id":"leaguehub","name":"League Hub","sh
     else src = B.dataUrl(lg, s.brand.color);
     if (!src) return cls === 'xs' ? '' : initials;
     const fb = cls === 'xs' ? 'this.remove()' : 'var s=document.createElement(\'span\');s.className=\'' + c + ' tlx\';s.setAttribute(\'aria-hidden\',\'true\');s.textContent=this.getAttribute(\'data-i\');this.replaceWith(s)';
-    return '<img class="' + c + '" src="' + esc(src) + '" alt="" loading="lazy" referrerpolicy="no-referrer" data-i="' + esc(B.initials(t.name)) + '" onerror="' + fb + '">';
+    return '<img class="' + c + '" src="' + esc(src) + '" alt="" loading="lazy" data-i="' + esc(B.initials(t.name)) + '" onerror="' + fb + '">';
   };
   APP.mname = (n) => esc(n || '');
   APP.mgr = (team) => { const t = APP.team(team); return t.manager ? '<div class="mg">' + esc(t.manager) + '</div>' : ''; };
@@ -1999,8 +2019,13 @@ window.LH_CONFIG = {"api":"","product":{"id":"leaguehub","name":"League Hub","sh
     PHI: 'Philadelphia Eagles', PIT: 'Pittsburgh Steelers', SEA: 'Seattle Seahawks', SF: 'San Francisco 49ers', TB: 'Tampa Bay Buccaneers', TEN: 'Tennessee Titans',
     WSH: 'Washington Commanders', FA: 'Free Agent' };
   APP.NFL = NFL;
-  // Each matchup keeps its own color all week (in schedule order, the same six colors as the league site)
+  // Matchup colors, the same six as the league site: your own matchup is first and black (yellow in dark mode),
+  // then the rest in schedule order
   const COLORS = ['var(--mc-black)', '#cc0000', '#3d85c6', '#6aa84f', '#8e7cc3', '#e69138'];
+  const ordered = () => {
+    const my = APP.myTeam(), games = (APP.state.boot.games || []).slice();
+    return games.sort((x, y) => ((y.a === my || y.b === my) - (x.a === my || x.b === my)));
+  };
   const KIND = { final: 'Championship', third: 'Third Place', bracket: 'Playoffs', consolation: 'Consolation' };
   const NBSP = ' ';
 
@@ -2016,16 +2041,37 @@ window.LH_CONFIG = {"api":"","product":{"id":"leaguehub","name":"League Hub","sh
   };
   const noteFor = (sc, r) => r === 'win' ? 'Win' : r === 'lose' ? 'Loss' : r === 'tie' ? 'Tie' : isDone(sc) ? 'Final' : 'Projected ' + APP.pts(sc.proj);
   const gameLabel = (g) => g.kind && g.kind !== 'regular' ? (g.kind === 'bracket' && g.round ? g.round : KIND[g.kind] || g.round || '') : '';
-  const colorOf = (g) => COLORS[Math.max(0, (APP.state.boot.games || []).indexOf(g)) % COLORS.length];
+  const colorOf = (g) => COLORS[Math.max(0, ordered().indexOf(g)) % COLORS.length];
 
   // ---- This Week
-  const side = (id, sc, result) => '<div class="side lg ' + result + '">' + APP.logo(id) + '<div><div class="tn">' + esc(APP.team(id).name) + '</div>' + APP.mgr(id) + '</div>' +
-    '<div class="score">' + APP.pts(sc.actual) + '</div><div class="note">' + noteFor(sc, result) + '</div></div>';
-  const matchCard = (g) => {
-    const A = score(g.a), B = score(g.b), r = results(A, B), label = [gameLabel(g), r[2] ? 'Final' : ''].filter(Boolean).join(', ');
-    return '<a class="card match" href="#m/' + esc(g.a) + '/' + esc(g.b) + '" style="--mc:' + colorOf(g) + '" aria-label="Matchup details for ' + esc(APP.team(g.a).name + ' vs ' + APP.team(g.b).name) + '">' +
-      side(g.a, A, r[0]) + '<div class="divider"><i></i>' + (label ? '<span>' + esc(label) + '</span><i></i>' : '') + APP.icon('chev', 'go') + '</div>' + side(g.b, B, r[1]) + '</a>';
+  // A matchup: both teams side by side (logo, name, manager, and Projected or the result; then the score)
+  const teamHalf = (id, sc, res, cls) => {
+    const t = APP.team(id);
+    const info = '<div class="mt-n">' + esc(t.name) + '</div><div class="mt-m">' + (esc(t.manager) || NBSP) + '</div><div class="mt-p">' + esc(noteFor(sc, res)) + '</div>';
+    const pts = '<div class="mt-s">' + APP.pts(sc.actual) + '</div>';
+    return '<div class="mt ' + cls + ' ' + res + '">' + (cls === 'L' ? APP.logo(id) + info + pts : pts + info + APP.logo(id)) + '</div>';
   };
+  const matchCard = (g) => {
+    const A = score(g.a), B = score(g.b), r = results(A, B), k = gameLabel(g);
+    return '<a class="card mc" href="#m/' + esc(g.a) + '/' + esc(g.b) + '" style="--mc:' + colorOf(g) + '" aria-label="Matchup details for ' + esc(APP.team(g.a).name + ' vs ' + APP.team(g.b).name) + '">' +
+      (k ? '<div class="mc-k">' + esc(k) + '</div>' : '') + teamHalf(g.a, A, r[0], 'L') + teamHalf(g.b, B, r[1], 'R') + '</a>';
+  };
+  // Long team names get narrower letters, then smaller ones, so every card stays the same size
+  // (measured exactly: a line can overflow by part of a pixel, which still shows "...")
+  const over = (el) => { const r = document.createRange(); r.selectNodeContents(el); return r.getBoundingClientRect().width > el.clientWidth - 0.5; };
+  APP.fitText = (sel, minPx, minStretch) => document.querySelectorAll(sel).forEach(el => {
+    el.style.fontSize = el.style.fontStretch = '';
+    if (!el.clientWidth || !over(el)) return;
+    let stretch = 100, size = parseFloat(getComputedStyle(el).fontSize);
+    while (over(el) && stretch > (minStretch || 70)) { stretch -= 5; el.style.fontStretch = stretch + '%'; }
+    while (over(el) && size > (minPx || 11)) { size -= 0.5; el.style.fontSize = size + 'px'; }
+  });
+  const fitCards = () => { APP.fitText('.mt-n, .mh-side .tn', 11.5, 70); APP.fitText('.mt-m, .mt-p, .mh-side .mg, .mh-side .rec, .mh-notes span:not(.mid)', 10, 75); };
+  // after every page draw: names in cards and lists fit their space instead of being cut off
+  APP.fitAll = () => { fitCards(); APP.fitText('.pr-i .tn, .tw .tn, .person .tn, .cmg-t .tn, .cmg-u .tn', 12, 70); };
+  window.addEventListener('resize', () => { clearTimeout(APP._fitC); APP._fitC = setTimeout(APP.fitAll, 150); });
+  // the league's font arrives after the first draw: fit again with it
+  if (document.fonts && document.fonts.ready) document.fonts.ready.then(() => { APP.fitAll(); if (APP.fitBrand) APP.fitBrand(); });
   // Top Scores: every team in a strip that slides on its own, by projection (by score once every team is final)
   const topScores = (ids) => {
     const all = ids.every(id => isDone(score(id)));
@@ -2034,7 +2080,7 @@ window.LH_CONFIG = {"api":"","product":{"id":"leaguehub","name":"League Hub","sh
       '<span class="tk-r">' + (i + 1) + '.</span><span class="tk-n">' + APP.logo(id, 'xs') + esc(APP.team(id).name) + '</span><span class="tk-s"><b>' + APP.pts(score(id).actual) + '</b>' +
       (isDone(score(id)) ? '' : ' (Projected: ' + APP.pts(score(id).proj) + ')') + '</span></a>').join('');
     APP.onScreen(APP.tickerStart);
-    return '<h2>Top Scores</h2><p class="lede">' + (all ? 'Sorted by score' : 'Sorted by projection') + '</p><div class="card ticker" id="ticker"><div class="tk-track">' + copy(false) + copy(true) + '</div></div>';
+    return APP.section('Top Scores', all ? 'Sorted by score' : 'Sorted by projection') + '<div class="card ticker" id="ticker"><div class="tk-track">' + copy(false) + copy(true) + '</div></div>';
   };
   const offseason = () => {
     const b = APP.state.boot, br = b.bracket, h = (b.history || [])[0], d = b.draft || {};
@@ -2046,19 +2092,18 @@ window.LH_CONFIG = {"api":"","product":{"id":"leaguehub","name":"League Hub","sh
     return '<div class="matches">' + parts.join('') + '</div>';
   };
   APP.views.home = () => {
-    const b = APP.state.boot, wk = b.week, s = APP.settings(), my = APP.myTeam();
-    if (!wk.shown) return '<h1>' + (wk.current === null && Object.keys(b.results || {}).length ? 'Season Over' : 'Offseason') + '</h1><p class="lede">' + esc(b.league.season) + ' season</p>' + offseason();
+    const b = APP.state.boot, wk = b.week, s = APP.settings();
+    if (!wk.shown) return APP.title(wk.current === null && Object.keys(b.results || {}).length ? 'Season Over' : 'Offseason', b.league.season + ' Season') + offseason();
     const held = wk.current && wk.shown !== wk.current;
-    let html = '<h1>Week ' + wk.shown + '</h1><p class="lede">' + (wk.playoff ? 'Playoffs' : 'Regular Season') + '</p>';
-    if (held && s.display.holdLastWeek) html += '<div class="notice">Final scores. Week ' + wk.current + ' shows up here ' + U.DOW[s.display.holdDay] + ' at ' + ((s.display.holdHour % 12) || 12) + ' ' + (s.display.holdHour < 12 ? 'AM' : 'PM') + '.</div>';
-    if (wk.bestBall) html += '<div class="notice">Your bench counts this week. At the end of the week your best possible lineup is used, so a bench player who outscored a starter at a spot he can fill takes that spot.</div>';
-    const games = (b.games || []).slice();
+    let html = APP.title('Week ' + wk.shown, wk.playoff ? 'Playoffs' : 'Regular Season');
+    if (held && s.display.holdLastWeek) html += '<div class="notice">Final scores. Week ' + wk.current + ' shows here ' + U.DOW[s.display.holdDay] + ' at ' + ((s.display.holdHour % 12) || 12) + ' ' + (s.display.holdHour < 12 ? 'AM' : 'PM') + '.</div>';
+    if (wk.bestBall) html += '<div class="notice">Your bench counts this week. At the end of the week, your best possible lineup is used.</div>';
+    const games = ordered();
     const ids = U.uniq([].concat(...games.map(g => [g.a, g.b])));
     if (ids.some(id => score(id).actual > 0 || score(id).proj > 0)) html += topScores(ids);
-    // your own matchup first, then the rest in schedule order
-    games.sort((x, y) => ((y.a === my || y.b === my) - (x.a === my || x.b === my)));
-    if (games.length) html += '<h2>Matchups</h2><p class="lede">Click matchup for further details</p><div class="matches">' + games.map(matchCard).join('') + '</div>';
+    if (games.length) html += APP.section('Matchups', 'Click matchup for further details') + '<div class="matches">' + games.map(matchCard).join('') + '</div>';
     else html += '<div class="card empty"><p><b>No matchups this week.</b></p></div>';
+    APP.onScreen(fitCards);
     return html;
   };
 
@@ -2125,7 +2170,7 @@ window.LH_CONFIG = {"api":"","product":{"id":"leaguehub","name":"League Hub","sh
   // Under the points: the projection before kickoff and after the game, the live projection during it
   const projOf = (p, g) => (g && g !== 'BYE' ? g.s === 'in' : p.started && Number(p.r) > 0) ? V.player(p) : U.num(p.p);
   const cells = (p, sideCls, team) => {
-    if (!p || !p.id) return { who: '<div class="pl none ' + sideCls + '"><div class="pn">Empty</div><div class="pm">' + NBSP + '</div><div class="pg">' + NBSP + '</div><div class="ps">' + NBSP + '</div></div>',
+    if (!p || !p.id) return { who: '<div class="pl none ' + sideCls + '"><div class="pn">Empty</div><div class="pg">' + NBSP + '</div><div class="ps">' + NBSP + '</div></div>',
       pts: '<div class="pp ' + sideCls + '"><b class="dash">–</b><small>' + NBSP + '</small></div>' };
     const g = gameOf(p), line = APP.gameLine(g), stats = p.started ? APP.statLine(p.pos, p.sa) : '';
     const meta = [APP.pos(p.pos), p.tm].filter(Boolean).join(', ');
@@ -2133,7 +2178,7 @@ window.LH_CONFIG = {"api":"","product":{"id":"leaguehub","name":"League Hub","sh
     const i = APP.PCARDS.push({ id: p.id, p, team }) - 1;
     return {
       who: '<div class="pl ' + cls + '" data-pc="' + i + '" role="button" tabindex="0" aria-label="' + esc(p.n) + ': player details"><div class="pn">' + esc(APP.short(p.n, p.pos)) + (p.inj ? '<span class="inj">' + esc(p.inj) + '</span>' : '') + '</div>' +
-        '<div class="pm">' + (esc(meta) || NBSP) + '</div><div class="pg' + (g && g.s === 'in' ? ' on' : '') + '">' + (line || NBSP) + '</div><div class="ps">' + (stats || '–') + '</div></div>',
+        '<div class="pg' + (g && g.s === 'in' ? ' on' : '') + '">' + ((esc(meta) + (line ? (meta ? ' ' : '') + line : '')) || NBSP) + '</div><div class="ps">' + (stats || '–') + '</div></div>',
       pts: '<div class="pp ' + cls + '" data-pc="' + i + '">' + (p.started ? '<b>' + APP.pts(p.a) + '</b>' : '<b class="dash">–</b>') + '<small>' + APP.pts(projOf(p, g)) + '</small></div>'
     };
   };
@@ -2150,11 +2195,11 @@ window.LH_CONFIG = {"api":"","product":{"id":"leaguehub","name":"League Hub","sh
   APP.fitLines = () => {
     document.querySelectorAll('.lr .pl > div').forEach(el => {
       el.style.fontSize = el.style.fontStretch = '';
-      if (el.scrollWidth <= el.clientWidth) return;
+      if (!el.clientWidth || !over(el)) return;
       let size = parseFloat(getComputedStyle(el).fontSize), stretch = 100;
       const floor = size * 0.8;
-      while (el.scrollWidth > el.clientWidth && size > floor) { size -= 0.5; el.style.fontSize = size + 'px'; }
-      while (el.scrollWidth > el.clientWidth && stretch > 80) { stretch -= 5; el.style.fontStretch = stretch + '%'; }
+      while (over(el) && size > floor) { size -= 0.5; el.style.fontSize = size + 'px'; }
+      while (over(el) && stretch > 80) { stretch -= 5; el.style.fontStretch = stretch + '%'; }
     });
   };
   window.addEventListener('resize', () => { clearTimeout(APP._fit); APP._fit = setTimeout(APP.fitLines, 150); });
@@ -2166,19 +2211,21 @@ window.LH_CONFIG = {"api":"","product":{"id":"leaguehub","name":"League Hub","sh
     APP.state.title = APP.team(g.a).name + ' vs ' + APP.team(g.b).name;
     APP.PCARDS = [];
     const head = (id, sc, res, cls) => '<div class="mh-side ' + cls + ' ' + res + '">' + APP.logo(id) + '<div class="tn">' + esc(APP.team(id).name) + '</div>' +
-      '<div class="mg">' + esc([APP.team(id).manager, record(id)].filter(Boolean).join(' ')) + '</div><div class="mh-score">' + APP.pts(sc.actual) + '</div><div class="note">' + noteFor(sc, res) + '</div></div>';
-    let html = APP.back('#home', 'This Week') + '<div class="card mh" style="--mc:' + colorOf(g) + '"><div class="mh-grid">' + head(g.a, A, r[0], 'L') + head(g.b, B, r[1], 'R') + '</div>';
+      '<div class="mg">' + (esc(APP.team(id).manager) || NBSP) + '</div><div class="rec">' + (esc(record(id)) || NBSP) + '</div><div class="mh-score">' + APP.pts(sc.actual) + '</div></div>';
+    // each team's Projected (or result) sits under the bar, with the label between them
+    const notes = (mid) => '<div class="mh-notes"><span class="' + r[0] + '">' + esc(noteFor(A, r[0])) + '</span><span class="mid">' + esc(mid) + '</span><span class="' + r[1] + '">' + esc(noteFor(B, r[1])) + '</span></div>';
+    let html = APP.back('#home', 'This Week') + '<div class="card mh" style="--mc:' + colorOf(g) + '">' + (gameLabel(g) ? '<div class="mh-k">' + esc(gameLabel(g)) + ' (Week ' + wk + ')</div>' : '') + '<div class="mh-grid">' + head(g.a, A, r[0], 'L') + head(g.b, B, r[1], 'R') + '</div>';
     if (APP.settings().display.winProb && (A.starters.length || B.starters.length)) {
       const pa = V.shownPct(APP.winProb(A, B), r[2]), fa = pa > 50 ? ' class="fav"' : '', fb = pa < 50 ? ' class="fav"' : '';
-      html += '<div class="wp"><b' + fa + '>' + pa + '%</b><div class="wpbar" role="img" aria-label="Win probability ' + pa + ' to ' + (100 - pa) + ' percent"><i' + fa + ' style="width:' + pa + '%"></i><i' + fb + ' style="width:' + (100 - pa) + '%"></i></div><b' + fb + '>' + (100 - pa) + '%</b></div>' +
-        '<div class="wpl">' + (gameLabel(g) ? esc(gameLabel(g)) + ', ' : '') + 'Win Probability</div>';
-    } else if (gameLabel(g)) html += '<div class="wpl">' + esc(gameLabel(g)) + ' (Week ' + wk + ')</div>';
+      html += '<div class="wp"><b' + fa + '>' + pa + '%</b><div class="wpbar" role="img" aria-label="Win probability ' + pa + ' to ' + (100 - pa) + ' percent"><i' + fa + ' style="width:' + pa + '%"></i><i' + fb + ' style="width:' + (100 - pa) + '%"></i></div><b' + fb + '>' + (100 - pa) + '%</b></div>' + notes('Win Probability');
+    } else html += notes('');
     html += '</div>';
     if (A.bestBall) html += '<div class="notice" style="margin-top:12px">Your bench counts this week. Players move between starter and bench by their projection, and at the end the best possible lineup counts.</div>';
     const ta = APP.team(g.a).name, tb = APP.team(g.b).name;
     if (!A.starters.length && !B.starters.length) html += '<div class="card empty" style="margin-top:12px"><p class="sub">Player scores show up here after the next score update.</p></div>';
     else html += '<div class="card lineup">' + rows(A.starters, B.starters, ta, tb) + (A.bench.length || B.bench.length ? '<div class="lsec">Bench' + (A.benchPts || B.benchPts ? ': ' + APP.pts(A.benchPts) + ' to ' + APP.pts(B.benchPts) : '') + '</div>' + rows(A.bench, B.bench, ta, tb) : '') + '</div>';
     APP.onScreen(APP.fitLines);
+    APP.onScreen(fitCards);
     APP.onScreen(APP.refreshCard);
     return html;
   };
@@ -2295,7 +2342,7 @@ window.LH_CONFIG = {"api":"","product":{"id":"leaguehub","name":"League Hub","sh
     const b = APP.state.boot, me = APP.state.me, s = APP.settings(), esc = U.esc;
     if (pick) APP.save('team', pick);
     const team = APP.myTeam();
-    if (!team) return '<h1>My Team</h1><div class="card empty"><p><b>You don’t have a team in this league yet.</b></p><p class="sub">Ask the commissioner to add you to one.</p></div>';
+    if (!team) return APP.title('My Team') + '<div class="card empty"><p><b>You don’t have a team in this league yet.</b></p><p class="sub">Ask the commissioner to add you to one.</p></div>';
     const mine = me.teams && me.teams.length ? me.teams : (me.role === 'commish' ? b.teams.map(t => t.id) : []);
     const switcher = mine.length > 1 ? '<label class="field" style="margin:14px 0 0;max-width:340px"><span>Showing</span><select class="input" data-change="pickTeam">' + mine.map(id => '<option value="' + id + '"' + (id === team ? ' selected' : '') + '>' + esc(APP.team(id).name) + '</option>').join('') + '</select></label>' : '';
     const roster = rosterRows(team), sel = APP.state.moving;
@@ -2320,16 +2367,16 @@ window.LH_CONFIG = {"api":"","product":{"id":"leaguehub","name":"League Hub","sh
     const sc = (b.scores || {})[team] || {}, prio = (b.order || []).indexOf(team) + 1, r = (b.standings || []).filter(x => x.id === team)[0];
     const t = APP.team(team);
     const info = [t.manager, r && r.w + r.l + r.t ? r.w + '-' + r.l + (r.t ? '-' + r.t : '') + ', ' + APP.ordinal(r.rank) : ''].filter(Boolean).join(', ');
-    return '<div class="tw" style="gap:14px">' + APP.logo(team, 'lg') + '<div><h1>' + esc(t.name) + '</h1>' + (info ? '<p class="lede" style="margin:4px 0 0">' + esc(info) + '</p>' : '') + '</div></div>' + switcher +
-      '<div class="tiles" style="margin-top:16px">' + (b.week.shown ? '<div class="tile"><b>' + APP.pts(sc.actual) + '</b><small>Week ' + b.week.shown + ' Points</small></div><div class="tile"><b>' + APP.pts(sc.proj) + '</b><small>Projected</small></div>' : '') +
+    return '<div class="tw th">' + APP.logo(team, 'md') + '<div><h1>' + esc(t.name) + '</h1>' + (info ? '<p class="lede" style="margin:2px 0 0">' + esc(info) + '</p>' : '') + '</div></div>' + switcher +
+      '<div class="tiles" style="margin-top:12px">' + (b.week.shown ? '<div class="tile"><b>' + APP.pts(sc.actual) + '</b><small>Week ' + b.week.shown + ' Points</small></div><div class="tile"><b>' + APP.pts(sc.proj) + '</b><small>Projected</small></div>' : '') +
       (b.faab ? '<div class="tile"><b>' + U.money(b.faab[team]) + '</b><small>Bidding Budget Left</small></div>' : '<div class="tile"><b>' + (prio || '–') + '</b><small>Waiver Priority</small></div>') + '</div>' +
       (espn ? APP.espnNote('set your lineup') : bestBall ? '<div class="notice">Your bench counts this week, so there’s no lineup to set: your best possible lineup is what counts.</div>' :
         '<div class="notice">' + (sel ? 'Now tap where <b>' + esc((byId[sel] || {}).n) + '</b> should go (or tap him again to cancel).' : 'To change your lineup, tap a player, then tap where he should go. A ' + APP.icon('lock', 'lock') + ' means his game has started.') + '</div>' +
         '<div class="btns"><button class="btn gold" data-act="bestLineup">Set My Best Lineup</button>' + (s.lineup.autoAllowed ? '<label class="check" style="margin:0;align-items:center"><input type="checkbox" data-change="autoLineup"' + (auto ? ' checked' : '') + '><span>Set my lineup automatically before every game</span></label>' : '') + '</div>') +
-      '<h2>Starters</h2><div class="card list">' + st + '</div><h2>Bench</h2><div class="card list">' + (bench || '<div class="item two"><div class="faint">Nobody on the bench.</div><div></div></div>') + (sel ? row(null, 'BN') : '') + '</div>' +
-      (s.roster.slots.IR ? '<h2>IR</h2><div class="card list">' + (ir || '<div class="item two"><div class="faint">Nobody on IR.</div><div></div></div>') + '</div>' : '') +
-      (espn ? '' : '<div class="btns" style="margin-top:16px"><button class="btn" data-go="#players">Add a Player</button><button class="btn" data-act="dropPick">Drop a Player</button><button class="btn" data-go="#trades">Trades</button></div>') +
-      (claims.length ? '<h2>My Waiver Claims</h2><p class="lede">Claims are tried in this order</p><div class="card list">' + claims.map((c, i) => '<div class="item"><span class="slot">' + (i + 1) + '</span><div><div class="tn">Add ' + esc(APP.player(c.add).n) + '</div><div class="t2">' + (c.drop ? 'Drop ' + esc(APP.player(c.drop).n) : 'No drop') + (b.faab ? ', bid ' + U.money(c.bid) : '') + '</div></div>' +
+      APP.section('Starters') + '<div class="card list">' + st + '</div>' + APP.section('Bench') + '<div class="card list">' + (bench || '<div class="item two"><div class="faint">Nobody on the bench.</div><div></div></div>') + (sel ? row(null, 'BN') : '') + '</div>' +
+      (s.roster.slots.IR ? APP.section('IR') + '<div class="card list">' + (ir || '<div class="item two"><div class="faint">Nobody on IR.</div><div></div></div>') + '</div>' : '') +
+      (espn ? '' : '<div class="btns" style="margin-top:12px"><button class="btn" data-go="#players">Add a Player</button><button class="btn" data-act="dropPick">Drop a Player</button><button class="btn" data-go="#trades">Trades</button></div>') +
+      (claims.length ? APP.section('My Waiver Claims', 'Tried in this order') + '<div class="card list">' + claims.map((c, i) => '<div class="item"><span class="slot">' + (i + 1) + '</span><div><div class="tn">Add ' + esc(APP.player(c.add).n) + '</div><div class="t2">' + (c.drop ? 'Drop ' + esc(APP.player(c.drop).n) : 'No drop') + (b.faab ? ', bid ' + U.money(c.bid) : '') + '</div></div>' +
         '<div class="btns" style="margin:0">' + (i ? '<button class="iconbtn" data-act="claimUp" data-id="' + c.id + '" aria-label="Move up">' + APP.icon('up') + '</button>' : '') + '<button class="btn sm" data-act="claimCancel" data-id="' + c.id + '">Cancel</button></div></div>').join('') + '</div>' : '');
   };
   APP.actions.pickTeam = (el) => { APP.save('team', el.value); APP.render(); };
@@ -2391,9 +2438,9 @@ window.LH_CONFIG = {"api":"","product":{"id":"leaguehub","name":"League Hub","sh
       return '<div class="item two"><div class="tap" data-act="pcard" data-id="' + p.id + '" style="cursor:pointer;min-width:0"><div class="tn">' + esc(p.n) + APP.injTag(p.inj) + '</div>' +
         '<div class="t2">' + esc(APP.pos(p.pos) + ', ' + p.tm + ', ' + g) + '</div><div class="t3">Projected ' + APP.pts(p.proj) + ', ' + p.own + '% rostered' + (p.status === 'waivers' && p.until ? ', on waivers until ' + esc(U.when(p.until)) : '') + '</div></div>' + status + '</div>';
     }).join('');
-    return '<h1>Players</h1><p class="lede">' + (APP.onEspn() ? 'Who’s available and who has whom' : 'Free agents can be added right away. Players on waivers need a claim') + '</p>' + (APP.onEspn() ? APP.espnNote('add and drop players') : '') +
+    return APP.title('Players', APP.onEspn() ? '' : 'Add free agents now, and claim players on waivers') + (APP.onEspn() ? APP.espnNote('add and drop players') : '') +
       '<form data-form="psearch" class="search"><input class="input" name="q" type="search" placeholder="Search by name" aria-label="Search by name" value="' + esc(f.q) + '" autocomplete="off" enterkeyhint="search"></form>' +
-      '<div class="chips">' + chips + '</div><div class="seg"><button type="button" aria-pressed="' + (f.show === 'available') + '" data-act="pfShow" data-v="available">Available</button><button type="button" aria-pressed="' + (f.show === 'all') + '" data-act="pfShow" data-v="all">Everyone</button></div>' +
+      '<div class="chips">' + chips + '</div><div class="segs"><div class="seg"><button type="button" aria-pressed="' + (f.show === 'available') + '" data-act="pfShow" data-v="available">Available</button><button type="button" aria-pressed="' + (f.show === 'all') + '" data-act="pfShow" data-v="all">Everyone</button></div></div>' +
       (st.ploading ? '<div class="loading"><span class="spin"></span>Looking up players…</div>' : '<div class="card list">' + (rows || '<div class="item two"><div class="faint">No players found.</div><div></div></div>') + '</div>');
   };
   APP.actions.playersLoad = () => {
@@ -2440,35 +2487,36 @@ window.LH_CONFIG = {"api":"","product":{"id":"leaguehub","name":"League Hub","sh
   const STATUS = { offered: 'Waiting for an answer', review: 'Accepted, waiting for review', waiting: 'Accepted, goes through when this week’s games are over', done: 'Done', rejected: 'Declined', cancelled: 'Canceled', vetoed: 'Vetoed', failed: 'Couldn’t go through' };
 
   APP.views.trades = (mode, other) => {
-    if (APP.onEspn()) return '<h1>Trades</h1>' + APP.espnNote('trades happen');
+    if (APP.onEspn()) return APP.title('Trades') + APP.espnNote('trades happen');
     if (mode === 'new') return APP.views.tradeNew(other);
     const me = APP.state.me, team = APP.myTeam(), s = APP.settings();
-    if (!s.trades.allowed) return '<h1>Trades</h1><div class="card form">Trades are turned off in this league.</div>';
+    if (!s.trades.allowed) return APP.title('Trades') + '<div class="card empty"><p class="sub">Trades are turned off in this league.</p></div>';
     const list = (me.trades || []).slice().sort((a, b) => b.at - a.at);
     const card = (t) => {
       const mine = t.from === team, theirs = t.to === team;
       const btns = t.status === 'offered' && theirs ? '<button class="btn gold" data-act="tradeYes" data-id="' + t.id + '">Accept</button><button class="btn" data-act="tradeNo" data-id="' + t.id + '">Decline</button>' :
-        t.status === 'offered' && mine ? '<button class="btn" data-act="tradeCancel" data-id="' + t.id + '">Cancel my offer</button>' :
-        t.status === 'review' && s.trades.review === 'vote' && !mine && !theirs ? '<button class="btn danger" data-act="tradeVeto" data-id="' + t.id + '">Vote to veto</button><button class="btn" data-act="tradeOk" data-id="' + t.id + '">It’s fair</button>' :
+        t.status === 'offered' && mine ? '<button class="btn" data-act="tradeCancel" data-id="' + t.id + '">Cancel My Offer</button>' :
+        t.status === 'review' && s.trades.review === 'vote' && !mine && !theirs ? '<button class="btn danger" data-act="tradeVeto" data-id="' + t.id + '">Vote to Veto</button><button class="btn" data-act="tradeOk" data-id="' + t.id + '">It’s Fair</button>' :
         t.status === 'review' && APP.isCommish() && s.trades.review === 'commish' ? '<button class="btn gold" data-act="tradeApprove" data-id="' + t.id + '">Approve</button><button class="btn danger" data-act="tradeReject" data-id="' + t.id + '">Veto</button>' : '';
       return '<div class="card form"><div class="kind">' + U.esc(STATUS[t.status] || t.status) + '</div>' +
         '<p><b>' + U.esc(APP.team(t.from).name) + '</b> gives: ' + U.esc(names(t.give)) + '</p><p><b>' + U.esc(APP.team(t.to).name) + '</b> gives: ' + U.esc(names(t.get)) + '</p>' +
         (t.dropFrom && t.dropFrom.length ? '<p class="muted">' + U.esc(APP.team(t.from).name) + ' also drops ' + U.esc(names(t.dropFrom)) + '</p>' : '') + (t.note ? '<p class="muted">“' + U.esc(t.note) + '”</p>' : '') +
         (t.note2 ? '<p class="muted">' + U.esc(t.note2) + '</p>' : '') + (btns ? '<div class="btns">' + btns + '</div>' : '') + '</div>';
     };
-    return '<h1>Trades</h1><p class="lede">' + ({ none: 'Accepted trades go through right away', commish: 'The commissioner approves accepted trades', vote: 'The league can vote to veto accepted trades (' + s.trades.vetoVotes + ' votes)' }[s.trades.review]) + (s.trades.deadlineWeek ? '. Deadline: week ' + s.trades.deadlineWeek : '') + '</p>' +
-      '<button class="btn gold" data-go="#trades/new">Make an offer</button>' + (list.length ? '<h2>Offers</h2>' + list.map(card).join('') : '<div class="card empty" style="margin-top:14px">No trade offers right now.</div>');
+    const how = { none: 'Accepted trades go through right away', commish: 'The commissioner approves accepted trades', vote: 'The league can veto accepted trades (' + s.trades.vetoVotes + ' votes)' }[s.trades.review];
+    return APP.title('Trades', how + (s.trades.deadlineWeek ? ' (deadline: week ' + s.trades.deadlineWeek + ')' : '')) +
+      '<div class="btns" style="margin-top:0"><button class="btn gold" data-go="#trades/new">Make an Offer</button></div>' + (list.length ? APP.section('Offers') + list.map(card).join('') : '<div class="card empty"><p class="sub">No trade offers right now.</p></div>');
   };
   APP.views.tradeNew = (other) => {
     const b = APP.state.boot, team = APP.myTeam(), t = APP.state.tdraft || (APP.state.tdraft = { to: other || '', give: [], get: [], note: '' });
     if (other && t.to !== other) Object.assign(t, { to: other, get: [] });
     const others = b.teams.filter(x => x.id !== team);
     const list = (tm, picked, act) => (b.rosters[tm] || []).map(e => { const p = APP.player(e.id); return '<label class="check"><input type="checkbox" data-change="' + act + '" value="' + e.id + '"' + (picked.indexOf(Number(e.id)) > -1 ? ' checked' : '') + '><span><b>' + U.esc(p.n) + '</b> <span class="muted small">' + U.esc(APP.pos(p.pos) + ', ' + p.tm) + '</span></span></label>'; }).join('');
-    return '<p><a href="#trades">← Trades</a></p><h1>Make an Offer</h1>' +
+    return APP.back('#trades', 'Trades') + APP.title('Make an Offer') +
       '<label class="field"><span>Trade with</span><select class="input" data-change="tradeTo"><option value="">Pick a team</option>' + others.map(x => '<option value="' + x.id + '"' + (x.id === t.to ? ' selected' : '') + '>' + U.esc(x.name) + '</option>').join('') + '</select></label>' +
-      (t.to ? '<h2>You give</h2><div class="card form">' + list(team, t.give, 'tradeGive') + '</div><h2>You get</h2><div class="card form">' + list(t.to, t.get, 'tradeGet') + '</div>' +
+      (t.to ? APP.section('You Give') + '<div class="card form">' + list(team, t.give, 'tradeGive') + '</div>' + APP.section('You Get') + '<div class="card form">' + list(t.to, t.get, 'tradeGet') + '</div>' +
         '<label class="field"><span>A note (optional)</span><input class="input" data-change="tradeNote" value="' + U.esc(t.note) + '" maxlength="300"></label>' +
-        '<p class="muted">You give ' + U.esc(names(t.give)) + ' and get ' + U.esc(names(t.get)) + '.</p><button class="btn gold block" data-act="tradeSend"' + (t.give.length || t.get.length ? '' : ' disabled') + '>Send the offer</button>' : '');
+        '<p class="muted">You give ' + U.esc(names(t.give)) + ' and get ' + U.esc(names(t.get)) + '.</p><button class="btn gold block" data-act="tradeSend"' + (t.give.length || t.get.length ? '' : ' disabled') + '>Send the Offer</button>' : '');
   };
   const tog = (arr, v, on) => { v = Number(v); const i = arr.indexOf(v); if (on && i < 0) arr.push(v); if (!on && i > -1) arr.splice(i, 1); };
   APP.actions.tradeTo = (el) => { APP.state.tdraft = { to: el.value, give: (APP.state.tdraft || {}).give || [], get: [], note: '' }; APP.render(); };
@@ -2486,18 +2534,18 @@ window.LH_CONFIG = {"api":"","product":{"id":"leaguehub","name":"League Hub","sh
     const over = after - LH.settings.rosterSize(s);
     if (over <= 0) return resolve([]);
     const keep = (b.rosters[team] || []).filter(e => t.get.indexOf(Number(e.id)) < 0);
-    APP.dialog('Choose who to drop', '<p>This trade gives you ' + after + ' players, and the most is ' + LH.settings.rosterSize(s) + '. Pick ' + U.plural(over, 'player') + ' to drop.</p><form id="dropsF">' +
-      keep.map(e => '<label class="check"><input type="checkbox" name="d" value="' + e.id + '"><span>' + U.esc(APP.player(e.id).n) + '</span></label>').join('') + '<button class="btn gold block" type="submit">Accept the trade</button></form>');
+    APP.dialog('Choose Who to Drop', '<p>This trade gives you ' + after + ' players, and the most is ' + LH.settings.rosterSize(s) + '. Pick ' + U.plural(over, 'player') + ' to drop.</p><form id="dropsF">' +
+      keep.map(e => '<label class="check"><input type="checkbox" name="d" value="' + e.id + '"><span>' + U.esc(APP.player(e.id).n) + '</span></label>').join('') + '<button class="btn gold block" type="submit">Accept the Trade</button></form>');
     document.getElementById('dropsF').onsubmit = (ev) => { ev.preventDefault(); const ids = [].slice.call(ev.target.querySelectorAll('input:checked')).map(x => Number(x.value)); if (ids.length < over) return APP.toast('Pick ' + over + '.'); APP.closeDialog(); resolve(ids); };
   });
   const find = (id) => (APP.state.me.trades || []).filter(t => t.id === id)[0];
   APP.actions.tradeYes = (el) => { const t = find(el.getAttribute('data-id')); pickDrops(t).then(drops => APP.run(el, 'tradeRespond', { team: APP.myTeam(), id: t.id, accept: true, dropTo: drops }, 'Trade accepted.')); };
-  APP.actions.tradeNo = (el) => APP.confirm('Decline this offer?', 'The other team will be told you said no.', 'Decline').then(y => { if (y) APP.run(el, 'tradeRespond', { team: APP.myTeam(), id: el.getAttribute('data-id'), accept: false }, 'Declined.'); });
+  APP.actions.tradeNo = (el) => APP.confirm('Decline This Offer?', 'The other team will be told you said no.', 'Decline').then(y => { if (y) APP.run(el, 'tradeRespond', { team: APP.myTeam(), id: el.getAttribute('data-id'), accept: false }, 'Declined.'); });
   APP.actions.tradeCancel = (el) => APP.run(el, 'tradeCancel', { team: APP.myTeam(), id: el.getAttribute('data-id') }, 'Offer canceled.');
   APP.actions.tradeVeto = (el) => APP.run(el, 'tradeVote', { team: APP.myTeam(), id: el.getAttribute('data-id'), veto: true }, 'Your veto vote is in.');
   APP.actions.tradeOk = (el) => APP.run(el, 'tradeVote', { team: APP.myTeam(), id: el.getAttribute('data-id'), veto: false }, 'Thanks for voting.');
   APP.actions.tradeApprove = (el) => APP.run(el, 'tradeReview', { id: el.getAttribute('data-id'), approve: true }, 'Approved.');
-  APP.actions.tradeReject = (el) => APP.confirm('Veto this trade?', 'Both teams will be told.', 'Veto it', true).then(y => { if (y) APP.run(el, 'tradeReview', { id: el.getAttribute('data-id'), approve: false }, 'Vetoed.'); });
+  APP.actions.tradeReject = (el) => APP.confirm('Veto This Trade?', 'Both teams will be told.', 'Veto It', true).then(y => { if (y) APP.run(el, 'tradeReview', { id: el.getAttribute('data-id'), approve: false }, 'Vetoed.'); });
 })();
 
 ;
@@ -2509,8 +2557,8 @@ window.LH_CONFIG = {"api":"","product":{"id":"leaguehub","name":"League Hub","sh
 (function () {
   const LH = window.LH, U = LH.util, APP = window.APP, esc = U.esc;
   const chev = () => APP.icon('chev', 'chev');
-  const sub = (cur) => '<div class="seg" role="group" aria-label="Standings pages">' + [['standings', 'Standings'], ['points', 'Points'], ['playoffs', 'Playoffs']]
-    .map(x => '<button type="button" data-go="#' + x[0] + '" aria-pressed="' + (cur === x[0]) + '">' + x[1] + '</button>').join('') + '</div>';
+  const sub = (cur, more) => '<div class="segs"><div class="seg" role="group" aria-label="Standings pages">' + [['standings', 'Standings'], ['points', 'Points'], ['playoffs', 'Playoffs']]
+    .map(x => '<button type="button" data-go="#' + x[0] + '" aria-pressed="' + (cur === x[0]) + '">' + x[1] + '</button>').join('') + '</div>' + (more || '') + '</div>';
   const nameCell = (id) => '<div class="tw">' + APP.logo(id, 'sm') + '<div><div class="tn">' + esc(APP.team(id).name) + '</div>' + APP.mgr(id) + '</div></div>';
   const finished = () => Object.keys(APP.state.boot.results || {}).map(Number).sort((a, b) => a - b);
   const seasonTotal = (id) => U.sum(finished(), w => U.num(APP.state.boot.results[w][id]));
@@ -2523,9 +2571,9 @@ window.LH_CONFIG = {"api":"","product":{"id":"leaguehub","name":"League Hub","sh
     let list = rows.slice();
     if (mode !== 'overall') list = list.filter(r => APP.team(r.id).division === mode);
     const ties = rows.some(r => r.t);
-    let html = '<h1>Standings</h1><p class="lede">The top ' + s.playoffs.teams + ' make the playoffs</p>' + sub('standings');
-    if (divs.length) html += '<div class="seg" role="group" aria-label="Choose standings" style="margin-left:8px">' + [['overall', 'Overall']].concat(divs.map(d => [d.id, d.name]))
-      .map(x => '<button type="button" data-go="#standings/' + esc(x[0]) + '" aria-pressed="' + (mode === x[0]) + '">' + esc(x[1]) + '</button>').join('') + '</div>';
+    const divSeg = divs.length ? '<div class="seg" role="group" aria-label="Choose standings">' + [['overall', 'Overall']].concat(divs.map(d => [d.id, d.name]))
+      .map(x => '<button type="button" data-go="#standings/' + esc(x[0]) + '" aria-pressed="' + (mode === x[0]) + '">' + esc(x[1]) + '</button>').join('') + '</div>' : '';
+    let html = APP.title('Standings', 'The top ' + s.playoffs.teams + ' make the playoffs') + sub('standings', divSeg);
     html += '<div class="card tbl-wrap"><table class="tbl"><thead><tr><th>#</th><th>Team</th><th class="num">Record</th><th class="num">Points</th></tr></thead><tbody>';
     list.forEach((r, i) => {
       if (mode === 'overall' && i === s.playoffs.teams && started) html += '<tr class="cutline" aria-hidden="true"><td colspan="4"><div><span>Playoff Line</span></div></td></tr>';
@@ -2533,7 +2581,7 @@ window.LH_CONFIG = {"api":"","product":{"id":"leaguehub","name":"League Hub","sh
     });
     html += '</tbody></table></div>';
     const tb = { points: 'total points', h2h: 'head-to-head record, then total points', division: 'division record, then total points' }[s.schedule.tiebreak];
-    if (tb) html += '<p class="sub" style="margin-top:12px">Ties in the standings are broken by ' + tb + '.</p>';
+    if (tb) html += '<p class="sub" style="margin-top:10px">Ties in the standings are broken by ' + tb + '.</p>';
     return html;
   };
 
@@ -2551,7 +2599,7 @@ window.LH_CONFIG = {"api":"","product":{"id":"leaguehub","name":"League Hub","sh
     const top = Math.max.apply(null, ids.map(id => U.num(sc[id])));
     return { n: w, score: top, teams: ids.filter(id => U.num(sc[id]) === top) };
   }).filter(Boolean);
-  const weekList = (id, W, hi) => {
+  const weekList = (id, W, hi, extra) => {
     const s = APP.settings(), fin = [];
     let rows = '', po = false;
     W.weeks.forEach(w => {
@@ -2563,12 +2611,13 @@ window.LH_CONFIG = {"api":"","product":{"id":"leaguehub","name":"League Hub","sh
       rows += '<div class="wkr' + (high ? ' hi' : '') + (w.live ? ' live' : '') + '"><span class="wn">Week ' + w.n + '</span><span class="wb"><i style="width:' + (W.max > 0 ? Math.max(2, Math.round(U.num(v) / W.max * 100)) : 0) + '%"></i></span>' +
         '<b class="ws">' + APP.pts(v) + '</b><span class="wr">' + (w.live ? 'So Far' : APP.ordinal(rank)) + '</span></div>';
     });
-    if (!rows) return '<div class="wkl"><p class="sub">No weekly scores yet</p></div>';
-    let sum = '';
+    if (!rows) return '<div class="wkl"><p class="sub">No weekly scores yet.</p></div>';
+    const more = (extra || []).map(x => '<span>' + x[0] + ' <b>' + x[1] + '</b></span>').join('');
+    let sum = more ? '<div class="wkl-sum">' + more + '</div>' : '';
     if (fin.length > 1) {
       let best = fin[0], low = fin[0], total = 0;
       fin.forEach(x => { total += x.v; if (x.v > best.v) best = x; if (x.v < low.v) low = x; });
-      sum = '<div class="wkl-sum"><span>Average <b>' + APP.pts(U.round(total / fin.length, 2)) + '</b></span><span>Best <b>' + APP.pts(best.v) + '</b> (Week ' + best.n + ')</span><span>Lowest <b>' + APP.pts(low.v) + '</b> (Week ' + low.n + ')</span></div>';
+      sum = '<div class="wkl-sum">' + more + '<span>Average <b>' + APP.pts(U.round(total / fin.length, 2)) + '</b></span><span>Best <b>' + APP.pts(best.v) + '</b> (Week ' + best.n + ')</span><span>Lowest <b>' + APP.pts(low.v) + '</b> (Week ' + low.n + ')</span></div>';
     }
     return '<div class="wkl">' + sum + rows + '</div>';
   };
@@ -2581,18 +2630,21 @@ window.LH_CONFIG = {"api":"","product":{"id":"leaguehub","name":"League Hub","sh
       return { id: t.id, total: U.round(regular + playoffs, 2), regular, playoffs, running: live ? U.round(regular + playoffs + U.num(live.scores[t.id]), 2) : 0 };
     }).sort((x, y) => y.total - x.total || y.running - x.running);
     const top = list.length ? list[0].total : 0, paid = (s.money.enabled ? (s.money.payouts.points || []).filter(x => x > 0).length : 3) || 3;
-    let html = '<h1>Total Points</h1><p class="lede">Every point from week 1 through the playoffs counts<br>Click team for weekly scores</p>' + sub('points') + '<div class="card race-list">';
+    let html = APP.title('Total Points', 'Every point from week 1 through the playoffs counts') + sub('points') + '<div class="card race-list">';
+    // the bars leave room for this week's points so far (the lighter part of each bar)
+    const scale = list.reduce((m, t) => Math.max(m, t.total, t.running), 0);
     list.forEach((t, i) => {
-      const width = top > 0 ? Math.max(2, Math.round(t.total / top * 100)) : 0;
-      const row = '<div class="rk">' + (i + 1) + '</div>' + nameCell(t.id) + '<div><div class="tot">' + APP.pts(t.total) + '</div><div class="pb">' + (i === 0 ? 'Leader' : '−' + APP.pts(top - t.total)) + '</div></div>' + chev() +
-        '<div class="bar"><i style="width:' + width + '%"></i></div>' + (t.playoffs > 0 ? '<div class="breakdown">Regular Season ' + APP.pts(t.regular) + ', Playoffs ' + APP.pts(t.playoffs) + '</div>' : '') +
-        (t.running > t.total ? '<div class="breakdown">Including This Week: ' + APP.pts(t.running) + '</div>' : '');
-      html += '<details class="pr-d" data-act="ptToggle" data-id="' + esc(t.id) + '"' + (open[t.id] ? ' open' : '') + '><summary class="pr' + (i < paid && top > 0 ? ' paid' : '') + '">' + row + '</summary>' + weekList(t.id, W, hi) + '</details>';
+      const width = scale > 0 ? Math.max(2, Math.round(t.total / scale * 100)) : 0, more = t.running > t.total && scale > 0 ? Math.round((t.running - t.total) / scale * 100) : 0;
+      const row = '<div class="rk">' + (i + 1) + '</div>' + APP.logo(t.id, 'sm') + '<div class="pr-i"><div class="tn">' + esc(APP.team(t.id).name) + '</div>' + APP.mgr(t.id) + '</div>' +
+        '<div class="bar"><i style="width:' + width + '%"></i>' + (more ? '<i class="lv" style="width:' + more + '%"></i>' : '') + '</div>' +
+        '<div class="pr-t"><div class="tot">' + APP.pts(t.total) + '</div><div class="pb">' + (i === 0 ? 'Leader' : '−' + APP.pts(top - t.total)) + '</div></div>' + chev();
+      const extra = (t.playoffs > 0 ? [['Regular Season', APP.pts(t.regular)], ['Playoffs', APP.pts(t.playoffs)]] : []).concat(t.running > t.total ? [['Including This Week', APP.pts(t.running)]] : []);
+      html += '<details class="pr-d" data-act="ptToggle" data-id="' + esc(t.id) + '"' + (open[t.id] ? ' open' : '') + '><summary class="pr' + (i < paid && top > 0 ? ' paid' : '') + '">' + row + '</summary>' + weekList(t.id, W, hi, extra) + '</details>';
     });
     html += '</div>';
     if (s.money.enabled && s.money.weeklyPrize) {
-      html += '<h2>Weekly High Score</h2>';
-      if (!hi.length) html += '<div class="card empty"><p class="sub">No weekly winners yet. Week 1’s winner appears once week 1 is final.</p></div>';
+      html += APP.section('Weekly High Score', 'Each week’s top scorer wins ' + APP.money(s.money.weeklyPrize));
+      if (!hi.length) html += '<div class="card empty"><p class="sub">No weekly winners yet. Each week’s winner shows here once the week is final.</p></div>';
       else {
         html += '<div class="weeks">' + hi.map(h => '<div class="card wk"><div class="k">Week ' + h.n + '</div>' + h.teams.map(id => '<div class="v">' + esc(APP.team(id).name) + (h.teams.length > 1 ? ' <span class="sub">(1/' + h.teams.length + ')</span>' : '') + '</div>').join('') + '<div class="s">' + APP.pts(h.score) + '</div></div>').join('') + '</div>';
         const tally = {};
@@ -2608,10 +2660,10 @@ window.LH_CONFIG = {"api":"","product":{"id":"leaguehub","name":"League Hub","sh
   // ---- Playoffs
   APP.views.playoffs = () => {
     const b = APP.state.boot, s = APP.settings(), br = b.bracket, wk = b.week.shown || 0;
-    let html = '<h1>Playoffs</h1>';
+    let html = '';
     if (!br) {
       const rows = (b.standings || []).slice(0, s.playoffs.teams), pw = LH.settings.playoffWeeks(s);
-      return html + '<p class="lede">If the season ended today. The playoffs are weeks ' + pw[0] + ' through ' + pw[pw.length - 1] + '</p>' + sub('playoffs') +
+      return html + APP.title('Playoffs', 'If the season ended today (weeks ' + pw[0] + ' through ' + pw[pw.length - 1] + ')') + sub('playoffs') +
         '<div class="card status-list">' + rows.map((r, i) => '<div class="st alive"><span class="sd">' + (i + 1) + '</span>' + nameCell(r.id) + '<span class="tag">' + r.w + '-' + r.l + (r.t ? '-' + r.t : '') + '</span></div>').join('') + '</div>';
     }
     const hl = APP.state.hlTeam || '', status = {};
@@ -2648,8 +2700,8 @@ window.LH_CONFIG = {"api":"","product":{"id":"leaguehub","name":"League Hub","sh
     }).join('');
     const seeds = LH.season.seeds(s, b.standings || []);
     const list = seeds.map(x => { const st = status[x.team] || { label: 'Alive' }; return '<button type="button" class="st ' + (st.out ? 'out' : 'alive') + (hl === x.team ? ' hl' : '') + '" data-act="hlTeam" data-id="' + esc(x.team) + '"><span class="sd">' + x.seed + '</span>' + nameCell(x.team) + '<span class="tag">' + esc(st.label) + '</span></button>'; }).join('');
-    return html + '<p class="lede">Click matchup for further details</p>' + sub('playoffs') + '<div class="bracket' + (hl ? ' focus' : '') + '">' + rounds + '</div>' +
-      (list ? '<h2>Playoff Teams</h2><p class="lede">Click team to follow its path</p><div class="card status-list">' + list + '</div>' : '');
+    return html + APP.title('Playoffs', 'Click matchup for further details') + sub('playoffs') + '<div class="bracket' + (hl ? ' focus' : '') + '">' + rounds + '</div>' +
+      (list ? APP.section('Playoff Teams', 'Click team to follow its path') + '<div class="card status-list">' + list + '</div>' : '');
   };
   APP.actions.hlTeam = (el) => { const id = el.getAttribute('data-id'); APP.state.hlTeam = APP.state.hlTeam === id ? '' : id; APP.render(); };
 
@@ -2662,22 +2714,22 @@ window.LH_CONFIG = {"api":"","product":{"id":"leaguehub","name":"League Hub","sh
         : [t.adds && t.adds.length ? 'Added ' + names(t.adds) : '', t.drops && t.drops.length ? (t.adds && t.adds.length ? 'dropped ' : 'Dropped ') + names(t.drops) : ''].filter(Boolean).join(' and ');
       return '<div class="item"><div>' + APP.logo(t.team, 'sm') + '</div><div><div class="tn">' + esc(APP.team(t.team).name) + '</div><div class="t2">' + esc(what || t.type) + (t.fee ? ', ' + APP.money(t.fee) + ' fee' : '') + '</div></div><div class="small muted right">' + esc(U.when(t.at)) + '</div></div>';
     }).join('');
-    return '<h1>Activity</h1><p class="lede">Every pickup, drop and trade</p><div class="card list">' + (items || '<div class="item two"><div class="faint">Nothing yet.</div><div></div></div>') + '</div>';
+    return APP.title('Activity', 'Every pickup, drop, and trade') + '<div class="card list">' + (items || '<div class="item two"><div class="faint">Nothing yet.</div><div></div></div>') + '</div>';
   };
 
   // ---- Money
   APP.views.money = () => {
     const b = APP.state.boot, m = b.money, s = APP.settings();
-    if (!m) return '<h1>Money</h1><div class="card empty"><p class="sub">This league doesn’t keep track of money in the app.</p></div>';
+    if (!m) return APP.title('Money') + '<div class="card empty"><p class="sub">This league doesn’t track money in the app.</p></div>';
     const paidIn = U.sum(m.teams, r => r.paid);
-    let html = '<h1>Money</h1><p class="lede">Dues, fees and winnings for every manager</p>' +
-      '<div class="card pot"><div class="sub">Total Pot</div><div class="big">' + APP.money(m.pot) + '</div><div class="parts"><span>Entry Fees <b>' + APP.money(m.entries) + '</b></span><span>Keeper Fees <b>' + APP.money(m.keeperFees) + '</b></span>' +
-      '<span>Transaction Fees <b>' + APP.money(m.fees) + '</b></span><span>Paid In So Far <b>' + APP.money(paidIn) + '</b></span></div></div>';
+    let html = APP.title('Money', 'Dues, fees, and winnings for every manager') +
+      '<div class="card pot split"><div><div class="sub">Total Pot</div><div class="big">' + APP.money(m.pot) + '</div></div><div class="parts"><div><span>Entry Fees</span><b>' + APP.money(m.entries) + '</b></div><div><span>Keeper Fees</span><b>' + APP.money(m.keeperFees) + '</b></div>' +
+      '<div><span>Transaction Fees</span><b>' + APP.money(m.fees) + '</b></div><div><span>Paid In So Far</span><b>' + APP.money(paidIn) + '</b></div></div></div>';
     const line = (label, v) => '<div><span>' + esc(label) + '</span><b>' + APP.money(v, true) + '</b></div>';
-    html += '<h2>Balances</h2><p class="lede">Click name for further details</p><div class="card people">' + m.teams.slice().sort((x, y) => (x.balance - y.balance) || APP.team(x.team).name.localeCompare(APP.team(y.team).name)).map(r => {
+    html += APP.section('Balances', 'Click name for further details') + '<div class="card people">' + m.teams.slice().sort((x, y) => (x.balance - y.balance) || APP.team(x.team).name.localeCompare(APP.team(y.team).name)).map(r => {
       const cls = r.balance < 0 ? 'owes' : r.balance > 0 ? 'owed' : '', word = r.balance < 0 ? 'Owes' : r.balance > 0 ? 'Is Owed' : 'Even', t = APP.team(r.team);
       return '<details class="person"><summary><div class="tw">' + APP.logo(r.team, 'sm') + '<div><div class="tn">' + esc(t.manager || t.name) + '</div><div class="mg">' + esc(t.manager ? t.name : '') + '</div></div></div>' +
-        '<div class="bal ' + cls + '"><small>' + word + '</small><b>' + (r.balance ? APP.money(Math.abs(r.balance)) : '$0') + '</b></div>' + chev() + '</summary>' +
+        '<div class="bal ' + cls + '"><small>' + word + '</small> <b>' + (r.balance ? APP.money(Math.abs(r.balance)) : '$0') + '</b></div>' + chev() + '</summary>' +
         '<div class="lines">' + line('Entry Fee', -r.entry) + (r.keeper ? line('Keeper Fee', -r.keeper) : '') + line('Transaction Fees' + (r.moves ? ' (' + APP.plural(r.moves, 'move', 'moves') + ')' : ''), -(r.moveFees + r.tradeFees)) +
         line('Paid In', r.paid) + line('Weekly High Scores', r.weekly) + line('Place Winnings', r.prizes) + '<div class="sum"><span>Balance</span><span>' + APP.money(r.balance, true) + '</span></div></div></details>';
     }).join('') + '</div>';
@@ -2687,7 +2739,7 @@ window.LH_CONFIG = {"api":"","product":{"id":"leaguehub","name":"League Hub","sh
     const champs = br && br.champion ? [br.champion, br.runnerUp, br.third] : [];
     const pts = b.week.current == null ? b.teams.map(t => ({ id: t.id, v: seasonTotal(t.id) })).sort((x, y) => y.v - x.v).map(x => x.id) : [];
     const cards = [[label, s.money.payouts.champion, champs], ['Total Points', s.money.payouts.points, pts]].filter(c => (c[1] || []).some(Boolean));
-    if (cards.length) html += '<h2>Place Winnings</h2><div class="payouts">' + cards.map(c => '<div class="card"><h3>' + esc(c[0]) + '</h3>' + places(c[1], c[2]) + '</div>').join('') + '</div>';
+    if (cards.length) html += APP.section('Place Winnings') + '<div class="payouts">' + cards.map(c => '<div class="card"><h3>' + esc(c[0]) + '</h3>' + places(c[1], c[2]) + '</div>').join('') + '</div>';
     return html;
   };
 
@@ -2695,10 +2747,11 @@ window.LH_CONFIG = {"api":"","product":{"id":"leaguehub","name":"League Hub","sh
   APP.views.history = () => {
     const b = APP.state.boot, s = APP.settings(), seasons = (b.history || []).slice().sort((x, y) => y.season - x.season), label = s.league.champLabel || 'Championship';
     const earliest = seasons.length ? seasons[seasons.length - 1].season : '';
-    let html = '<h1>League History</h1><p class="lede">' + esc(s.league.name) + (s.league.founded ? ' has been running since ' + s.league.founded + '.' : '') +
-      (earliest ? ' Stats here start in ' + earliest + (s.league.founded && s.league.founded < earliest ? ', the earliest season we still have records for' : '') : '') + '</p>';
+    const about = [s.league.founded ? esc(s.league.name) + ' has been running since ' + s.league.founded + '.' : '',
+      earliest ? 'Stats here start in ' + earliest + (s.league.founded && s.league.founded < earliest ? ', the earliest season we still have records for.' : '.') : ''].filter(Boolean).join(' ');
+    let html = APP.title('League History') + (about ? '<p class="sub intro">' + about + '</p>' : '');
     if (APP.isCommish()) html += '<div class="btns"><button class="btn gold" data-act="histEdit">Add a Season</button></div>';
-    if (!seasons.length) return html + '<div class="card empty"><p><b>No seasons yet.</b></p><p class="sub">Each season is added here when it’s over' + (APP.isCommish() ? ', and you can add past seasons yourself' : '') + '.</p></div>';
+    if (!seasons.length) return html + '<div class="card empty"><p><b>No seasons yet.</b></p><p class="sub">Each season is added here when it’s over.</p></div>';
     const titles = {};
     seasons.forEach(x => {
       const c = (x.champion || [])[0], p = (x.points || [])[0];
@@ -2749,12 +2802,12 @@ window.LH_CONFIG = {"api":"","product":{"id":"leaguehub","name":"League Hub","sh
     const val = (v) => (v > 0 ? '+' : v < 0 ? '−' : '') + Math.abs(v).toLocaleString('en-US', { maximumFractionDigits: 4 });
     // per-yard stats read better as "1 point every 10 yards"
     const nice = (id, v) => (id === 3 || id === 24 || id === 42) && Math.abs(v) < 1 && v ? val(v) + ' (' + APP.plural(Math.round(1 / Math.abs(v)), 'yard', 'yards').replace(/^1 yard$/, 'each yard') + ' per point)' : val(v);
-    const tables = order.filter(g => byGroup[g]).map(g => '<h3>' + esc(g) + '</h3><div class="card"><table class="tbl"><tbody>' + byGroup[g].map(id => '<tr><td>' + esc(LH.scoring.label(id)) + '</td><td class="num big">' + nice(id, Number(items[id])) + '</td></tr>').join('') + '</tbody></table></div>').join('');
+    const tables = order.filter(g => byGroup[g]).map(g => APP.section(g, '', 'h3') + '<div class="card"><table class="tbl"><tbody>' + byGroup[g].map(id => '<tr><td>' + esc(LH.scoring.label(id)) + '</td><td class="num big">' + nice(id, Number(items[id])) + '</td></tr>').join('') + '</tbody></table></div>').join('');
     const roster = LH.settings.starterSlots(s).map(k => APP.slot(k));
-    return '<h1>League Rules</h1><p class="lede">How ' + esc(s.league.name) + ' works</p>' +
-      '<h2>How it Works</h2><div class="card rules-card"><ul class="rules">' + (b.rules || []).map(r => '<li>' + esc(r) + '</li>').join('') + '</ul></div>' +
-      '<h2>Scoring</h2><p class="lede">What every stat is worth (points per stat)</p>' + (tables || '<div class="card empty"><p class="sub">No scoring set yet.</p></div>') +
-      '<h2>Lineup</h2><div class="card rules-card"><p style="margin:0">' + esc(roster.join(', ')) + (s.roster.slots.BN ? ', plus ' + APP.plural(s.roster.slots.BN, 'bench spot', 'bench spots') : '') + (s.roster.slots.IR ? ' and ' + APP.plural(s.roster.slots.IR, 'IR spot', 'IR spots') : '') + '</p></div>';
+    return APP.title('League Rules') +
+      APP.section('How it Works') + '<div class="card rules-card"><ul class="rules">' + (b.rules || []).map(r => '<li>' + esc(r) + '</li>').join('') + '</ul></div>' +
+      APP.section('Scoring', 'Points for each stat') + (tables || '<div class="card empty"><p class="sub">No scoring set yet.</p></div>') +
+      APP.section('Lineup') + '<div class="card rules-card"><p style="margin:0">' + esc(roster.join(', ')) + (s.roster.slots.BN ? ', plus ' + APP.plural(s.roster.slots.BN, 'bench spot', 'bench spots') : '') + (s.roster.slots.IR ? ' and ' + APP.plural(s.roster.slots.IR, 'IR spot', 'IR spots') : '') + '</p></div>';
   };
   APP.views.league = () => APP.views.rules();
 
@@ -2762,20 +2815,11 @@ window.LH_CONFIG = {"api":"","product":{"id":"leaguehub","name":"League Hub","sh
   APP.views.more = () => {
     const b = APP.state.boot, s = APP.settings(), espn = APP.onEspn(), me = APP.state.me || {}, u = me.unread || {};
     const n = (u.board || 0) + (u.dms || 0);
-    const items = [
-      ['#messages', 'Messages', n ? APP.plural(n, 'new message', 'new messages') : 'The message board and messages to a team', n],
-      espn ? null : ['#trades', 'Trades', 'Offers, and making one'],
-      ['#draft', 'Draft', b.draft && b.draft.status === 'live' ? 'Live now!' : 'The draft room and draft order'],
-      s.keepers.max ? ['#keepers', 'Keepers', 'This season’s keepers and picking yours for next year'] : null,
-      ['#activity', 'Activity', 'Every pickup, drop and trade'],
-      b.money ? ['#money', 'Money', 'Dues, fees and winnings'] : null,
-      ['#history', 'League History', 'Champions and the total points race, every season'],
-      ['#rules', 'League Rules', 'How the league works and what every stat is worth'],
-      ['#settings', 'My Settings', 'Your name, password, team, notifications and text size'],
-      ['#install', 'Put the App on Your Phone', 'So it opens like any other app'],
-      APP.isCommish() ? ['#commish', 'Commissioner Tools', 'League settings, managers and tools'] : null].filter(Boolean);
-    return '<h1>More</h1><div class="card list" style="margin-top:16px">' + items.map(i => '<a class="item two" href="' + i[0] + '"><div><div class="tn">' + esc(i[1]) + (i[3] ? '<span class="dot">' + i[3] + '</span>' : '') + '</div><div class="t2">' + esc(i[2]) + '</div></div>' + APP.icon('chev', 'go') + '</a>').join('') + '</div>' +
-      '<p class="sub" style="margin-top:16px">Signed in as ' + esc(me.name || '') + (/\.$/.test(me.name || '') ? ' ' : '. ') + '<button class="link" data-act="signOut">Sign Out</button></p>';
+    const items = [['#messages', 'Messages', n], espn ? null : ['#trades', 'Trades'], ['#draft', b.draft && b.draft.status === 'live' ? 'Draft (Live Now)' : 'Draft'],
+      s.keepers.max ? ['#keepers', 'Keepers'] : null, ['#activity', 'Activity'], b.money ? ['#money', 'Money'] : null, ['#history', 'League History'], ['#rules', 'League Rules'],
+      ['#settings', 'My Settings'], ['#install', 'Put the App on Your Phone'], APP.isCommish() ? ['#commish', 'Commissioner Tools'] : null].filter(Boolean);
+    return APP.title('More') + '<div class="card list">' + items.map(i => '<a class="item two" href="' + i[0] + '"><div class="tn">' + esc(i[1]) + (i[2] ? '<span class="dot">' + i[2] + '</span>' : '') + '</div>' + APP.icon('chev', 'go') + '</a>').join('') + '</div>' +
+      '<p class="sub" style="margin-top:12px">Signed in as ' + esc(me.name || '') + '. <button class="link" data-act="signOut">Sign Out</button></p>';
   };
 })();
 
@@ -2805,31 +2849,31 @@ window.LH_CONFIG = {"api":"","product":{"id":"leaguehub","name":"League Hub","sh
   };
 
   APP.views.draft = (tab) => {
-    if (APP.onEspn()) return '<h1>Draft</h1>' + APP.espnNote('the draft happens');
-    if (st.draft === undefined) { load(); return '<h1>Draft</h1><div class="loading"><span class="spin"></span></div>'; }
+    if (APP.onEspn()) return APP.title('Draft') + APP.espnNote('the draft happens');
+    if (st.draft === undefined) { load(); return APP.title('Draft') + '<div class="loading"><span class="spin"></span></div>'; }
     if (!st.dplayers) loadPlayers();
     const d = st.draft, s = APP.settings(), team = APP.myTeam(), commish = APP.isCommish();
-    if (!d) return '<h1>Draft</h1><div class="card form">' + (s.draft.when ? 'The draft is ' + U.esc(U.when(s.draft.when, { date: true })) + '. ' : '') + 'The draft room opens once the commissioner sets it up.' + (commish ? '<div class="btns"><button class="btn gold" data-act="draftSetup">Set up the draft</button></div>' : '') + '</div>';
+    if (!d) return APP.title('Draft') + '<div class="card form">' + (s.draft.when ? 'The draft is ' + U.esc(U.when(s.draft.when, { date: true })) + '. ' : '') + 'The draft room opens once the commissioner sets it up.' + (commish ? '<div class="btns"><button class="btn gold" data-act="draftSetup">Set Up the Draft</button></div>' : '') + '</div>';
     const info = (id) => (st.dplayers || []).filter(p => p.id === Number(id))[0] || APP.player(id);
     const over = d.status === 'done';
     if (over && (!tab || tab === 'queue')) tab = 'picks';
     const taken = DR.taken(d), cur = DR.current(d), mine = cur && cur.team === team;
-    const status = { setup: 'Ready to start', live: 'Live', paused: 'Paused', done: 'Done' }[d.status];
-    let top = '<div class="card form"><div class="kind">' + status + ' – ' + ({ snake: 'Snake', linear: 'Same order every round', '3rr': 'Snake, third-round flip', auction: 'Auction' }[d.type]) + '</div>';
+    const status = { setup: 'Ready to Start', live: 'Live', paused: 'Paused', done: 'Done' }[d.status];
+    let top = '<div class="card form"><div class="kind">' + status + ', ' + ({ snake: 'Snake', linear: 'Same Order Every Round', '3rr': 'Snake With a Third-Round Flip', auction: 'Auction' }[d.type]) + '</div>';
     if (d.type === 'auction') {
       const a = d.auction || {};
       top += a.player ? '<div style="display:flex;justify-content:space-between;gap:10px;align-items:center"><div><b class="big">' + U.esc(info(a.player).n) + '</b><div class="muted">High bid ' + U.money(a.bid) + ' by ' + U.esc(APP.team(a.bidder).name) + '</div></div><div class="clock" id="dclock">' + clock(d) + '</div></div>' +
-        (team && d.status === 'live' ? '<div class="btns">' + [1, 5, 10].map(n => '<button class="btn" data-act="dBid" data-v="' + (a.bid + n) + '">' + U.money(a.bid + n) + '</button>').join('') + '<button class="btn" data-act="dBidAsk">Other amount</button></div><p class="muted small">You can bid up to ' + U.money(DR.maxBid(d, team)) + '.</p>' : '') :
+        (team && d.status === 'live' ? '<div class="btns">' + [1, 5, 10].map(n => '<button class="btn" data-act="dBid" data-v="' + (a.bid + n) + '">' + U.money(a.bid + n) + '</button>').join('') + '<button class="btn" data-act="dBidAsk">Other Amount</button></div><p class="muted small">You can bid up to ' + U.money(DR.maxBid(d, team)) + '.</p>' : '') :
         '<p>' + (d.status === 'live' ? U.esc(APP.team(DR.nominator(d)).name) + ' nominates next.' : '') + '</p>';
     } else if (cur) {
       top += '<div style="display:flex;justify-content:space-between;gap:10px;align-items:center"><div>' + (mine ? '<b class="big" style="color:var(--brand-text)">You’re on the clock!</b>' : '<b class="big">' + U.esc(APP.team(cur.team).name) + '</b><div class="muted">is on the clock</div>') +
         '<div class="muted">Round ' + cur.round + ', pick ' + cur.slot + '</div></div>' + (d.status === 'live' ? '<div class="clock" id="dclock">' + clock(d) + '</div>' : '') + '</div>';
     } else top += '<p>Every pick has been made. Rosters are set.</p>';
     top += '</div>';
-    const ctl = commish && !over ? '<div class="btns">' + (d.status === 'setup' || d.status === 'paused' ? '<button class="btn gold" data-act="dCtl" data-v="' + (d.status === 'setup' ? 'start' : 'resume') + '">' + (d.status === 'setup' ? 'Start the draft' : 'Resume') + '</button>' : '') +
-      (d.status === 'live' ? '<button class="btn" data-act="dCtl" data-v="pause">Pause</button>' : '') + (d.picks.some(p => !p.keeper) ? '<button class="btn" data-act="dCtl" data-v="undo">Undo the last pick</button>' : '') +
-      (d.status !== 'live' ? '<button class="btn" data-act="draftSetup">Change the setup</button>' : '') + '</div>' : '';
-    const seg = '<div class="seg">' + (over ? [['picks', 'Picks'], ['board', 'Board']] : [['', 'Players'], ['queue', 'My Queue'], ['picks', 'Picks'], ['board', 'Board']]).map(t => '<button data-go="#draft' + (t[0] ? '/' + t[0] : '') + '" aria-pressed="' + ((tab || '') === t[0]) + '">' + t[1] + '</button>').join('') + '</div>';
+    const ctl = commish && !over ? '<div class="btns">' + (d.status === 'setup' || d.status === 'paused' ? '<button class="btn gold" data-act="dCtl" data-v="' + (d.status === 'setup' ? 'start' : 'resume') + '">' + (d.status === 'setup' ? 'Start the Draft' : 'Resume') + '</button>' : '') +
+      (d.status === 'live' ? '<button class="btn" data-act="dCtl" data-v="pause">Pause</button>' : '') + (d.picks.some(p => !p.keeper) ? '<button class="btn" data-act="dCtl" data-v="undo">Undo the Last Pick</button>' : '') +
+      (d.status !== 'live' ? '<button class="btn" data-act="draftSetup">Change the Setup</button>' : '') + '</div>' : '';
+    const seg = '<div class="segs"><div class="seg">' + (over ? [['picks', 'Picks'], ['board', 'Board']] : [['', 'Players'], ['queue', 'My Queue'], ['picks', 'Picks'], ['board', 'Board']]).map(t => '<button data-go="#draft' + (t[0] ? '/' + t[0] : '') + '" aria-pressed="' + ((tab || '') === t[0]) + '">' + t[1] + '</button>').join('') + '</div></div>';
     let body = '';
     if (!tab) {
       const f = st.dfilter || (st.dfilter = { q: '', pos: '' });
@@ -2838,11 +2882,11 @@ window.LH_CONFIG = {"api":"","product":{"id":"leaguehub","name":"League Hub","sh
       const canNom = d.status === 'live' && d.type === 'auction' && !d.auction.player && (DR.nominator(d) === team || commish);
       body = '<form data-form="dsearch" class="field"><input class="input" name="q" placeholder="Search players" value="' + U.esc(f.q) + '"></form><div class="chips">' + [['', 'All']].concat(LH.settings.POSITIONS.map(p => [p, APP.pos(p)])).map(c => '<button class="chip" data-act="dPos" data-v="' + c[0] + '" aria-pressed="' + (f.pos === c[0]) + '">' + U.esc(c[1]) + '</button>').join('') + '</div>' +
         '<div class="rows">' + list.map(p => '<div class="row"><div class="grow"><div class="name">' + U.esc(p.n) + '</div><div class="sub">' + U.esc(APP.pos(p.pos) + ', ' + p.tm + (p.bye ? ', bye week ' + p.bye : '')) + '</div></div>' +
-          (canPick ? '<button class="btn sm primary" data-act="dPick" data-id="' + p.id + '">Draft</button>' : canNom ? '<button class="btn sm primary" data-act="dNom" data-id="' + p.id + '">Nominate</button>' : '') +
+          (canPick ? '<button class="btn sm gold" data-act="dPick" data-id="' + p.id + '">Draft</button>' : canNom ? '<button class="btn sm gold" data-act="dNom" data-id="' + p.id + '">Nominate</button>' : '') +
           (team ? '<button class="btn sm" data-act="dQueue" data-id="' + p.id + '">Queue</button>' : '') + '</div>').join('') + '</div>';
     } else if (tab === 'queue') {
       const q = (d.queues || {})[team] || [];
-      body = '<p class="lede">If your clock runs out, the app picks the first player here who’s still available.</p><div class="rows">' + (q.filter(id => !taken[id]).map((id, i) => '<div class="row"><b style="width:22px">' + (i + 1) + '</b><div class="grow"><div class="name">' + U.esc(info(id).n) + '</div><div class="sub">' + U.esc(APP.pos(info(id).pos) + ', ' + info(id).tm) + '</div></div><button class="btn sm" data-act="dUnqueue" data-id="' + id + '">Remove</button></div>').join('') || '<div class="row muted">Nobody in your queue. Tap "Queue" next to a player.</div>') + '</div>';
+      body = '<p class="sub" style="margin:0 0 8px">If your clock runs out, the app picks the first player here who’s still available.</p><div class="rows">' + (q.filter(id => !taken[id]).map((id, i) => '<div class="row"><b style="width:22px">' + (i + 1) + '</b><div class="grow"><div class="name">' + U.esc(info(id).n) + '</div><div class="sub">' + U.esc(APP.pos(info(id).pos) + ', ' + info(id).tm) + '</div></div><button class="btn sm" data-act="dUnqueue" data-id="' + id + '">Remove</button></div>').join('') || '<div class="row muted">Nobody in your queue yet. Tap Queue next to a player.</div>') + '</div>';
     } else if (tab === 'picks') {
       body = '<div class="rows">' + d.picks.filter(p => p.player).slice().reverse().map(p => '<div class="row"><span class="slot">' + p.round + '.' + (p.n % d.order.length + 1) + '</span><div class="grow"><div class="name">' + U.esc(info(p.player).n) + (p.keeper ? ' <span class="tag info">Keeper</span>' : '') + (p.auto ? ' <span class="tag info">Auto</span>' : '') + '</div><div class="sub">' + U.esc(APP.team(p.team).name) + (p.price ? ', ' + U.money(p.price) : '') + '</div></div></div>').join('') + '</div>';
     } else if (tab === 'board') {
@@ -2851,13 +2895,13 @@ window.LH_CONFIG = {"api":"","product":{"id":"leaguehub","name":"League Hub","sh
       for (let r = 1; r <= d.rounds; r++) d.order.forEach(t => { const p = d.picks.filter(x => x.team === t && x.round === r)[0]; const now = cur && cur.team === t && cur.round === r; grid += '<div class="cell' + (now ? ' now' : '') + '">' + (p && p.player ? '<b>' + U.esc(APP.short(info(p.player).n, info(p.player).pos)) + '</b><br><span class="muted">' + U.esc(APP.pos(info(p.player).pos)) + '</span>' : '<span class="muted">' + r + '</span>') + '</div>'; });
       body = '<div class="scroll">' + grid + '</div></div>';
     }
-    return '<h1>Draft</h1>' + top + ctl + seg + body;
+    return APP.title('Draft') + top + ctl + seg + body;
   };
   APP.forms.dsearch = (f) => { st.dfilter.q = f.q.value.trim(); APP.render(); };
   APP.actions.dPos = (el) => { st.dfilter.pos = el.getAttribute('data-v'); APP.render(); };
   const act = (a, body, ok) => APP.api(a, body).then(r => { if (r.draft) st.draft = r.draft; if (ok) APP.toast(ok); APP.render(); }).catch(e => APP.toast(e.message));
   APP.actions.dPick = (el) => { const id = Number(el.getAttribute('data-id')), p = (st.dplayers || []).filter(x => x.id === id)[0], cur = DR.current(st.draft);
-    APP.confirm('Draft ' + p.n + '?', 'For ' + U.esc(APP.team(cur.team).name) + ', round ' + cur.round + '.', 'Draft him').then(y => { if (y) act('draftPick', { team: cur.team, player: id, asCommish: cur.team !== APP.myTeam() }, 'Drafted ' + p.n + '.'); }); };
+    APP.confirm('Draft ' + p.n + '?', 'For ' + U.esc(APP.team(cur.team).name) + ', round ' + cur.round + '.', 'Draft Him').then(y => { if (y) act('draftPick', { team: cur.team, player: id, asCommish: cur.team !== APP.myTeam() }, 'Drafted ' + p.n + '.'); }); };
   APP.actions.dQueue = (el) => { const team = APP.myTeam(), q = ((st.draft.queues || {})[team] || []).slice(); const id = Number(el.getAttribute('data-id')); if (q.indexOf(id) < 0) q.push(id); act('draftQueue', { team, ids: q }, 'Added to your queue.'); };
   APP.actions.dUnqueue = (el) => { const team = APP.myTeam(); act('draftQueue', { team, ids: ((st.draft.queues || {})[team] || []).filter(x => x !== Number(el.getAttribute('data-id'))) }); };
   APP.actions.dNom = (el) => { const id = Number(el.getAttribute('data-id')); const amt = prompt('Starting bid (dollars):', '1'); if (amt) act('draftNominate', { team: APP.myTeam(), player: id, bid: Number(amt), asCommish: DR.nominator(st.draft) !== APP.myTeam() }); };
@@ -2868,9 +2912,9 @@ window.LH_CONFIG = {"api":"","product":{"id":"leaguehub","name":"League Hub","sh
   APP.actions.draftSetup = () => {
     const b = APP.state.boot, order = (st.draft && st.draft.order) || b.teams.map(t => t.id);
     st.dorder = order.slice();
-    const draw = () => APP.dialog('Set up the draft', '<p class="muted">The pick order for round 1. Use the arrows to move a team up. Draft type, clock and keepers are in Commissioner → Draft & Keepers.</p><div class="rows">' +
+    const draw = () => APP.dialog('Set Up the Draft', '<p class="muted">The pick order for round 1. Use the arrows to move a team up. The draft type, clock, and keepers are in Commissioner Tools, Draft & Keepers.</p><div class="rows">' +
       st.dorder.map((t, i) => '<div class="row"><b style="width:22px">' + (i + 1) + '</b><div class="grow">' + U.esc(APP.team(t).name) + '</div>' + (i ? '<button class="iconbtn" data-act="dOrderUp" data-i="' + i + '" aria-label="Move up">' + APP.icon('up') + '</button>' : '') + '</div>').join('') +
-      '</div><div class="btns"><button class="btn" data-act="dShuffle">Shuffle</button><button class="btn gold" data-act="dSave">Save the order</button></div>', { noFocus: true });
+      '</div><div class="btns"><button class="btn" data-act="dShuffle">Shuffle</button><button class="btn gold" data-act="dSave">Save the Order</button></div>', { noFocus: true });
     APP.actions.dOrderUp = (el) => { const i = Number(el.getAttribute('data-i')); st.dorder.splice(i - 1, 0, st.dorder.splice(i, 1)[0]); draw(); };
     APP.actions.dShuffle = () => { st.dorder = U.shuffle(st.dorder); draw(); };
     APP.actions.dSave = () => { APP.closeDialog(); act('draftSetup', { order: st.dorder }, 'The draft is set up.'); };
@@ -2887,8 +2931,8 @@ window.LH_CONFIG = {"api":"","product":{"id":"leaguehub","name":"League Hub","sh
 (function () {
   const LH = window.LH, U = LH.util, APP = window.APP, esc = U.esc;
   const st = APP.state;
-  const tabs = (cur) => '<div class="seg" role="group" aria-label="Messages"><button type="button" data-go="#messages" aria-pressed="' + (cur === 'board') + '">Message Board</button>' +
-    '<button type="button" data-go="#messages/dm" aria-pressed="' + (cur === 'dm') + '">Direct Messages' + (((st.me || {}).unread || {}).dms ? '<span class="dot">' + st.me.unread.dms + '</span>' : '') + '</button></div>';
+  const tabs = (cur) => '<div class="segs"><div class="seg" role="group" aria-label="Messages"><button type="button" data-go="#messages" aria-pressed="' + (cur === 'board') + '">Message Board</button>' +
+    '<button type="button" data-go="#messages/dm" aria-pressed="' + (cur === 'dm') + '">Direct Messages' + (((st.me || {}).unread || {}).dms ? '<span class="dot">' + st.me.unread.dms + '</span>' : '') + '</button></div></div>';
   const who = (w) => esc(w.name) + (w.team && w.team !== 'c' ? ' <span class="muted">' + esc(APP.team(w.team).name) + '</span>' : w.team === 'c' ? ' <span class="muted">Commissioner</span>' : '');
   const face = (team) => team && team !== 'c' ? APP.logo(team, 'sm') : '<span class="tl sm tlx" aria-hidden="true">C</span>';
   const canDelete = (m) => m.by === (st.me || {}).id || APP.isCommish();
@@ -2912,8 +2956,8 @@ window.LH_CONFIG = {"api":"","product":{"id":"leaguehub","name":"League Hub","sh
     if (part === 'dm' && other) return APP.views.dmThread(other);
     if (part === 'dm') return APP.views.dmList();
     const m = st.msgs;
-    let html = '<h1>Messages</h1><p class="lede">Talk with the whole league, or message one team</p>' + tabs('board') +
-      '<div class="card">' + compose('postBoard', 'Write something to the whole league') + '</div>';
+    let html = APP.title('Messages') + tabs('board') +
+      '<div class="card">' + compose('postBoard', 'Message the whole league') + '</div>';
     if (!m) return html + '<div class="loading"><span class="spin"></span>Loading messages…</div>';
     if (!m.board.length) return html + '<div class="card empty" style="margin-top:12px"><p><b>No posts yet.</b></p><p class="sub">Be the first to say something.</p></div>';
     const open = st.replyTo || '';
@@ -2922,18 +2966,18 @@ window.LH_CONFIG = {"api":"","product":{"id":"leaguehub","name":"League Hub","sh
       return '<div class="post"><div class="who">' + face(p.team) + '<div><b>' + who(p.who) + '</b><br>' + esc(APP.ago(p.at)) + (isNew ? ' <span class="unread" aria-label="New"></span>' : '') + del(p) + '</div></div>' +
         '<p class="txt">' + text(p.text) + '</p>' +
         ((p.replies || []).length ? '<div class="replies">' + p.replies.map(x => '<div class="reply"><div class="who">' + face(x.team) + '<div><b>' + who(x.who) + '</b> ' + esc(APP.ago(x.at)) + del(x) + '</div></div><p class="txt">' + text(x.text) + '</p></div>').join('') + '</div>' : '') +
-        (open === p.id ? compose('postReply', 'Write a reply', '<input type="hidden" name="reply" value="' + esc(p.id) + '">') : '<div style="margin-top:8px"><button class="link small" data-act="replyTo" data-id="' + esc(p.id) + '">Reply</button></div>') + '</div>';
+        (open === p.id ? compose('postReply', 'Reply', '<input type="hidden" name="reply" value="' + esc(p.id) + '">') : '<div style="margin-top:8px"><button class="link small" data-act="replyTo" data-id="' + esc(p.id) + '">Reply</button></div>') + '</div>';
     }).join('') + '</div>';
     return html;
   };
   APP.views.dmList = () => {
     const m = st.msgs, mine = m && m.me, b = APP.state.boot;
-    let html = '<h1>Messages</h1><p class="lede">Only you and the other team see these</p>' + tabs('dm');
+    let html = APP.title('Messages') + tabs('dm');
     if (!m) return html + '<div class="loading"><span class="spin"></span>Loading messages…</div>';
     if (!mine) return html + '<div class="card empty"><p class="sub">You need a team to send direct messages.</p></div>';
     const others = b.teams.filter(t => t.id !== mine);
-    html += '<form class="card form" data-form="dmNew"><label class="field" style="margin:0 0 10px"><span>New message to</span><select class="input" name="to" required><option value="">Pick a team</option>' +
-      others.map(t => '<option value="' + esc(t.id) + '">' + esc(t.name + (t.manager ? ' (' + t.manager + ')' : '')) + '</option>').join('') + (mine !== 'c' ? '<option value="c">The commissioner</option>' : '') + '</select></label><button class="btn gold" type="submit">Write a Message</button></form>';
+    html += '<form class="card form" data-form="dmNew"><label class="field" style="margin:0 0 10px"><span>Message a team (only the two teams see it)</span><select class="input" name="to" required><option value="">Pick a team</option>' +
+      others.map(t => '<option value="' + esc(t.id) + '">' + esc(t.name + (t.manager ? ' (' + t.manager + ')' : '')) + '</option>').join('') + (mine !== 'c' ? '<option value="c">The commissioner</option>' : '') + '</select></label><button class="btn gold" type="submit">Start a Message</button></form>';
     if (!m.convos.length) return html + '<div class="card empty"><p class="sub">No direct messages yet.</p></div>';
     return html + '<div class="card list">' + m.convos.map(c => '<a class="item" href="#messages/dm/' + esc(c.with) + '">' + face(c.with) + '<div><div class="tn">' + esc(c.with === 'c' ? 'Commissioner' : APP.team(c.with).name) + (c.unread ? '<span class="dot">' + c.unread + '</span>' : '') + '</div>' +
       '<div class="t2">' + (c.last.mine ? 'You: ' : '') + esc(c.last.text) + '</div></div><div class="small muted right">' + esc(APP.ago(c.last.at)) + '</div></a>').join('') + '</div>';
@@ -2941,12 +2985,12 @@ window.LH_CONFIG = {"api":"","product":{"id":"leaguehub","name":"League Hub","sh
   APP.views.dmThread = (other) => {
     const list = (st.dms || {})[other], name = other === 'c' ? 'The Commissioner' : APP.team(other).name;
     APP.state.title = name;
-    let html = APP.back('#messages/dm', 'Direct Messages') + '<div class="tw" style="gap:12px;margin-bottom:14px">' + face(other) + '<div><h1 style="font-size:36px">' + esc(name) + '</h1>' + (other !== 'c' && APP.team(other).manager ? '<p class="lede" style="margin:2px 0 0">' + esc(APP.team(other).manager) + '</p>' : '') + '</div></div>';
+    let html = APP.back('#messages/dm', 'Direct Messages') + '<div class="tw" style="gap:12px;margin-bottom:14px">' + face(other) + '<div><h1 style="font-size:28px">' + esc(name) + '</h1>' + (other !== 'c' && APP.team(other).manager ? '<p class="lede" style="margin:2px 0 0">' + esc(APP.team(other).manager) + '</p>' : '') + '</div></div>';
     html += '<div class="card">';
     if (!list) html += '<div class="loading" style="padding:20px 16px"><span class="spin"></span>Loading…</div>';
-    else if (!list.length) html += '<div class="empty"><p class="sub">No messages yet. Say hello.</p></div>';
+    else if (!list.length) html += '<div class="empty"><p class="sub">No messages yet.</p></div>';
     else html += '<div class="bubbles">' + list.map(x => '<div class="bub' + (x.mine ? ' me' : '') + '">' + text(x.text) + '<small>' + (x.mine ? '' : esc(x.who.name) + ', ') + esc(APP.ago(x.at)) + (x.mine ? ' <button class="link small" style="color:inherit" data-act="msgDelete" data-id="' + esc(x.id) + '">Delete</button>' : '') + '</small></div>').join('') + '</div>';
-    html += compose('postDm', 'Write a message', '<input type="hidden" name="to" value="' + esc(other) + '">') + '</div>';
+    html += compose('postDm', 'Message', '<input type="hidden" name="to" value="' + esc(other) + '">') + '</div>';
     APP.onScreen(() => { const bs = document.querySelector('.bubbles'); if (bs && !st._dmScrolled) { st._dmScrolled = true; window.scrollTo(0, document.body.scrollHeight); } });
     return html;
   };
@@ -2960,7 +3004,7 @@ window.LH_CONFIG = {"api":"","product":{"id":"leaguehub","name":"League Hub","sh
   APP.forms.postDm = (f) => send(f, { to: f.to.value });
   APP.forms.dmNew = (f) => { if (f.to.value) APP.go('#messages/dm/' + encodeURIComponent(f.to.value)); };
   APP.actions.replyTo = (el) => { st.replyTo = el.getAttribute('data-id'); APP.render(); const t = document.querySelector('form[data-form="postReply"] textarea'); if (t) t.focus(); };
-  APP.actions.msgDelete = (el) => APP.confirm('Delete this message?', 'It’s removed for everyone.', 'Delete', true).then(yes => { if (yes) APP.api('msgDelete', { id: el.getAttribute('data-id') }).then(() => { APP.toast('Deleted.'); return load(true); }).catch(e => APP.toast(e.message)); });
+  APP.actions.msgDelete = (el) => APP.confirm('Delete This Message?', 'It’s removed for everyone.', 'Delete', true).then(yes => { if (yes) APP.api('msgDelete', { id: el.getAttribute('data-id') }).then(() => { APP.toast('Deleted.'); return load(true); }).catch(e => APP.toast(e.message)); });
   // Ctrl or Command + Enter sends
   document.addEventListener('keydown', (e) => { if (e.key === 'Enter' && (e.ctrlKey || e.metaKey) && e.target.matches && e.target.matches('.compose textarea')) { e.preventDefault(); e.target.form.requestSubmit(); } });
 })();
@@ -2982,7 +3026,7 @@ window.LH_CONFIG = {"api":"","product":{"id":"leaguehub","name":"League Hub","sh
   APP.views.keepers = () => {
     const s = APP.settings(), b = APP.state.boot, k = st.keep;
     if (!k || Date.now() - (st.keepAt || 0) > 60000) { if (!st.keepLoading) { st.keepLoading = true; setTimeout(() => load().then(() => { st.keepLoading = false; }), 0); } }
-    let html = '<h1>Keepers</h1><p class="lede">' + (s.keepers.max ? 'Each team can keep ' + APP.plural(s.keepers.max, 'player', 'players') + (s.money.enabled && (s.money.keeperFees || []).some(Boolean) ? '. Keeper fees are based on where the player went in this season’s draft' : '') : 'This league doesn’t have keepers') + '</p>';
+    let html = APP.title('Keepers', s.keepers.max ? (s.keepers.max === 1 ? 'Each team keeps 1 player' : 'Each team keeps up to ' + s.keepers.max + ' players') : 'This league doesn’t have keepers');
     if (!k) return html + '<div class="loading"><span class="spin"></span>Loading keepers…</div>';
     if (k.error) return html + '<div class="err">' + esc(k.error) + '</div>';
     const row = (team, p) => '<tr><td><div class="tw">' + APP.logo(team, 'sm') + '<div><div class="tn">' + esc(APP.team(team).name) + '</div>' + APP.mgr(team) + '</div></div></td><td class="kp">' + (p ? esc(p.n) + ' (' + esc(tag(p)) + ')' : 'None') + '</td><td class="num big">' + (p ? feeText(p) : '–') + '</td></tr>';
@@ -2990,10 +3034,7 @@ window.LH_CONFIG = {"api":"","product":{"id":"leaguehub","name":"League Hub","sh
     const teams = b.teams.slice().sort((x, y) => x.name.localeCompare(y.name));
     // Next season's picks
     const my = APP.myTeam(), mine = (k.mine || {})[my] || [], picked = ((k.picks || {})[my] || []).map(p => p.id);
-    html += '<h2>' + k.next + ' Keepers</h2>';
-    if (k.open) html += '<p class="lede">Pick ' + (s.keepers.max > 1 ? 'up to ' + s.keepers.max + ' players' : 'your keeper') + ' for ' + k.next + '. You can change it until the commissioner closes keeper picks</p>';
-    else if (k.locked) html += '<p class="lede">Keeper picks are closed</p>';
-    else html += '<p class="lede">Picking opens when the ' + k.season + ' season is over. Here’s what each of your players would cost</p>';
+    html += APP.section(k.next + ' Keepers', k.open ? 'Pick yours (you can change it until picking closes)' : k.locked ? 'Picking is closed' : 'Picking opens when the ' + k.season + ' season ends');
     if (!k.haveRounds) html += '<div class="notice">This season’s draft rounds aren’t in the app yet, so every player shows as undrafted for now.</div>';
     if (my && mine.length) {
       html += '<div class="card list">' + mine.map(p => {
@@ -3002,12 +3043,12 @@ window.LH_CONFIG = {"api":"","product":{"id":"leaguehub","name":"League Hub","sh
           '<div class="val"><b>' + feeText(p) + '</b>' + (k.open ? '<small><input type="checkbox" data-change="keepPick" data-id="' + p.id + '"' + (on ? ' checked' : '') + (blocked ? ' disabled' : '') + ' aria-label="Keep ' + esc(p.n) + '" style="width:20px;height:20px;accent-color:var(--gold)"></small>' : '') + '</div></label>';
       }).join('') + '</div><p class="sub">' + esc(tagHelp(s)) + '</p>';
     } else if (my) html += '<div class="card empty"><p class="sub">Nobody on your roster right now.</p></div>';
-    if (!k.hidden && Object.keys(k.picks || {}).length) html += '<h3>Everyone’s ' + k.next + ' Keepers</h3>' + table(teams.map(t => { const list = (k.picks || {})[t.id] || []; return list.length ? list.map(p => row(t.id, p)).join('') : row(t.id, null); }).join(''));
+    if (!k.hidden && Object.keys(k.picks || {}).length) html += APP.section('Everyone’s ' + k.next + ' Keepers', '', 'h3') + table(teams.map(t => { const list = (k.picks || {})[t.id] || []; return list.length ? list.map(p => row(t.id, p)).join('') : row(t.id, null); }).join(''));
     else if (k.hidden && k.open) html += '<p class="sub">Everyone’s keepers show here once picking closes.</p>';
     if (APP.isCommish()) html += '<div class="btns">' + (k.locked ? '<button class="btn" data-act="keepLock" data-v="0">Open Keeper Picks Again</button>' : '<button class="btn" data-act="keepLock" data-v="1">Close Keeper Picks</button>') + '<button class="btn" data-act="keepSet">Set a Team’s Keeper</button></div>';
     // This season's keepers (from the draft)
     if ((k.current || []).length || k.haveRounds) {
-      html += '<h2>' + k.season + ' Keepers</h2><p class="lede">Kept going into this season’s draft</p>';
+      html += APP.section(k.season + ' Keepers', 'From this season’s draft');
       const byTeam = {}; (k.current || []).forEach(x => { (byTeam[x.team] = byTeam[x.team] || []).push(x.player); });
       html += table(teams.map(t => (byTeam[t.id] || [null]).map(p => row(t.id, p)).join('')).join(''));
     }
@@ -3045,11 +3086,11 @@ window.LH_CONFIG = {"api":"","product":{"id":"leaguehub","name":"League Hub","sh
   const LH = window.LH, U = LH.util, APP = window.APP, B = LH.brand;
   const field = (name, label, type, extra) => '<label class="field"><span>' + label + '</span><input class="input" name="' + name + '" type="' + (type || 'text') + '"' + (extra || '') + '></label>';
 
-  APP.views.connect = () => '<h1>Welcome</h1><p class="lede">This app isn’t connected to a league yet. Open the link your commissioner sent you.</p>' +
-    ((APP.C.product || {}).docsUrl ? '<div class="card form"><p><b>Starting a league?</b> It’s free and takes about 10 minutes with a Google account.</p><a class="btn gold" href="' + U.esc(APP.C.product.docsUrl) + '">How to set it up</a></div>' : '');
+  APP.views.connect = () => APP.title('Welcome') + '<p class="sub intro">This app isn’t connected to a league yet. Open the link your commissioner sent you.</p>' +
+    ((APP.C.product || {}).docsUrl ? '<div class="card form"><p><b>Starting a league?</b> It’s free and takes about 10 minutes with a Google account.</p><a class="btn gold" href="' + U.esc(APP.C.product.docsUrl) + '">How to Set it Up</a></div>' : '');
   APP.views.login = () => {
     if (APP.param('join')) return APP.views.join(APP.param('join'));
-    return '<h1>Sign In</h1><p class="lede">Use the username and password you made. New here? Open the invite link from your commissioner</p>' +
+    return APP.title('Sign In') + '<p class="sub intro">Use the username and password you made. New here? Open the invite link from your commissioner.</p>' +
       '<form data-form="login" class="card form">' + field('login', 'Username or email', 'text', ' autocomplete="username" autocapitalize="none" required') + field('password', 'Password', 'password', ' autocomplete="current-password" required') +
       '<label class="check"><input type="checkbox" name="keep" value="1" checked><span>Keep me signed in on this device<small>Turn this off on a shared or public computer.</small></span></label>' +
       '<button class="btn gold block" type="submit">Sign In</button></form><p><a class="link" href="#forgot">Forgot your password?</a></p>';
@@ -3059,8 +3100,8 @@ window.LH_CONFIG = {"api":"","product":{"id":"leaguehub","name":"League Hub","sh
     code = code || APP.route().args[0] || APP.param('join');
     if (!APP.state.joinTeam && !APP.state.joinAsked) { APP.state.joinAsked = true; APP.api('invitedTeam', { code }).then(r => { APP.state.joinTeam = r.team; APP.render(); }).catch(e => { APP.state.joinTeam = '!' + e.message; APP.render(); }); }
     const t = APP.state.joinTeam || '';
-    if (t[0] === '!') return '<h1>Join the League</h1><div class="err">' + U.esc(t.slice(1)) + '</div>';
-    return '<h1>Join the League</h1><p class="lede">' + (t ? 'You’re taking over <b>' + U.esc(t) + '</b>. ' : '') + 'Make a login you’ll remember.</p><form data-form="join" class="card form"><input type="hidden" name="code" value="' + U.esc(code) + '">' +
+    if (t[0] === '!') return APP.title('Join the League') + '<div class="err">' + U.esc(t.slice(1)) + '</div>';
+    return APP.title('Join the League') + '<p class="sub intro">' + (t ? 'You’re taking over <b>' + U.esc(t) + '</b>. ' : '') + 'Make a login you’ll remember.</p><form data-form="join" class="card form"><input type="hidden" name="code" value="' + U.esc(code) + '">' +
       field('name', 'Your name', 'text', ' autocomplete="name" required') + field('username', 'Pick a username', 'text', ' autocomplete="username" autocapitalize="none" required minlength="3"') +
       field('password', 'Pick a password (at least 6 characters)', 'password', ' autocomplete="new-password" required minlength="6"') +
       '<label class="field"><span>Email (optional)</span><input class="input" name="email" type="email" autocomplete="email"><small>Only used for a forgotten password and the emails you choose.</small></label>' +
@@ -3068,11 +3109,11 @@ window.LH_CONFIG = {"api":"","product":{"id":"leaguehub","name":"League Hub","sh
   };
   APP.forms.join = (f) => { const btn = f.querySelector('button'); btn.disabled = true; APP.api('join', APP.formData(f)).then(r => { APP.signedIn(r); APP.cleanUrl('#home'); APP.refresh(); }).catch(e => { APP.toast(e.message); btn.disabled = false; }); };
   APP.views.forgot = () => APP.state.resetFor ?
-    '<h1>Reset Your Password</h1><p class="lede">Type the 6-digit code from the email and a new password.</p><form data-form="reset" class="card form"><input type="hidden" name="login" value="' + U.esc(APP.state.resetFor) + '">' + field('code', 'Code', 'text', ' inputmode="numeric" required') + field('password', 'New password', 'password', ' autocomplete="new-password" required minlength="6"') + '<button class="btn gold block" type="submit">Save and sign in</button></form>' :
-    '<h1>Forgot Your Password?</h1><p class="lede">If your account has an email address, we’ll send you a code. If not, your commissioner can give you a temporary password.</p><form data-form="forgot" class="card form">' + field('login', 'Username or email', 'text', ' autocapitalize="none" required') + '<button class="btn gold block" type="submit">Send me a code</button></form><p><a href="#login">Back to sign in</a></p>';
+    APP.title('Reset Your Password') + '<p class="sub intro">Type the 6-digit code from the email and a new password.</p><form data-form="reset" class="card form"><input type="hidden" name="login" value="' + U.esc(APP.state.resetFor) + '">' + field('code', 'Code', 'text', ' inputmode="numeric" required') + field('password', 'New password', 'password', ' autocomplete="new-password" required minlength="6"') + '<button class="btn gold block" type="submit">Save and Sign In</button></form>' :
+    APP.title('Forgot Your Password?') + '<p class="sub intro">If your account has an email address, we’ll send you a code. If not, your commissioner can give you a temporary password.</p><form data-form="forgot" class="card form">' + field('login', 'Username or email', 'text', ' autocapitalize="none" required') + '<button class="btn gold block" type="submit">Send Me a Code</button></form><p><a class="link" href="#login">Back to Sign In</a></p>';
   APP.forms.forgot = (f) => APP.api('forgot', APP.formData(f)).then(r => { APP.toast(r.message); if (/on its way/.test(r.message)) { APP.state.resetFor = f.login.value; APP.render(); } }).catch(e => APP.toast(e.message));
   APP.forms.reset = (f) => APP.api('reset', APP.formData(f)).then(r => { APP.signedIn(r); APP.state.resetFor = null; APP.refresh(); APP.go('#home'); }).catch(e => APP.toast(e.message));
-  APP.views.mustChange = () => '<h1>Pick a New Password</h1><p class="lede">You signed in with a temporary password. Pick one only you know.</p><form data-form="newpw" class="card form">' + field('password', 'New password (at least 6 characters)', 'password', ' autocomplete="new-password" required minlength="6"') + '<button class="btn gold block" type="submit">Save</button></form>';
+  APP.views.mustChange = () => APP.title('Pick a New Password') + '<p class="sub intro">You signed in with a temporary password. Pick one only you know.</p><form data-form="newpw" class="card form">' + field('password', 'New password (at least 6 characters)', 'password', ' autocomplete="new-password" required minlength="6"') + '<button class="btn gold block" type="submit">Save</button></form>';
   APP.forms.newpw = (f) => APP.api('password', { password: f.password.value }).then(() => { APP.state.me.mustChange = false; APP.save('me', APP.state.me); APP.toast('Saved.'); APP.render(); }).catch(e => APP.toast(e.message));
   APP.actions.signOut = () => { APP.api('logout').catch(() => {}); APP.signedOut(); APP.go('#login'); };
 
@@ -3081,22 +3122,22 @@ window.LH_CONFIG = {"api":"","product":{"id":"leaguehub","name":"League Hub","sh
     const P = (APP.C.product || {});
     if (!APP.state.setupInfo) { APP.api('setupCheck', { code }).then(r => { APP.state.setupInfo = r; APP.render(); }).catch(e => { APP.state.setupInfo = { error: e.message }; APP.render(); }); return '<div class="loading"><span class="spin"></span>Checking the setup link…</div>'; }
     const i = APP.state.setupInfo;
-    if (i.error) return '<h1>Set Up</h1><div class="err">' + U.esc(i.error) + '</div>' + (/reach the league|isn.t connected/.test(i.error) ? APP.views.apiFix() : '');
-    if (i.ready) return '<h1>All Set</h1><p class="lede">This league is already created.</p><a class="btn gold" href="' + location.pathname + '#login">Sign in</a>';
-    if (!i.codeOk) return '<h1>Set Up</h1><div class="err">This setup link has expired. In the spreadsheet, use League → Set up to make a new one.</div>';
-    return '<h1>Create Your League</h1><p class="lede">Just the basics. Everything else (rules, scoring, teams, managers) is in the Commissioner screen afterward.</p><form data-form="setup" class="card form"><input type="hidden" name="code" value="' + U.esc(code) + '">' +
+    if (i.error) return APP.title('Set Up') + '<div class="err">' + U.esc(i.error) + '</div>' + (/reach the league|isn.t connected/.test(i.error) ? APP.views.apiFix() : '');
+    if (i.ready) return APP.title('All Set') + '<p class="sub intro">This league is already created.</p><a class="btn gold" href="' + location.pathname + '#login">Sign In</a>';
+    if (!i.codeOk) return APP.title('Set Up') + '<div class="err">This setup link has expired. In the spreadsheet, click League, then Set Up, to make a new one.</div>';
+    return APP.title('Create Your League') + '<p class="sub intro">Just the basics. Everything else (rules, scoring, teams, and managers) is in Commissioner Tools afterward.</p><form data-form="setup" class="card form"><input type="hidden" name="code" value="' + U.esc(code) + '">' +
       '<label class="field"><span>League name</span><input class="input" name="leagueName" value="' + U.esc(((P.defaults || {})['league.name']) || '') + '" required maxlength="40"></label>' +
       '<label class="field"><span>Number of teams</span><input class="input" name="teams" type="number" min="2" max="20" value="12" required></label>' +
-      '<div class="field"><span>Where does your league play?</span>' + [['standalone', 'Right here, in this app', 'The draft, lineups, pickups, waivers and trades all happen in this app. Nobody needs an ESPN account.'], ['espn', 'On ESPN, with this app alongside', 'Keep playing on ESPN. This app copies your ESPN league and adds live scores, win chances, money, history and more.']]
+      '<div class="field"><span>Where does your league play?</span>' + [['standalone', 'Right here, in this app', 'The draft, lineups, pickups, waivers, and trades all happen in this app. Nobody needs an ESPN account.'], ['espn', 'On ESPN, with this app alongside', 'Keep playing on ESPN. This app copies your ESPN league and adds live scores, win chances, money, history, and more.']]
         .map(o => '<label class="choice"><input type="radio" name="mode" value="' + o[0] + '" required' + ((((P.defaults || {})['league.mode']) || '') === o[0] ? ' checked' : '') + '>' + o[1] + '<small>' + o[2] + '</small></label>').join('') + '</div>' +
       '<label class="field"><span>Start from</span><select class="input" name="preset">' + (i.presets || []).map(p => '<option value="' + p.id + '">' + U.esc(p.label) + '</option>').join('') + '</select><small>You can change every rule afterward.</small></label>' +
-      '<h3>You, the commissioner</h3>' + field('name', 'Your name', 'text', ' required autocomplete="name"') + field('username', 'Pick a username', 'text', ' required minlength="3" autocapitalize="none" autocomplete="username"') +
+      '<h3>You, the Commissioner</h3>' + field('name', 'Your name', 'text', ' required autocomplete="name"') + field('username', 'Pick a username', 'text', ' required minlength="3" autocapitalize="none" autocomplete="username"') +
       field('password', 'Pick a password (at least 6 characters)', 'password', ' required minlength="6" autocomplete="new-password"') + field('email', 'Email (for password resets)', 'email', ' autocomplete="email"') +
-      '<button class="btn gold block" type="submit">Create the league</button></form>';
+      '<button class="btn gold block" type="submit">Create the League</button></form>';
   };
   // When the link's Google address doesn't answer: paste the web app address (the one that ends in /exec)
   APP.views.apiFix = () => '<form data-form="apiFix" class="card form"><p><b>Let’s fix the league’s Google address.</b> In Apps Script, click <b>Deploy</b>, then <b>Manage deployments</b>, and copy the <b>Web app</b> URL (it ends in <b>/exec</b>). Make sure “Who has access” says <b>Anyone</b>.</p>' +
-    '<label class="field"><span>Web app URL</span><input class="input" name="api" placeholder="https://script.google.com/macros/s/…/exec" autocapitalize="none" autocomplete="off" required></label><button class="btn gold block" type="submit">Try again</button></form>';
+    '<label class="field"><span>Web app URL</span><input class="input" name="api" placeholder="https://script.google.com/macros/s/…/exec" autocapitalize="none" autocomplete="off" required></label><button class="btn gold block" type="submit">Try Again</button></form>';
   APP.forms.apiFix = (f) => {
     const u = f.api.value.trim();
     if (!/^https:\/\/script\.google\.com\/.+\/exec$/.test(u)) return APP.toast('That should start with https://script.google.com/ and end with /exec.');
@@ -3116,18 +3157,18 @@ window.LH_CONFIG = {"api":"","product":{"id":"leaguehub","name":"League Hub","sh
     const dflt = { trades: [1, 1], waivers: [1, 1], lineup: [1, 1], draft: [0, 1], weekly: [1, 0], news: [1, 1], dms: [1, 1], board: [0, 1], league: [0, 0] };
     const on = (ch, k) => { const v = (np[ch] || {})[k]; return v == null ? !!dflt[k][ch === 'email' ? 0 : 1] : !!v; };
     const pushOn = !!(np.push && np.push.on);
-    const look = '<h2>Text Size and Look</h2><div class="card form"><div class="field"><span>Text size</span><div class="seg">' + [['normal', 'Normal'], ['large', 'Large'], ['larger', 'Larger']].map(o => '<button type="button" data-act="setSize" data-v="' + o[0] + '" aria-pressed="' + ((p.textSize || s.brand.textSize || 'normal') === o[0]) + '">' + o[1] + '</button>').join('') + '</div><small>Makes everything bigger on this device, so nothing gets cramped.</small></div>' +
+    const look = APP.section('Text Size and Look') + '<div class="card form"><div class="field"><span>Text size</span><div class="seg">' + [['normal', 'Normal'], ['large', 'Large'], ['larger', 'Larger']].map(o => '<button type="button" data-act="setSize" data-v="' + o[0] + '" aria-pressed="' + ((p.textSize || s.brand.textSize || 'normal') === o[0]) + '">' + o[1] + '</button>').join('') + '</div><small>Changes the text size on this device only.</small></div>' +
       '<div class="field"><span>Light or dark</span><div class="seg">' + [['auto', 'Automatic'], ['light', 'Light'], ['dark', 'Dark']].map(o => '<button type="button" data-act="setTheme" data-v="' + o[0] + '" aria-pressed="' + ((p.theme || 'auto') === o[0]) + '">' + o[1] + '</button>').join('') + '</div></div>' +
       '<label class="check" style="margin:4px 0 0"><input type="checkbox" data-change="setMotion"' + (p.still ? ' checked' : '') + '><span>Keep Top Scores from moving on its own</span></label></div>';
-    return '<h1>My Settings</h1><p class="lede">Signed in as ' + U.esc(me.name) + '</p>' + look +
-      (team ? '<h2>My Team</h2><div class="card form"><div style="display:flex;gap:14px;align-items:center;margin-bottom:12px">' + APP.logo(team, 'lg') + '<button class="btn" data-act="teamLogo">Change the logo</button></div>' +
-        '<form data-form="teamName"><label class="field"><span>Team name</span><input class="input" name="name" value="' + U.esc(APP.team(team).name) + '" maxlength="40" required></label><button class="btn gold" type="submit">Save the name</button></form></div>' : '') +
-      '<h2>Notifications</h2><div class="card form">' + (s.notify.email ? '<h3 style="margin-top:0">Email me about</h3>' + (me.email ? '' : '<p class="muted">Add your email address below to get emails.</p>') + kinds.map(k => '<label class="check"><input type="checkbox" data-change="pref" data-ch="email" data-k="' + k[0] + '"' + (on('email', k[0]) ? ' checked' : '') + '><span>' + k[1] + '</span></label>').join('') : '<p class="muted">This league doesn’t send emails right now.</p>') +
-      (s.notify.push ? '<h3>Phone notifications</h3><label class="check"><input type="checkbox" data-change="pushOn"' + (pushOn ? ' checked' : '') + '><span><b>Send notifications to my phone</b><br><span class="muted small">Uses the free ntfy app. No account needed.</span></span></label>' +
-        (pushOn ? APP.ntfySteps(np.push.topic, s) + kinds.map(k => '<label class="check"><input type="checkbox" data-change="pref" data-ch="push" data-k="' + k[0] + '"' + (on('push', k[0]) ? ' checked' : '') + '><span>' + k[1] + '</span></label>').join('') + '<button class="btn" data-act="testPush">Send me a test</button>' : '') : '') + '</div>' +
-      '<h2>Me</h2><form data-form="profile" class="card form">' + '<label class="field"><span>Name</span><input class="input" name="name" value="' + U.esc(me.name) + '" required></label><label class="field"><span>Username</span><input class="input" name="username" value="' + U.esc(me.username) + '" required autocapitalize="none"></label>' +
-      '<label class="field"><span>Email</span><input class="input" name="email" type="email" value="' + U.esc(me.email) + '"><small>For a forgotten password and the emails you pick.</small></label><button class="btn gold" type="submit">Save</button></form>' +
-      '<h2>Password</h2><form data-form="pw" class="card form">' + field('old', 'Current password', 'password', ' autocomplete="current-password" required') + field('password', 'New password (at least 6 characters)', 'password', ' autocomplete="new-password" required minlength="6"') + '<button class="btn gold" type="submit">Change my password</button></form>' +
+    return APP.title('My Settings', 'Signed in as ' + me.name) + look +
+      (team ? APP.section('My Team') + '<div class="card form"><div style="display:flex;gap:14px;align-items:center;margin-bottom:12px">' + APP.logo(team, 'lg') + '<button class="btn" data-act="teamLogo">Change Logo</button></div>' +
+        '<form data-form="teamName"><label class="field"><span>Team name</span><input class="input" name="name" value="' + U.esc(APP.team(team).name) + '" maxlength="40" required></label><button class="btn gold" type="submit">Save Name</button></form></div>' : '') +
+      APP.section('Notifications') + '<div class="card form">' + (s.notify.email ? '<h3 style="margin-top:0">Email Me About</h3>' + (me.email ? '' : '<p class="muted">Add your email address below to get emails.</p>') + kinds.map(k => '<label class="check"><input type="checkbox" data-change="pref" data-ch="email" data-k="' + k[0] + '"' + (on('email', k[0]) ? ' checked' : '') + '><span>' + k[1] + '</span></label>').join('') : '<p class="muted">This league doesn’t send emails right now.</p>') +
+      (s.notify.push ? '<h3>Phone Notifications</h3><label class="check"><input type="checkbox" data-change="pushOn"' + (pushOn ? ' checked' : '') + '><span><b>Send notifications to my phone</b><br><span class="muted small">Uses the free ntfy app. No account is needed.</span></span></label>' +
+        (pushOn ? APP.ntfySteps(np.push.topic, s) + kinds.map(k => '<label class="check"><input type="checkbox" data-change="pref" data-ch="push" data-k="' + k[0] + '"' + (on('push', k[0]) ? ' checked' : '') + '><span>' + k[1] + '</span></label>').join('') + '<button class="btn" data-act="testPush">Send a Test</button>' : '') : '') + '</div>' +
+      APP.section('Profile') + '<form data-form="profile" class="card form">' + '<label class="field"><span>Name</span><input class="input" name="name" value="' + U.esc(me.name) + '" required></label><label class="field"><span>Username</span><input class="input" name="username" value="' + U.esc(me.username) + '" required autocapitalize="none"></label>' +
+      '<label class="field"><span>Email</span><input class="input" name="email" type="email" value="' + U.esc(me.email) + '"><small>Used for a forgotten password and the emails you pick.</small></label><button class="btn gold" type="submit">Save</button></form>' +
+      APP.section('Password') + '<form data-form="pw" class="card form">' + field('old', 'Current password', 'password', ' autocomplete="current-password" required') + field('password', 'New password (at least 6 characters)', 'password', ' autocomplete="new-password" required minlength="6"') + '<button class="btn gold" type="submit">Change Password</button></form>' +
       '<div class="btns" style="margin-top:20px"><a class="btn" href="#install">Put the App on Your Phone</a><button class="btn" data-act="signOut">Sign Out</button></div>';
   };
   // How to set up ntfy, with links that open the app on the phone
@@ -3145,40 +3186,59 @@ window.LH_CONFIG = {"api":"","product":{"id":"leaguehub","name":"League Hub","sh
   APP.forms.profile = (f) => APP.api('profile', APP.formData(f)).then(r => { APP.state.me = r.me; APP.save('me', r.me); APP.toast('Saved.'); APP.refresh(true); }).catch(e => APP.toast(e.message));
   APP.forms.pw = (f) => APP.api('password', APP.formData(f)).then(() => { APP.toast('Password changed.'); f.reset(); }).catch(e => APP.toast(e.message));
   APP.forms.teamName = (f) => APP.run(f.querySelector('button'), 'team', { team: APP.myTeam(), name: f.name.value }, 'Saved.');
-  APP.actions.teamLogo = () => APP.logoPicker(APP.team(APP.myTeam()).logo, APP.team(APP.myTeam()).name, (logo) => APP.run(null, 'team', { team: APP.myTeam(), logo }, 'Logo saved.'));
+  APP.actions.teamLogo = () => APP.logoPicker(APP.team(APP.myTeam()).logo, APP.team(APP.myTeam()).name, (logo) => APP.run(null, 'team', { team: APP.myTeam(), logo }, 'Logo saved.'), APP.myTeam());
 
-  // ---- Picking a logo: letters, an emoji, one of the icons, or a link to a picture
-  APP.logoPicker = (current, name, save) => {
+  // ---- Picking a logo: letters, an emoji, one of the icons, a picture from the phone or computer, or a link to a picture.
+  // An uploaded picture becomes a small square icon the league keeps, so it shows the same on every device and site.
+  APP.logoPicker = (current, name, save, team) => {
     const s = APP.settings(), lg = Object.assign({ type: 'initials', value: B.initials(name), color: s.brand.color }, current || {});
     const draw = () => {
-      const prev = '<img class="tl lg" id="lgPrev" alt="" src="' + U.esc(B.dataUrl(lg, s.brand.color)) + '">';
+      const prev = '<img class="tl lg" id="lgPrev" alt="" src="' + U.esc(lg.type === 'upload' ? (lg.data || B.dataUrl(null, s.brand.color)) : B.dataUrl(lg, s.brand.color)) + '">';
       const colors = '<div class="chips">' + B.COLORS.map(c => '<button class="chip" style="background:' + c + ';border-color:' + c + ';width:40px" aria-label="Color ' + c + '" data-c="' + c + '"' + (lg.color === c ? ' aria-pressed="true"' : '') + '></button>').join('') + '</div>';
-      const tabs = '<div class="seg">' + [['initials', 'Letters'], ['emoji', 'Emoji'], ['preset', 'Icons'], ['url', 'Picture']].map(t => '<button data-t="' + t[0] + '" aria-pressed="' + (lg.type === t[0] || (lg.type === 'mark' && t[0] === 'preset')) + '">' + t[1] + '</button>').join('') + '</div>';
+      const tabs = '<div class="seg" style="margin-bottom:10px">' + [['initials', 'Letters'], ['emoji', 'Emoji'], ['preset', 'Icons']].concat(team ? [['upload', 'Upload']] : []).concat([['url', 'Link']]).map(t => '<button data-t="' + t[0] + '" aria-pressed="' + (lg.type === t[0] || (lg.type === 'mark' && t[0] === 'preset')) + '">' + t[1] + '</button>').join('') + '</div>';
       let body = '';
       if (lg.type === 'initials') body = '<label class="field"><span>Letters (1 to 3)</span><input class="input" id="lgText" maxlength="3" value="' + U.esc(lg.value) + '"></label>' + colors;
       if (lg.type === 'emoji') body = '<div class="chips" style="flex-wrap:wrap">' + B.EMOJI.map(e => '<button class="chip" data-e="' + e + '" aria-pressed="' + (lg.value === e) + '" style="font-size:1.4rem">' + e + '</button>').join('') + '</div>' + colors;
       if (lg.type === 'preset' || lg.type === 'mark') body = '<div class="chips" style="flex-wrap:wrap">' + Object.keys(B.marks()).map(n => ['mark', n]).concat(B.ICON_NAMES.map(n => ['preset', n])).map(x => '<button class="chip" data-i="' + x[1] + '" data-k="' + x[0] + '" aria-pressed="' + (lg.value === x[1]) + '" style="padding:4px"><img alt="' + x[1] + '" width="40" height="40" src="' + U.esc(B.dataUrl({ type: x[0], value: x[1], color: lg.color || s.brand.color })) + '"></button>').join('') + '</div>' + colors;
+      if (lg.type === 'upload') body = '<label class="field"><span>Picture from your phone or computer</span><input class="input" id="lgFile" type="file" accept="image/*"><small>Square pictures look best. To get a team’s ESPN logo, open the team on ESPN, press and hold the logo, and save it to your photos first.</small></label>';
       if (lg.type === 'url') body = '<label class="field"><span>Link to a picture</span><input class="input" id="lgUrl" placeholder="https://" value="' + U.esc(lg.value && /^https/.test(lg.value) ? lg.value : '') + '"><small>Find a picture online, right-click (or press and hold) it, choose "Copy image address", and paste it here. Square pictures look best.</small></label>';
-      const d = APP.dialog('Pick a logo', '<div style="display:flex;justify-content:center;margin:0 0 12px">' + prev + '</div>' + tabs + body + '<button class="btn gold block" id="lgSave">Save</button>', { noFocus: true });
-      d.querySelectorAll('[data-t]').forEach(x => { x.onclick = () => { lg.type = x.getAttribute('data-t'); lg.value = lg.type === 'initials' ? B.initials(name) : lg.type === 'emoji' ? B.EMOJI[0] : lg.type === 'preset' ? 'trophy' : ''; draw(); }; });
+      const d = APP.dialog('Pick a Logo', '<div style="display:flex;justify-content:center;margin:0 0 12px">' + prev + '</div>' + tabs + body + '<button class="btn gold block" id="lgSave">Save</button>', { noFocus: true });
+      d.querySelectorAll('[data-t]').forEach(x => { x.onclick = () => { lg.type = x.getAttribute('data-t'); lg.value = lg.type === 'initials' ? B.initials(name) : lg.type === 'emoji' ? B.EMOJI[0] : lg.type === 'preset' ? 'trophy' : ''; lg.data = ''; draw(); }; });
       d.querySelectorAll('[data-c]').forEach(x => { x.onclick = () => { lg.color = x.getAttribute('data-c'); draw(); }; });
       d.querySelectorAll('[data-e]').forEach(x => { x.onclick = () => { lg.value = x.getAttribute('data-e'); draw(); }; });
       d.querySelectorAll('[data-i]').forEach(x => { x.onclick = () => { lg.type = x.getAttribute('data-k'); lg.value = x.getAttribute('data-i'); draw(); }; });
       const t = d.querySelector('#lgText'); if (t) t.oninput = () => { lg.value = t.value.toUpperCase(); d.querySelector('#lgPrev').src = B.dataUrl(lg, s.brand.color); };
       const u = d.querySelector('#lgUrl'); if (u) u.oninput = () => { lg.value = u.value.trim(); if (/^https:\/\//.test(lg.value)) d.querySelector('#lgPrev').src = lg.value; };
-      d.querySelector('#lgSave').onclick = () => { try { const clean = B.cleanImage(lg); APP.closeDialog(); save(clean); } catch (e) { APP.toast(e.message); } };
+      const f = d.querySelector('#lgFile'); if (f) f.onchange = () => { const file = f.files && f.files[0]; if (!file) return; APP.squareIcon(file).then(data => { lg.data = data; d.querySelector('#lgPrev').src = data; }).catch(e => APP.toast(e.message)); };
+      d.querySelector('#lgSave').onclick = () => {
+        if (lg.type === 'upload') {
+          if (!lg.data) return APP.toast('Pick a picture first.');
+          const btn = d.querySelector('#lgSave'); btn.disabled = true;
+          return APP.api('logoStore', { team, data: lg.data }).then(() => { APP.closeDialog(); APP.toast('Logo saved.'); APP.refresh(true); }).catch(e => { btn.disabled = false; APP.toast(e.message); });
+        }
+        try { const clean = B.cleanImage(lg); APP.closeDialog(); save(clean); } catch (e) { APP.toast(e.message); }
+      };
     };
     draw();
   };
+  // A picture file made into a 128 by 128 PNG (the whole picture fits, centered, on a clear square)
+  APP.squareIcon = (file) => new Promise((resolve, reject) => {
+    if (!/^image\//.test(file.type || '')) return reject(new Error('That file isn’t a picture.'));
+    const url = URL.createObjectURL(file), img = new Image();
+    img.onload = () => { try { const n = 128, c = document.createElement('canvas'); c.width = c.height = n; const w = img.naturalWidth || n, h = img.naturalHeight || n, k = Math.min(n / w, n / h);
+      c.getContext('2d').drawImage(img, (n - w * k) / 2, (n - h * k) / 2, w * k, h * k); URL.revokeObjectURL(url); resolve(c.toDataURL('image/png')); } catch (e) { reject(new Error('That picture couldn’t be used.')); } };
+    img.onerror = () => { URL.revokeObjectURL(url); reject(new Error('That picture couldn’t be opened. Try a PNG or JPG.')); };
+    img.src = url;
+  });
 
   // ---- Putting the app on the home screen
   APP.views.install = () => {
     const ios = /iPhone|iPad|iPod/.test(navigator.userAgent), android = /Android/.test(navigator.userAgent);
-    const iosSteps = '<h2>iPhone or iPad</h2><ol class="card form" style="padding-left:34px"><li>Open this page in <b>Safari</b> (the compass icon).</li><li>Tap the <b>Share</b> button (a square with an arrow pointing up) at the bottom of the screen.</li><li>Scroll down and tap <b>Add to Home Screen</b>.</li><li>Tap <b>Add</b> in the top right corner.</li></ol>';
-    const andSteps = '<h2>Android</h2><ol class="card form" style="padding-left:34px"><li>Open this page in <b>Chrome</b>.</li><li>Tap the <b>three dots</b> in the top right corner.</li><li>Tap <b>Add to Home screen</b> (or <b>Install app</b>).</li><li>Tap <b>Add</b> or <b>Install</b>.</li></ol>';
-    return '<h1>Put the App on Your Phone</h1><p class="lede">It takes about 10 seconds, and then the app opens from your home screen like any other app, with the league’s logo.</p>' +
+    const iosSteps = APP.section('iPhone or iPad') + '<ol class="card form" style="padding-left:34px"><li>Open this page in <b>Safari</b> (the compass icon).</li><li>Tap the <b>Share</b> button (a square with an arrow pointing up) at the bottom of the screen.</li><li>Scroll down and tap <b>Add to Home Screen</b>.</li><li>Tap <b>Add</b> in the top right corner.</li></ol>';
+    const andSteps = APP.section('Android') + '<ol class="card form" style="padding-left:34px"><li>Open this page in <b>Chrome</b>.</li><li>Tap the <b>three dots</b> in the top right corner.</li><li>Tap <b>Add to Home screen</b> (or <b>Install app</b>).</li><li>Tap <b>Add</b> or <b>Install</b>.</li></ol>';
+    return APP.title('Put the App on Your Phone') + '<p class="sub intro">It takes about 10 seconds. Then the app opens from your home screen like any other app.</p>' +
       (ios ? iosSteps + andSteps : android ? andSteps + iosSteps : iosSteps + andSteps) +
-      '<h2>Computer</h2><p class="card form">Bookmark this page. In Chrome or Edge you can also click the install icon at the right end of the address bar.</p>';
+      APP.section('Computer') + '<p class="card form">Bookmark this page. In Chrome or Edge you can also click the install icon at the right end of the address bar.</p>';
   };
 })();
 
@@ -3194,18 +3254,18 @@ window.LH_CONFIG = {"api":"","product":{"id":"leaguehub","name":"League Hub","sh
   const st = APP.state;
 
   APP.views.commish = (sec) => {
-    if (!APP.isCommish()) return '<h1>Commissioner</h1><div class="card form">Only the commissioner can see this.</div>';
+    if (!APP.isCommish()) return APP.title('Commissioner Tools') + '<div class="card form">Only the commissioner can see this.</div>';
     const s = APP.settings();
     if (sec && S.SECTIONS.some(x => x.id === sec)) return APP.views.commishSection(sec);
     if (sec && APP.views['c_' + sec]) return APP.views['c_' + sec]();
     const item = (go, title, sub) => '<a class="item two" href="' + (go.charAt(0) === '#' ? go : '#commish/' + go) + '"><div><div class="tn">' + U.esc(title) + '</div><div class="t2">' + U.esc(sub) + '</div></div>' + APP.icon('chev', 'go') + '</a>';
-    return '<h1>Commissioner Tools</h1><p class="lede">Everything about how ' + U.esc(s.league.name) + ' works</p>' +
-      '<h2>League Settings</h2><div class="card list">' + S.SECTIONS.map(x => item(x.id, x.title, x.help || '')).join('') + '</div>' +
-      '<h2>People and Teams</h2><div class="card list">' + item('share', 'Share the App', 'The link for your league, and a short one') + item('teams', 'Teams & Divisions', 'Names, logos and divisions') + item('managers', 'Managers', 'Invite links, logins and passwords') + '</div>' +
-      '<h2>Tools</h2><div class="card list">' + item('moves', 'Fix a Roster or Lineup', 'Add or drop for any team, change a lineup, undo a move') + item('process', 'Waivers & Trades', 'Process claims now, approve trades') +
-      item('games', 'Schedule & Scores', 'Make or change the schedule, re-score a week') + (s.money.enabled ? item('payments', 'Payments', 'Record who has paid') : '') + item('announce', 'Message Everyone', 'Sends to everyone’s email or phone (their choice)') +
-      item('#history', 'League History', 'Add or fix past seasons') + (s.keepers.max ? item('#keepers', 'Keepers', 'See everyone’s picks, set one for a team, close picking') : '') + item('season', 'Start the Next Season', 'Once the season is over: save it and get ready for the draft') + '</div>' +
-      '<h2>Data</h2><div class="card list">' + item('espn', 'ESPN', 'Import an ESPN league, or copy one for a trial run') + item('status', 'How It’s Running', 'Last update, emails left today, the app version') + '</div>';
+    return APP.title('Commissioner Tools', 'Everything about how ' + s.league.name + ' works') +
+      APP.section('League Settings') + '<div class="card list">' + S.SECTIONS.map(x => item(x.id, x.title, x.help || '')).join('') + '</div>' +
+      APP.section('People and Teams') + '<div class="card list">' + item('share', 'Share the App', 'Your league’s link, and a short one') + item('teams', 'Teams & Divisions', 'Names, logos, and divisions') + item('managers', 'Managers', 'Invite links, logins, and passwords') + '</div>' +
+      APP.section('Tools') + '<div class="card list">' + item('moves', 'Fix a Roster or Lineup', 'Add or drop for any team, change a lineup, or undo a move') + item('process', 'Waivers & Trades', 'Process claims now, or approve trades') +
+      item('games', 'Schedule & Scores', 'Make a new schedule, or re-score a week') + (s.money.enabled ? item('payments', 'Payments', 'Record who has paid') : '') + item('announce', 'Message Everyone', 'Sends to each person’s email or phone, whichever they picked') +
+      item('#history', 'League History', 'Add or fix past seasons') + (s.keepers.max ? item('#keepers', 'Keepers', 'See everyone’s picks, set a team’s keeper, or close picking') : '') + item('season', 'Start the Next Season', 'After the season ends, save it and get ready for the draft') + '</div>' +
+      APP.section('Data') + '<div class="card list">' + item('espn', 'ESPN', 'Import an ESPN league, or copy one for a trial run') + item('status', 'App Status', 'Last update, emails left today, and the app version') + '</div>';
   };
 
   // ---- A settings section, drawn from the settings list
@@ -3226,14 +3286,14 @@ window.LH_CONFIG = {"api":"","product":{"id":"leaguehub","name":"League Hub","sh
       case 'slots': return '<div class="field">' + label + '<div class="tiles">' + S.SLOTS.map(sl => '<label class="tile"><small>' + U.esc(S.slotLabel(s, sl.key)) + '</small><input class="input" type="number" min="0" max="10" name="' + f.key + '.' + sl.key + '" value="' + (v[sl.key] || 0) + '"></label>').join('') + '</div>' + help + '</div>';
       case 'limits': return '<div class="field">' + label + '<div class="tiles">' + S.POSITIONS.map(p => '<label class="tile"><small>' + U.esc(S.posLabel(s, p)) + '</small><input class="input" type="number" min="0" max="20" name="' + f.key + '.' + p + '" value="' + (v[p] || 0) + '"></label>').join('') + '</div>' + help + '</div>';
       case 'fees': return '<label class="field">' + label + '<input class="input" name="' + f.key + '" value="' + U.esc((v || []).join(', ')) + '" placeholder="50, 40, 30, 20, 10"><small>Dollar amounts separated by commas, round 1 first. ' + U.esc(f.help || '') + '</small></label>';
-      case 'payouts': return '<div class="field">' + label + '<label class="field"><small>Super Bowl places, percent each, separated by commas (1st first)</small><input class="input" name="' + f.key + '.champion" value="' + U.esc((v.champion || []).join(', ')) + '"></label><label class="field"><small>Total points places</small><input class="input" name="' + f.key + '.points" value="' + U.esc((v.points || []).join(', ')) + '"></label>' + help + '</div>';
-      case 'scoring': return '<div class="field">' + label + '<button type="button" class="btn" data-act="scoringEdit">Edit points for each stat</button>' + help + '</div>';
+      case 'payouts': return '<div class="field">' + label + '<label class="field"><small>' + U.esc((s.league.champLabel || 'Championship') + ': percent for each place, separated by commas, 1st place first.') + '</small><input class="input" name="' + f.key + '.champion" value="' + U.esc((v.champion || []).join(', ')) + '"></label><label class="field"><small>Total Points: percent for each place, the same way.</small><input class="input" name="' + f.key + '.points" value="' + U.esc((v.points || []).join(', ')) + '"></label>' + help + '</div>';
+      case 'scoring': return '<div class="field">' + label + '<button type="button" class="btn" data-act="scoringEdit">Edit Points for Each Stat</button>' + help + '</div>';
     }
     return '';
   };
   APP.views.commishSection = (id) => {
     const s = APP.settings(), sec = S.SECTIONS.filter(x => x.id === id)[0];
-    return '<p><a href="#commish">← Commissioner</a></p><h1>' + U.esc(sec.title) + '</h1>' + (sec.help ? '<p class="lede">' + U.esc(sec.help) + '</p>' : '') +
+    return APP.back('#commish', 'Commissioner Tools') + APP.title(sec.title, sec.help) +
       '<form data-form="settings" class="card form" data-sec="' + id + '">' + sec.fields.filter(f => !f.advanced || st.showAdvanced).map(f => '<div data-when="' + U.esc(f.when || '') + '"' + (S.visible(s, f) ? '' : ' class="hide"') + '>' + input(f, U.deepGet(s, f.key), s) + '</div>').join('') +
       '<button class="btn gold block" type="submit">Save</button></form>';
   };
@@ -3262,37 +3322,38 @@ window.LH_CONFIG = {"api":"","product":{"id":"leaguehub","name":"League Hub","sh
     f.querySelectorAll('[data-when]').forEach(div => { const w = div.getAttribute('data-when'); div.classList.toggle('hide', !!w && !S.visible(s, { when: w })); });
   });
   APP.actions.pickColor = (el) => { const inp = document.querySelector('input[name="' + el.getAttribute('data-k') + '"]'); if (inp) inp.value = el.getAttribute('data-c'); };
-  APP.actions.leagueLogo = () => APP.logoPicker(APP.settings().brand.logo, APP.settings().league.name, (logo) => APP.run(null, 'settings', { changes: { 'brand.logo': logo } }, 'Logo saved. It shows everywhere: the app, the tab icon and the home-screen icon.'));
+  APP.actions.leagueLogo = () => APP.logoPicker(APP.settings().brand.logo, APP.settings().league.name, (logo) => APP.run(null, 'settings', { changes: { 'brand.logo': logo } }, 'Logo saved. It shows in the app, on the browser tab, and on the home screen.'));
   APP.actions.scoringEdit = () => {
     const s = APP.settings(), items = s.scoring.items, groups = U.groupBy(Object.keys(LH.scoring.STATS).map(k => ({ id: k, label: LH.scoring.STATS[k][0], group: LH.scoring.STATS[k][1] })), 'group');
-    APP.dialog('Points for each stat', '<p class="muted">Leave a stat at 0 to ignore it. Negative numbers take points away.</p><form id="scF">' + LH.scoring.GROUPS.filter(g => groups[g]).map(g => '<h3>' + g + '</h3>' + groups[g].map(x =>
+    APP.dialog('Points for Each Stat', '<p class="muted">Leave a stat at 0 to ignore it. Negative numbers take points away.</p><form id="scF">' + LH.scoring.GROUPS.filter(g => groups[g]).map(g => '<h3>' + g + '</h3>' + groups[g].map(x =>
       '<label style="display:flex;gap:10px;align-items:center;margin:6px 0"><span style="flex:1">' + U.esc(x.label) + '</span><input class="input" style="width:110px;min-height:42px" type="number" step="0.01" name="' + x.id + '" value="' + (items[x.id] || 0) + '"></label>').join('')).join('') +
-      '<button class="btn gold block" type="submit">Save scoring</button></form>', { noFocus: true });
-    document.getElementById('scF').onsubmit = (e) => { e.preventDefault(); const o = {}; [].forEach.call(e.target.elements, el => { if (el.name && Number(el.value)) o[el.name] = Number(el.value); }); APP.closeDialog(); APP.run(null, 'settings', { changes: { 'scoring.items': o } }, 'Scoring saved. Scores are figured with it from now on.'); };
+      '<button class="btn gold block" type="submit">Save Scoring</button></form>', { noFocus: true });
+    document.getElementById('scF').onsubmit = (e) => { e.preventDefault(); const o = {}; [].forEach.call(e.target.elements, el => { if (el.name && Number(el.value)) o[el.name] = Number(el.value); }); APP.closeDialog(); APP.run(null, 'settings', { changes: { 'scoring.items': o } }, 'Scoring saved. New scores use it from now on.'); };
   };
 
   // ---- Share the app: the full link (with the league's Google address in it), a short TinyURL, and how to install
   APP.views.c_share = () => {
     const s = APP.settings(), full = APP.homeUrl(), short = s.data.shortUrl || '';
-    const box = (url, label) => '<div class="card form"><p><b>' + label + '</b></p><input class="input" readonly value="' + U.esc(url) + '" onclick="this.select()"><div class="btns"><button class="btn" data-act="cCopy" data-v="' + U.esc(url) + '">Copy</button></div></div>';
-    return '<p><a href="#commish">← Commissioner</a></p><h1>Share the App</h1><p class="lede">Anyone with the link can see scores and standings. Making changes needs a login (send each manager their invite link from Managers).</p>' +
-      box(full, 'Your league’s link') + (short ? box(short, 'Short link') : '') +
-      '<form data-form="cShort" class="card form"><p><b>' + (short ? 'Make a different short link' : 'Make a short link') + '</b></p><p class="muted small">Uses TinyURL (free, no account). Pick a name, or leave it blank for random letters.</p><label class="field"><span>tinyurl.com/</span><input class="input" name="alias" placeholder="ourleague" autocapitalize="none" maxlength="30"></label><button class="btn gold" type="submit">Make the short link</button></form>' +
-      '<p><a href="#install">How to put the app on a phone</a></p>';
+    const box = (url, label) => '<div class="card form"><h3 style="margin:0 0 8px">' + label + '</h3><input class="input" readonly value="' + U.esc(url) + '" onclick="this.select()"><div class="btns"><button class="btn sm" data-act="cCopy" data-v="' + U.esc(url) + '">Copy</button></div></div>';
+    return APP.back('#commish', 'Commissioner Tools') + APP.title('Share the App') + '<p class="sub intro">Anyone with the link can see scores and standings. Making changes needs a login, so send each manager their invite link from Managers.</p>' +
+      box(full, 'Your League’s Link') + (short ? box(short, 'Short Link') : '') +
+      '<form data-form="cShort" class="card form"><h3 style="margin:0 0 4px">' + (short ? 'Make a Different Short Link' : 'Make a Short Link') + '</h3><p class="muted small" style="margin:0 0 8px">Uses TinyURL, which is free and needs no account. Pick a name, or leave it blank for random letters.</p><label class="field"><span>tinyurl.com/</span><input class="input" name="alias" placeholder="ourleague" autocapitalize="none" maxlength="30"></label><button class="btn gold" type="submit">Make the Short Link</button></form>' +
+      '<p><a class="link" href="#install">How to Put the App on a Phone</a></p>';
   };
   APP.actions.cCopy = (el) => { const v = el.getAttribute('data-v'); (navigator.clipboard ? navigator.clipboard.writeText(v) : Promise.reject()).then(() => APP.toast('Copied.'), () => APP.toast('Press and hold the link to copy it.')); };
-  APP.forms.cShort = (f) => APP.run(f.querySelector('button'), 'shortLink', { alias: f.alias.value }, false).then(r => { APP.toast('Made: ' + r.url); return APP.refresh(true); }).catch(() => {});
+  APP.forms.cShort = (f) => APP.run(f.querySelector('button'), 'shortLink', { alias: f.alias.value }, false).then(r => { APP.toast('Short link made: ' + r.url); return APP.refresh(true); }).catch(() => {});
 
   // ---- Teams and divisions
   APP.views.c_teams = () => {
     const b = APP.state.boot, divs = b.divisions || [];
-    return '<p><a href="#commish">← Commissioner</a></p><h1>Teams & Divisions</h1><form data-form="teams">' +
-      '<h2>Divisions</h2><div class="card form"><label class="field"><span>Division names, separated by commas (leave blank for none)</span><input class="input" name="divs" value="' + U.esc(divs.map(d => d.name).join(', ')) + '"></label></div>' +
-      '<h2>Teams</h2>' + b.teams.map(t => '<div class="card form"><div style="display:flex;gap:12px;align-items:center;margin-bottom:10px">' + APP.logo(t.id, 'lg') + '<button type="button" class="btn sm" data-act="cTeamLogo" data-id="' + t.id + '">Logo</button></div>' +
-        '<label class="field"><span>Name</span><input class="input" name="name_' + t.id + '" value="' + U.esc(t.name) + '" maxlength="40"></label>' +
-        '<label class="field"><span>Short name (up to 4 letters)</span><input class="input" name="abbrev_' + t.id + '" value="' + U.esc(t.abbrev) + '" maxlength="4"></label>' +
-        (divs.length ? '<label class="field"><span>Division</span><select class="input" name="div_' + t.id + '"><option value="">None</option>' + divs.map(d => '<option value="' + d.id + '"' + (t.division === d.id ? ' selected' : '') + '>' + U.esc(d.name) + '</option>').join('') + '</select></label>' : '') + '</div>').join('') +
-      '<button class="btn gold block" type="submit">Save</button></form>';
+    return APP.back('#commish', 'Commissioner Tools') + APP.title('Teams & Divisions', 'Tap a logo to change it') + '<form data-form="teams">' +
+      '<div class="card list te-list' + (divs.length ? ' has-div' : '') + '"><div class="te te-h"><span>Logo</span><span>Name</span><span>Short</span>' + (divs.length ? '<span>Division</span>' : '') + '</div>' +
+      b.teams.map(t => '<div class="te"><button type="button" class="te-logo" data-act="cTeamLogo" data-id="' + t.id + '" aria-label="Change the logo for ' + U.esc(t.name) + '">' + APP.logo(t.id, 'md') + '</button>' +
+        '<input class="input" name="name_' + t.id + '" value="' + U.esc(t.name) + '" maxlength="40" aria-label="Team name">' +
+        '<input class="input" name="abbrev_' + t.id + '" value="' + U.esc(t.abbrev) + '" maxlength="4" aria-label="Short name, up to 4 letters">' +
+        (divs.length ? '<select class="input" name="div_' + t.id + '" aria-label="Division"><option value="">None</option>' + divs.map(d => '<option value="' + d.id + '"' + (t.division === d.id ? ' selected' : '') + '>' + U.esc(d.name) + '</option>').join('') + '</select>' : '') + '</div>').join('') + '</div>' +
+      APP.section('Divisions') + '<div class="card form"><label class="field" style="margin:0"><span>Division names, separated by commas</span><input class="input" name="divs" value="' + U.esc(divs.map(d => d.name).join(', ')) + '"><small>Leave it blank for no divisions.</small></label></div>' +
+      '<button class="btn gold block" type="submit" style="margin-top:12px">Save</button></form>';
   };
   APP.forms.teams = (f) => {
     const b = APP.state.boot, names = String(f.divs.value).split(',').map(x => x.trim()).filter(Boolean);
@@ -3300,40 +3361,39 @@ window.LH_CONFIG = {"api":"","product":{"id":"leaguehub","name":"League Hub","sh
     const teams = b.teams.map(t => ({ id: t.id, name: f['name_' + t.id].value, abbrev: f['abbrev_' + t.id].value, division: f['div_' + t.id] ? f['div_' + t.id].value : t.division }));
     APP.run(f.querySelector('button[type=submit]'), 'teams', { divisions: divs, teams }, 'Saved.');
   };
-  APP.actions.cTeamLogo = (el) => { const id = el.getAttribute('data-id'); APP.logoPicker(APP.team(id).logo, APP.team(id).name, (logo) => APP.run(null, 'teams', { teams: [{ id, logo }] }, 'Logo saved.')); };
+  APP.actions.cTeamLogo = (el) => { const id = el.getAttribute('data-id'); APP.logoPicker(APP.team(id).logo, APP.team(id).name, (logo) => APP.run(null, 'teams', { teams: [{ id, logo }] }, 'Logo saved.'), id); };
 
   // ---- Managers
   APP.views.c_managers = () => {
-    if (!st.users) { APP.api('users').then(r => { st.users = r; APP.render(); }).catch(e => APP.toast(e.message)); return '<h1>Managers</h1><div class="loading"><span class="spin"></span></div>'; }
+    if (!st.users) { APP.api('users').then(r => { st.users = r; APP.render(); }).catch(e => APP.toast(e.message)); return APP.back('#commish', 'Commissioner Tools') + APP.title('Managers') + '<div class="loading"><span class="spin"></span>Loading managers…</div>'; }
     const b = APP.state.boot, users = st.users.users;
-    return '<p><a href="#commish">← Commissioner</a></p><h1>Managers</h1><p class="lede">Send each manager their team’s invite link, or make their login for them.</p>' +
+    return APP.back('#commish', 'Commissioner Tools') + APP.title('Managers', 'Send each manager an invite link, or make a login for them') + '<div class="card list">' +
       b.teams.map(t => { const us = users.filter(u => u.teams.indexOf(t.id) > -1);
-        return '<div class="card form"><div style="display:flex;gap:10px;align-items:center">' + APP.logo(t.id) + '<b>' + U.esc(t.name) + '</b></div>' +
-          (us.length ? us.map(u => '<p>' + U.esc(u.name) + ' <span class="muted">(' + U.esc(u.username) + (u.role === 'commish' ? ', commissioner' : '') + ')</span><br><button class="btn sm" data-act="cTemp" data-id="' + u.id + '">Temporary password</button> ' + (u.role !== 'commish' ? '<button class="btn sm" data-act="cRemove" data-id="' + u.id + '">Remove</button>' : '') + '</p>').join('') : '<p class="muted">No manager yet.</p>') +
-          '<div class="btns"><button class="btn sm" data-act="cInvite" data-team="' + t.id + '">Invite link</button><button class="btn sm" data-act="cAddUser" data-team="' + t.id + '">Make a login</button></div></div>'; }).join('');
+        return '<div class="cmg"><div class="cmg-t">' + APP.logo(t.id, 'sm') + '<b class="tn">' + U.esc(t.name) + '</b><span class="cmg-b"><button class="btn sm" data-act="cInvite" data-team="' + t.id + '">Invite Link</button><button class="btn sm" data-act="cAddUser" data-team="' + t.id + '">Make a Login</button></span></div>' +
+          (us.length ? us.map(u => '<div class="cmg-u"><span class="tn">' + U.esc(u.name) + ' <span class="muted">(' + U.esc(u.username) + (u.role === 'commish' ? ', commissioner' : '') + ')</span></span><span class="cmg-b"><button class="btn sm" data-act="cTemp" data-id="' + u.id + '">Temporary Password</button>' + (u.role !== 'commish' ? '<button class="btn sm" data-act="cRemove" data-id="' + u.id + '">Remove</button>' : '') + '</span></div>').join('') : '<div class="cmg-u muted">No manager yet</div>') + '</div>'; }).join('') + '</div>';
   };
   APP.actions.cInvite = (el) => APP.api('invite', { team: el.getAttribute('data-team') }).then(r => {
     const home = APP.homeUrl(), link = home + (home.indexOf('?') > -1 ? '&' : '?') + 'join=' + r.code;
-    APP.dialog('Invite link', '<p>Send this to the manager of <b>' + U.esc(APP.team(el.getAttribute('data-team')).name) + '</b>. It works once, for 60 days.</p><input class="input" readonly value="' + U.esc(link) + '" onclick="this.select()"><div class="btns"><button class="btn gold" id="cpy">Copy the link</button></div>');
+    APP.dialog('Invite Link', '<p>Send this to the manager of <b>' + U.esc(APP.team(el.getAttribute('data-team')).name) + '</b>. It works once, for 60 days.</p><input class="input" readonly value="' + U.esc(link) + '" onclick="this.select()"><div class="btns"><button class="btn gold" id="cpy">Copy the Link</button></div>');
     document.getElementById('cpy').onclick = () => { navigator.clipboard.writeText(link).then(() => APP.toast('Copied.')); };
   }).catch(e => APP.toast(e.message));
   APP.actions.cAddUser = (el) => {
     const team = el.getAttribute('data-team');
-    APP.dialog('Make a login', '<form id="auF"><p class="muted">For ' + U.esc(APP.team(team).name) + '. You’ll get a temporary password to give them; they pick their own when they first sign in.</p><label class="field"><span>Their name</span><input class="input" name="name" required></label><label class="field"><span>Username</span><input class="input" name="username" required minlength="3" autocapitalize="none"></label><label class="field"><span>Email (optional)</span><input class="input" name="email" type="email"></label><button class="btn gold block" type="submit">Make the login</button></form>');
-    document.getElementById('auF').onsubmit = (e) => { e.preventDefault(); const d = APP.formData(e.target); d.team = team; APP.api('addUser', d).then(r => { st.users = null; APP.dialog('Login made', '<p>Username: <b>' + U.esc(d.username) + '</b><br>Temporary password: <b style="font-size:1.3rem;user-select:all">' + U.esc(r.password) + '</b></p><p class="muted">Give these to ' + U.esc(d.name) + '. They’ll pick their own password when they sign in.</p>'); APP.render(); }).catch(er => APP.toast(er.message)); };
+    APP.dialog('Make a Login', '<form id="auF"><p class="muted">For ' + U.esc(APP.team(team).name) + '. You’ll get a temporary password to give them, and they pick their own when they first sign in.</p><label class="field"><span>Their name</span><input class="input" name="name" required></label><label class="field"><span>Username</span><input class="input" name="username" required minlength="3" autocapitalize="none"></label><label class="field"><span>Email (optional)</span><input class="input" name="email" type="email"></label><button class="btn gold block" type="submit">Make the Login</button></form>');
+    document.getElementById('auF').onsubmit = (e) => { e.preventDefault(); const d = APP.formData(e.target); d.team = team; APP.api('addUser', d).then(r => { st.users = null; APP.dialog('Login Made', '<p>Username: <b>' + U.esc(d.username) + '</b><br>Temporary password: <b style="font-size:1.3rem;user-select:all">' + U.esc(r.password) + '</b></p><p class="muted">Give these to ' + U.esc(d.name) + '. They’ll pick their own password when they sign in.</p>'); APP.render(); }).catch(er => APP.toast(er.message)); };
   };
-  APP.actions.cTemp = (el) => APP.confirm('Give a temporary password?', 'Their current password stops working, and they’ll pick a new one when they sign in.', 'Yes').then(y => { if (y) APP.api('tempPassword', { uid: el.getAttribute('data-id') }).then(r => APP.dialog('Temporary password', '<p>Give them this: <b style="font-size:1.4rem;user-select:all">' + U.esc(r.password) + '</b></p>')).catch(e => APP.toast(e.message)); });
-  APP.actions.cRemove = (el) => APP.confirm('Remove this manager?', 'They’ll be signed out and can’t sign in again. Their team stays.', 'Remove', true).then(y => { if (y) APP.api('userSet', { uid: el.getAttribute('data-id'), remove: true }).then(() => { st.users = null; APP.render(); }).catch(e => APP.toast(e.message)); });
+  APP.actions.cTemp = (el) => APP.confirm('Give a Temporary Password?', 'Their current password stops working, and they’ll pick a new one when they sign in.', 'Yes').then(y => { if (y) APP.api('tempPassword', { uid: el.getAttribute('data-id') }).then(r => APP.dialog('Temporary Password', '<p>Give them this: <b style="font-size:1.4rem;user-select:all">' + U.esc(r.password) + '</b></p>')).catch(e => APP.toast(e.message)); });
+  APP.actions.cRemove = (el) => APP.confirm('Remove This Manager?', 'They’ll be signed out and can’t sign in again. Their team stays.', 'Remove', true).then(y => { if (y) APP.api('userSet', { uid: el.getAttribute('data-id'), remove: true }).then(() => { st.users = null; APP.render(); }).catch(e => APP.toast(e.message)); });
 
   // ---- Fix a roster or lineup
   APP.views.c_moves = () => {
     const b = APP.state.boot, team = st.cteam || b.teams[0].id, roster = b.rosters[team] || [];
-    return '<p><a href="#commish">← Commissioner</a></p><h1>Fix a Roster or Lineup</h1><p class="lede">These skip waivers, limits and locks, and every one is logged in Activity.</p>' +
+    return APP.back('#commish', 'Commissioner Tools') + APP.title('Fix a Roster or Lineup') + '<p class="sub intro">These skip waivers, limits, and locks. Every change shows in Activity.</p>' +
       '<label class="field"><span>Team</span><select class="input" data-change="cTeam">' + b.teams.map(t => '<option value="' + t.id + '"' + (t.id === team ? ' selected' : '') + '>' + U.esc(t.name) + '</option>').join('') + '</select></label>' +
-      '<h2>Roster</h2><div class="rows">' + roster.map(e => { const p = APP.player(e.id); return '<div class="row"><span class="slot">' + U.esc(APP.slot(e.slot)) + '</span><div class="grow"><div class="name">' + U.esc(p.n) + '</div><div class="sub">' + U.esc(APP.pos(p.pos) + ', ' + p.tm) + '</div></div><select class="input" style="width:auto;min-height:40px" data-change="cSlot" data-id="' + e.id + '">' +
+      APP.section('Roster') + '<div class="rows">' + roster.map(e => { const p = APP.player(e.id); return '<div class="row"><span class="slot">' + U.esc(APP.slot(e.slot)) + '</span><div class="grow"><div class="name">' + U.esc(p.n) + '</div><div class="sub">' + U.esc(APP.pos(p.pos) + ', ' + p.tm) + '</div></div><select class="input" style="width:auto;min-height:40px" data-change="cSlot" data-id="' + e.id + '">' +
         S.SLOTS.filter(sl => sl.bench || sl.ir || (APP.settings().roster.slots[sl.key] && LH.lineup.fits(p.pos, sl.key))).map(sl => '<option value="' + sl.key + '"' + (sl.key === e.slot ? ' selected' : '') + '>' + U.esc(APP.slot(sl.key)) + '</option>').join('') + '</select><button class="btn sm" data-act="cDrop" data-id="' + e.id + '">Drop</button></div>'; }).join('') + '</div>' +
       '<form data-form="cAdd" class="card form"><label class="field"><span>Add a player (type a name, then pick)</span><input class="input" name="q" placeholder="Player name"></label><button class="btn" type="submit">Find</button></form>' +
-      '<h2>Undo a move</h2><div class="rows">' + (b.tx || []).filter(t => (t.type === 'add' || t.type === 'claim') && !t.undone).slice(0, 15).map(t => '<div class="row"><div class="grow"><div class="name">' + U.esc(APP.team(t.team).name) + '</div><div class="sub">Added ' + U.esc(t.adds.map(id => APP.player(id).n).join(', ')) + (t.drops.length ? ', dropped ' + U.esc(t.drops.map(id => APP.player(id).n).join(', ')) : '') + '</div></div><button class="btn sm" data-act="cUndo" data-id="' + t.id + '">Undo</button></div>').join('') + '</div>';
+      APP.section('Undo a Move') + '<div class="rows">' + (b.tx || []).filter(t => (t.type === 'add' || t.type === 'claim') && !t.undone).slice(0, 15).map(t => '<div class="row"><div class="grow"><div class="name">' + U.esc(APP.team(t.team).name) + '</div><div class="sub">Added ' + U.esc(t.adds.map(id => APP.player(id).n).join(', ')) + (t.drops.length ? ', dropped ' + U.esc(t.drops.map(id => APP.player(id).n).join(', ')) : '') + '</div></div><button class="btn sm" data-act="cUndo" data-id="' + t.id + '">Undo</button></div>').join('') + '</div>';
   };
   APP.actions.cTeam = (el) => { st.cteam = el.value; APP.render(); };
   APP.actions.cSlot = (el) => { const b = APP.state.boot, team = st.cteam || b.teams[0].id; const roster = b.rosters[team].map(e => ({ id: e.id, slot: Number(e.id) === Number(el.getAttribute('data-id')) ? el.value : e.slot })); APP.run(null, 'commishLineup', { team, roster, note: 'Commissioner changed the lineup' }, 'Lineup changed.'); };
@@ -3345,60 +3405,60 @@ window.LH_CONFIG = {"api":"","product":{"id":"leaguehub","name":"League Hub","sh
   APP.actions.cAddOne = (el) => { APP.closeDialog(); APP.run(null, 'commishMove', { team: st.cteam || APP.state.boot.teams[0].id, adds: [Number(el.getAttribute('data-id'))], drops: [] }, 'Added.'); };
   APP.actions.cUndo = (el) => APP.run(el, 'undo', { id: el.getAttribute('data-id') }, 'Undone.');
 
-  APP.views.c_process = () => '<p><a href="#commish">← Commissioner</a></p><h1>Waivers & Trades</h1><div class="card form"><p>Waivers run by themselves every day at ' + ((APP.settings().waivers.hour % 12) || 12) + (APP.settings().waivers.hour < 12 ? ' AM' : ' PM') + ' Eastern. You can run them now.</p><button class="btn gold" data-act="cWaivers">Process waiver claims now</button></div>' +
+  APP.views.c_process = () => APP.back('#commish', 'Commissioner Tools') + APP.title('Waivers & Trades') + '<div class="card form"><p>Waivers run by themselves every day at ' + ((APP.settings().waivers.hour % 12) || 12) + (APP.settings().waivers.hour < 12 ? ' AM' : ' PM') + ' Eastern. You can run them now.</p><button class="btn gold" data-act="cWaivers">Process Waiver Claims Now</button></div>' +
     '<p>Trades waiting for you are on the <a href="#trades">Trades</a> page.</p>';
   APP.actions.cWaivers = (el) => APP.run(el, 'waiversNow', {}, false).then(r => APP.toast(r.results ? U.plural(r.results, 'claim') + ' processed.' : 'No claims were due.')).catch(() => {});
 
   APP.views.c_games = () => {
     const b = APP.state.boot;
-    return '<p><a href="#commish">← Commissioner</a></p><h1>Schedule & Scores</h1><div class="card form"><p>Make a new regular-season schedule from the settings (Schedule & Playoffs). This replaces the current one.</p><button class="btn" data-act="cSched">Make a new schedule</button></div>' +
-      '<div class="card form"><p>Re-score a finished week (for example after ESPN corrects a stat).</p><form data-form="cRescore" style="display:flex;gap:10px"><input class="input" name="week" type="number" min="1" max="18" value="' + Math.max(1, (b.week.current || 2) - 1) + '" style="width:100px"><button class="btn" type="submit">Re-score</button></form></div>';
+    return APP.back('#commish', 'Commissioner Tools') + APP.title('Schedule & Scores') + '<div class="card form"><p>Make a new regular season schedule from the settings in Schedule & Playoffs. This replaces the current one.</p><button class="btn" data-act="cSched">Make a New Schedule</button></div>' +
+      '<div class="card form"><p>Re-score a finished week, for example after ESPN corrects a stat.</p><form data-form="cRescore" style="display:flex;gap:10px"><input class="input" name="week" type="number" min="1" max="18" value="' + Math.max(1, (b.week.current || 2) - 1) + '" style="width:100px"><button class="btn" type="submit">Re-Score</button></form></div>';
   };
-  APP.actions.cSched = (el) => APP.confirm('Make a new schedule?', 'This replaces the whole regular-season schedule.', 'Make it', true).then(y => { if (y) APP.run(el, 'schedule', { make: true }, 'New schedule made.'); });
+  APP.actions.cSched = (el) => APP.confirm('Make a New Schedule?', 'This replaces the whole regular season schedule.', 'Make It', true).then(y => { if (y) APP.run(el, 'schedule', { make: true }, 'New schedule made.'); });
   APP.forms.cRescore = (f) => APP.run(f.querySelector('button'), 'rescore', { week: Number(f.week.value) }, 'Week re-scored.');
 
-  APP.views.c_payments = () => '<p><a href="#commish">← Commissioner</a></p><h1>Payments</h1><form data-form="cPay" class="card form"><label class="field"><span>Team</span><select class="input" name="team">' + APP.state.boot.teams.map(t => '<option value="' + t.id + '">' + U.esc(t.name) + '</option>').join('') + '</select></label><label class="field"><span>Amount paid (use a minus sign for money paid out to them)</span><input class="input" name="amount" type="number" step="0.01" required></label><label class="field"><span>Note (optional)</span><input class="input" name="note"></label><button class="btn gold block" type="submit">Record it</button></form><p><a href="#money">See the Money page</a></p>';
+  APP.views.c_payments = () => APP.back('#commish', 'Commissioner Tools') + APP.title('Payments') + '<form data-form="cPay" class="card form"><label class="field"><span>Team</span><select class="input" name="team">' + APP.state.boot.teams.map(t => '<option value="' + t.id + '">' + U.esc(t.name) + '</option>').join('') + '</select></label><label class="field"><span>Amount paid (use a minus sign for money paid out to them)</span><input class="input" name="amount" type="number" step="0.01" required></label><label class="field"><span>Note (optional)</span><input class="input" name="note"></label><button class="btn gold block" type="submit">Record It</button></form><p><a class="link" href="#money">See the Money Page</a></p>';
   APP.forms.cPay = (f) => APP.run(f.querySelector('button'), 'payment', APP.formData(f), 'Recorded.').then(() => f.reset()).catch(() => {});
-  APP.views.c_announce = () => '<p><a href="#commish">← Commissioner</a></p><h1>Message Everyone</h1><form data-form="cAnn" class="card form"><label class="field"><span>Message</span><textarea class="input" name="text" required maxlength="1000"></textarea><small>Goes by email or phone notification, depending on what each person turned on.</small></label><button class="btn gold block" type="submit">Send</button></form>';
+  APP.views.c_announce = () => APP.back('#commish', 'Commissioner Tools') + APP.title('Message Everyone') + '<form data-form="cAnn" class="card form"><label class="field"><span>Message</span><textarea class="input" name="text" required maxlength="1000"></textarea><small>Goes by email or phone notification, whichever each person turned on.</small></label><button class="btn gold block" type="submit">Send</button></form>';
   APP.forms.cAnn = (f) => APP.run(f.querySelector('button'), 'announce', { text: f.text.value }, 'Sent.').then(() => f.reset()).catch(() => {});
 
   // ---- ESPN: import a league, and the trial-run mirror
   APP.views.c_espn = () => {
     const s = APP.settings();
     if (!st.mlog) { APP.api('mirror', {}).then(r => { st.mlog = r.log; APP.render(); }).catch(() => { st.mlog = []; }); }
-    return '<p><a href="#commish">← Commissioner</a></p><h1>ESPN</h1><p class="lede">Bring in a league from ESPN: its settings, exact scoring, teams, schedule, rosters and results so far.</p>' +
+    return APP.back('#commish', 'Commissioner Tools') + APP.title('ESPN') + '<p class="sub intro">Bring in a league from ESPN: its settings, exact scoring, teams, schedule, rosters, and results so far.</p>' +
       '<form data-form="cEspn" class="card form"><label class="field"><span>ESPN league number</span><input class="input" name="leagueId" inputmode="numeric" value="' + U.esc(s.data.espnLeagueId) + '"><small>In your ESPN league’s web address, the number after <b>leagueId=</b>.</small></label>' +
-      '<details><summary style="cursor:pointer;font-weight:750;margin:6px 0 12px">For a private league: your ESPN cookies</summary><p class="muted small">On a computer, sign in to ESPN fantasy in Chrome. Open the developer tools (View → Developer → Developer Tools), then Application → Cookies → fantasy.espn.com, and copy <b>espn_s2</b> and <b>SWID</b> (with the curly brackets). They’re kept private in the league’s Google account and never shown on the site.</p>' +
+      '<details><summary style="cursor:pointer;font-weight:750;margin:6px 0 12px">For a Private League: Your ESPN Cookies</summary><p class="muted small">On a computer, sign in to ESPN Fantasy in Chrome. Open the developer tools (View, then Developer, then Developer Tools), then click Application, Cookies, and fantasy.espn.com. Copy <b>espn_s2</b> and <b>SWID</b>, including the curly brackets. They’re kept private in the league’s Google account and never shown on the site.</p>' +
       '<label class="field"><span>espn_s2</span><input class="input" name="s2" autocomplete="off"></label><label class="field"><span>SWID</span><input class="input" name="swid" autocomplete="off"></label></details>' +
       '<button class="btn" type="submit">Save</button></form>' +
-      '<div class="card form"><p>Import replaces this app’s settings, teams, schedule and rosters with the ESPN league’s.</p><button class="btn gold" data-act="cImport">Import from ESPN</button></div>' +
-      (APP.onEspn() ? '<h2>Copying ESPN</h2><div class="card form"><p>Your league plays on ESPN, so this app copies it by itself: every 10 minutes from 3 hours before each kickoff until the game ends, and every hour otherwise.</p><button class="btn" data-act="cMirrorNow">Copy now</button></div>' :
-      '<h2>Trial Run</h2><div class="card form"><label class="check"><input type="checkbox" data-change="cMirror"' + (s.data.mirror ? ' checked' : '') + '><span><b>Copy the ESPN league as it happens</b><br><span class="muted small">Every 10 minutes from 3 hours before each kickoff until the game ends (hourly otherwise): roster moves and lineups are copied in as each manager, anything this app would have done differently is noted, and final scores are compared with ESPN’s.</span></span></label><button class="btn" data-act="cMirrorNow">Copy now</button></div>') +
+      '<div class="card form"><p>Importing replaces this app’s settings, teams, schedule, and rosters with the ESPN league’s.</p><button class="btn gold" data-act="cImport">Import from ESPN</button></div>' +
+      (APP.onEspn() ? APP.section('Copying ESPN') + '<div class="card form"><p>Your league plays on ESPN, so this app copies it by itself: every 10 minutes from 3 hours before each kickoff until the game ends, and every hour otherwise.</p><button class="btn" data-act="cMirrorNow">Copy Now</button></div>' :
+      APP.section('Trial Run') + '<div class="card form"><label class="check"><input type="checkbox" data-change="cMirror"' + (s.data.mirror ? ' checked' : '') + '><span><b>Copy the ESPN league as it happens</b><br><span class="muted small">Every 10 minutes from 3 hours before each kickoff until the game ends, and hourly otherwise. Roster moves and lineups are copied in, anything this app would have done differently is noted, and final scores are compared with ESPN’s.</span></span></label><button class="btn" data-act="cMirrorNow">Copy Now</button></div>') +
       (st.mlog && st.mlog.length ? '<div class="rows">' + st.mlog.slice(0, 80).map(l => '<div class="row"><div class="grow"><div class="name' + (/diff|blocked|differs/.test(l.kind) ? ' down' : '') + '">' + U.esc(APP.team(l.team).name) + '</div><div class="sub" style="white-space:normal">' + U.esc(l.text) + '</div></div><span class="muted small">' + U.esc(U.when(l.at)) + '</span></div>').join('') + '</div>' : '');
   };
   APP.forms.cEspn = (f) => { const d = APP.formData(f); const body = { leagueId: d.leagueId }; if (d.s2) body.s2 = d.s2; if (d.swid) body.swid = d.swid; APP.run(f.querySelector('button'), 'espn', body, 'Saved.'); };
-  APP.actions.cImport = (el) => APP.confirm('Import from ESPN?', 'This replaces the settings, teams, schedule and rosters here with the ESPN league’s.', 'Import').then(y => { if (y) APP.run(el, 'espnImport', {}, false).then(r => APP.toast('Imported: ' + r.done.join(', ') + '.')).catch(() => {}); });
+  APP.actions.cImport = (el) => APP.confirm('Import from ESPN?', 'This replaces the settings, teams, schedule, and rosters here with the ESPN league’s.', 'Import').then(y => { if (y) APP.run(el, 'espnImport', {}, false).then(r => APP.toast('Imported ' + APP.and(r.done) + '.')).catch(() => {}); });
   APP.actions.cMirror = (el) => APP.run(null, 'mirror', { on: el.checked }, el.checked ? 'The trial run is on.' : 'The trial run is off.');
   APP.actions.cMirrorNow = (el) => APP.run(el, 'mirror', { run: true }, false).then(r => { st.mlog = r.log; APP.render(); }).catch(() => {});
 
   APP.views.c_season = () => {
     const b = APP.state.boot, s = APP.settings(), over = b.week.current == null && Object.keys(b.results || {}).length > 0;
-    return APP.back('#commish', 'Commissioner Tools') + '<h1>Start the ' + (s.league.season + 1) + ' Season</h1><p class="lede">Do this once, after the ' + s.league.season + ' season is over and before the draft</p>' +
-      '<div class="card form"><ol class="cm-steps"><li>The ' + s.league.season + ' season is saved (League History gets its champion and points winners, and everything is kept in the spreadsheet).</li>' +
-      '<li>Rosters empty out. Keepers that teams picked come back when you set up the draft.</li><li>The waiver order, trades and moves start over, and a new schedule is made.</li>' +
+    return APP.back('#commish', 'Commissioner Tools') + APP.title('Start the ' + (s.league.season + 1) + ' Season', 'Do this once, after the ' + s.league.season + ' season ends and before the draft') +
+      '<div class="card form"><ol class="cm-steps"><li>The ' + s.league.season + ' season is saved. League History gets its champion and points winners, and everything is kept in the spreadsheet.</li>' +
+      '<li>Rosters empty out. Keepers that teams picked come back when you set up the draft.</li><li>The waiver order, trades, and moves start over, and a new schedule is made.</li>' +
       '<li>The draft order comes from the ' + s.league.season + ' season (' + ({ reverseTotal: 'reverse of total points', reverseStandings: 'reverse of the standings', random: 'random', manual: 'set by you' }[s.draft.order] || s.draft.order) + ').</li></ol>' +
       (over ? '' : '<p class="err" style="margin-top:12px">The ' + s.league.season + ' season isn’t over yet.</p>') +
       '<div class="btns"><button class="btn gold" data-act="cNewSeason"' + (over ? '' : ' disabled') + '>Start the ' + (s.league.season + 1) + ' Season</button></div></div>';
   };
   APP.actions.cNewSeason = (el) => {
     const s = APP.settings();
-    APP.confirm('Start the ' + (s.league.season + 1) + ' season?', 'Rosters empty out and a new season begins. The ' + s.league.season + ' season is saved first. This can’t be undone from the app.', 'Start It', true)
+    APP.confirm('Start the ' + (s.league.season + 1) + ' Season?', 'Rosters empty out and a new season begins. The ' + s.league.season + ' season is saved first. This can’t be undone from the app.', 'Start It', true)
       .then(yes => { if (yes) APP.run(el, 'newSeason', {}).then(() => APP.go('#draft')).catch(() => {}); });
   };
   APP.views.c_status = () => {
-    if (!st.cstatus) { APP.api('status').then(r => { st.cstatus = r.status; APP.render(); }).catch(e => APP.toast(e.message)); return '<h1>How It’s Running</h1><div class="loading"><span class="spin"></span></div>'; }
+    if (!st.cstatus) { APP.api('status').then(r => { st.cstatus = r.status; APP.render(); }).catch(e => APP.toast(e.message)); return APP.back('#commish', 'Commissioner Tools') + APP.title('App Status') + '<div class="loading"><span class="spin"></span>Loading…</div>'; }
     const x = st.cstatus, last = x.last || {};
-    return '<p><a href="#commish">← Commissioner</a></p><h1>How It’s Running</h1><div class="tiles"><div class="tile"><b>' + (last.at ? U.esc(U.when(last.at)) : 'Never') + '</b><small>Last automatic update</small></div><div class="tile"><b>' + (last.secs != null ? last.secs + 's' : '–') + '</b><small>How long it took</small></div><div class="tile"><b>' + (x.emailsLeftToday == null ? '–' : x.emailsLeftToday) + '</b><small>Emails left today</small></div></div>' +
-      '<div class="card form"><p><b>Last update did:</b> ' + U.esc((last.done || []).join(', ') || 'nothing') + '</p><p><b>Automatic updates:</b> ' + (x.scheduled ? 'on (every 10 minutes)' : 'off: in the spreadsheet, use League → Set up') + '</p><p><b>Version:</b> ' + U.esc(x.version) + '</p><p class="muted small">Code last loaded from GitHub: ' + U.esc(x.codeFrom || 'not yet') + '</p></div>';
+    return APP.back('#commish', 'Commissioner Tools') + APP.title('App Status') + '<div class="tiles"><div class="tile"><b>' + (last.at ? U.esc(U.when(last.at)) : 'Never') + '</b><small>Last automatic update</small></div><div class="tile"><b>' + (last.secs != null ? last.secs + 's' : '–') + '</b><small>How long it took</small></div><div class="tile"><b>' + (x.emailsLeftToday == null ? '–' : x.emailsLeftToday) + '</b><small>Emails left today</small></div></div>' +
+      '<div class="card form"><p><b>Last update did:</b> ' + U.esc((last.done || []).join(', ') || 'nothing') + '</p><p><b>Automatic updates:</b> ' + (x.scheduled ? 'On, every 10 minutes' : 'Off. In the spreadsheet, click League, then Set Up.') + '</p><p><b>Version:</b> ' + U.esc(x.version) + '</p><p class="muted small">Code last loaded from GitHub: ' + U.esc(x.codeFrom || 'not yet') + '</p></div>';
   };
 })();
