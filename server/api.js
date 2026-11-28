@@ -85,6 +85,22 @@
     if (made) { d.v = v; league.logoV = v; ST.put('logos', d); ST.put('league', league); API.changed(); }
     return made;
   });
+  // Every team's logo by team name (the league's copy, or the picture link when there's no copy), for another page
+  // that shows the league's logos (like a league website). "have" is the version that page already has.
+  API.publicLogos = (have) => {
+    const league = G.load(); if (!league) return { ok: true, v: '0', byName: {} };
+    const d = ST.get('logos') || { v: 0, t: {} };
+    const sig = league.teams.map(t => t.name + '|' + (t.logo ? t.logo.type + ':' + t.logo.value : '')).join('\n');
+    let h = 5381; for (let i = 0; i < sig.length; i++) h = ((h * 33) ^ sig.charCodeAt(i)) >>> 0;
+    const v = String(d.v || 0) + '-' + h.toString(36);
+    if (have != null && String(have) === v) return { ok: true, v, same: true };
+    const byName = {};
+    league.teams.forEach(t => {
+      const lg = t.logo, src = !lg ? '' : lg.type === 'stored' ? (d.t || {})[t.id] || '' : lg.type === 'url' ? lg.value : '';
+      if (src) byName[t.name.toLowerCase()] = src;
+    });
+    return { ok: true, v, byName };
+  };
   API.changed = () => { const c = CacheService.getScriptCache(); c.put('LH_BOOT_V', String(Date.now()), 21600); };
 
   // The league's own web address (the Google web app's, ending in /exec)
@@ -112,6 +128,7 @@
     const p = (e && e.parameter) || {};
     try {
       if (LH.APP_PAGE && !p.a && !p.callback) return API.appPage(p);
+      if (p.a === 'logos') return json(API.publicLogos(p.have), p.callback);
       if (p.a === 'ping') return json({ ok: true, at: Date.now(), version: LH.VERSION || '' }, p.callback);
       const text = API.bootCached();
       if (p.callback && /^[A-Za-z_$][\w$]{0,60}$/.test(p.callback)) return ContentService.createTextOutput(p.callback + '(' + text + ');').setMimeType(ContentService.MimeType.JAVASCRIPT);

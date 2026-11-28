@@ -144,16 +144,39 @@
     const last = Number(PropertiesService.getScriptProperties().getProperty('LH_MIRROR_AT') || 0);
     return now - last >= (busy ? 9 * U.MIN : 55 * U.MIN);
   };
+  // A team's name and logo as ESPN has them now: a logo that came from ESPN (a picture link, or the league's copy of
+  // one) is replaced when ESPN's changes; a logo picked in this app stays. Returns true when something changed.
+  LH.mirror.teams = (league, espnTeams, map, log, now) => {
+    let changed = false;
+    espnTeams.forEach(t => {
+      const cur = league.teams.filter(x => x.id === map[t.id])[0];
+      if (!cur || (t.name == null && t.location == null && t.logo == null)) return;
+      const name = String(t.name || [t.location, t.nickname].filter(Boolean).join(' ')).trim().slice(0, 40);
+      if (name && name !== cur.name) { log.push({ at: now, team: cur.id, kind: 'team', text: 'Team name changed on ESPN from ' + cur.name + ' to ' + name }); cur.name = name; changed = true; }
+      const espnLogo = /^https?:\/\//.test(t.logo || '') ? String(t.logo) : '';
+      const fromEspn = !cur.logo || cur.logo.type === 'url' || cur.logo.type === 'stored';
+      const now2 = !cur.logo ? '' : cur.logo.type === 'url' ? cur.logo.value : cur.logo.type === 'stored' ? cur.logoFrom || '' : null;
+      if (fromEspn && now2 !== espnLogo) {
+        cur.logo = espnLogo ? { type: 'url', value: espnLogo } : null;
+        log.push({ at: now, team: cur.id, kind: 'team', text: espnLogo ? 'New logo on ESPN' : 'Logo removed on ESPN' });
+        changed = true;
+      }
+    });
+    if (changed) { league.logoV = Date.now(); LH.api.changed(); }
+    return changed;
+  };
   LH.mirror.run = (force, clk) => {
     const now = Date.now();
     if (!force && !LH.mirror.due(now, clk)) return '';
     PropertiesService.getScriptProperties().setProperty('LH_MIRROR_AT', String(now));
     const league0 = G.load();
-    const d = espnGet(league0, ['mRoster', 'mMatchupScore', 'mStatus']);
+    const d = espnGet(league0, ['mTeam', 'mRoster', 'mMatchupScore', 'mStatus']);
     return ST.locked(() => {
       const league = G.load(), s = league.settings, st = G.state(), sd = G.seasonDoc(), clk = G.clock(league, Date.now());
       G.rollover(league, st, sd, clk);
       const map = (league.espn || {}).teams || {}, log = [], tname = (id) => (league.teams.filter(t => t.id === id)[0] || {}).name || id;
+      // 0. Team names and logos follow ESPN (managers change them any time)
+      if (LH.mirror.teams(league, d.teams || [], map, log, clk.now)) ST.put('league', league);
       const espnRoster = {};
       (d.teams || []).forEach(t => { espnRoster[map[t.id]] = ((t.roster || {}).entries || []).map(e => ({ id: Number(e.playerId), slot: (S.SLOT_BY_ESPN[e.lineupSlotId] || { key: 'BN' }).key })); });
       const ctx = (who) => G.ctx(league, st, clk, 'mirror:' + who);

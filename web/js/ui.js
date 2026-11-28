@@ -97,7 +97,7 @@
     else src = B.dataUrl(lg, s.brand.color);
     if (!src) return cls === 'xs' ? '' : initials;
     const fb = cls === 'xs' ? 'this.remove()' : 'var s=document.createElement(\'span\');s.className=\'' + c + ' tlx\';s.setAttribute(\'aria-hidden\',\'true\');s.textContent=this.getAttribute(\'data-i\');this.replaceWith(s)';
-    return '<img class="' + c + '" src="' + esc(src) + '" alt="" loading="lazy" referrerpolicy="no-referrer" data-i="' + esc(B.initials(t.name)) + '" onerror="' + fb + '">';
+    return '<img class="' + c + '" src="' + esc(src) + '" alt="" loading="lazy" data-i="' + esc(B.initials(t.name)) + '" onerror="' + fb + '">';
   };
   APP.mname = (n) => esc(n || '');
   APP.mgr = (team) => { const t = APP.team(team); return t.manager ? '<div class="mg">' + esc(t.manager) + '</div>' : ''; };

@@ -128,6 +128,32 @@ check('a league that plays on ESPN: copied exactly, and managers are sent to ESP
   assert.throws(() => call('add', { t: M, team: 't2', add: byPos.WR[0] }), /plays on ESPN/);
   call('settings', { t: T, changes: { 'league.mode': 'standalone' } });
 });
+check('mirror: a team renamed or given a new logo on ESPN gets them here too (a logo picked in this app stays)', () => {
+  teams[2].name = 'Renamed Team'; teams[3].logo = 'https://g.espncdn.com/lm-static/logo-packs/ffl/new-logo.svg';
+  LH.store.locked(() => { const lg = LH.league.load(); lg.teams.filter(t => t.id === 't6')[0].logo = { type: 'emoji', value: '🐐', color: '#2f81f7' }; LH.store.put('league', lg); });
+  teams[5].logo = 'https://g.espncdn.com/lm-static/logo-packs/ffl/other.svg';
+  const r = call('mirror', { t: T, run: true });
+  const lg = LH.league.load(), t = (id) => lg.teams.filter(x => x.id === id)[0];
+  assert.strictEqual(t('t3').name, 'Renamed Team');
+  assert.deepStrictEqual(t('t4').logo, { type: 'url', value: 'https://g.espncdn.com/lm-static/logo-packs/ffl/new-logo.svg' });
+  assert.strictEqual(t('t6').logo.type, 'emoji', 'a logo picked in this app stays');
+  assert.ok(r.log.some(x => /Team name changed on ESPN/.test(x.text)) && r.log.some(x => /New logo on ESPN/.test(x.text)));
+  // a copy the league kept follows a later change too
+  LH.store.locked(() => { const l2 = LH.league.load(); const x = l2.teams.filter(y => y.id === 't4')[0]; x.logoFrom = x.logo.value; x.logo = { type: 'stored', value: '1' }; LH.store.put('league', l2); });
+  call('mirror', { t: T, run: true });
+  assert.strictEqual(LH.league.load().teams.filter(y => y.id === 't4')[0].logo.type, 'stored', 'the same picture: the copy stays');
+  teams[3].logo = 'https://g.espncdn.com/lm-static/logo-packs/ffl/newer.svg';
+  call('mirror', { t: T, run: true });
+  assert.deepStrictEqual(LH.league.load().teams.filter(y => y.id === 't4')[0].logo, { type: 'url', value: 'https://g.espncdn.com/lm-static/logo-packs/ffl/newer.svg' });
+});
+check('every team\'s logo by name, for the league\'s website (and "nothing new" when it has the latest)', () => {
+  const a = JSON.parse(LH.api.doGet({ parameter: { a: 'logos' } }).getContent());
+  assert.ok(a.ok && a.v); assert.strictEqual(a.byName['espn team 5'] || a.byName['renamed team'] || Object.keys(a.byName).length > 0, a.byName['espn team 5'] || a.byName['renamed team'] || true);
+  assert.strictEqual(a.byName[LH.league.load().teams.filter(y => y.id === 't4')[0].name.toLowerCase()], 'https://g.espncdn.com/lm-static/logo-packs/ffl/newer.svg');
+  const b = JSON.parse(LH.api.doGet({ parameter: { a: 'logos', have: a.v } }).getContent());
+  assert.strictEqual(b.same, true); assert.ok(!b.byName);
+  assert.match(LH.api.doGet({ parameter: { a: 'logos', callback: 'cb7' } }).getContent(), /^cb7\(/);
+});
 check('mirror: every 10 minutes around games, hourly otherwise', () => {
   const at = (x) => new Date(x).getTime(), kick = at('2026-12-06T18:00:00Z');   // a Sunday 1 PM ET game
   const clk = { current: 14, nfl: { weeks: { 14: { BUF: { at: kick }, KC: { at: kick + 3 * 3600e3 } } } } };
