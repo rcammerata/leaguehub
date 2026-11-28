@@ -32,6 +32,13 @@ module.exports = async (opts) => {
       const best = LH.lineup.best(LH.settings.starterSlots(league.settings), ids, ctx.info, proj);
       call('commishLineup', { t: T, team: t.id, roster: ids.map(id => ({ id, slot: best[id] || 'BN' })), note: 'Sample lineup' });
     }); }
+  // The weeks already played this season, scored with each week's real NFL stats (as if today's lineups had played
+  // all season), so standings, points, money and the playoff picture have something to show
+  LH.store.locked(() => {
+    const league = LH.league.load(), st = LH.league.state(), sd = LH.league.seasonDoc(), clk = LH.league.clock(league, Date.now());
+    for (let w = league.settings.schedule.startWeek || 1; w < (clk.current || 1); w++) LH.league.finalize(league, st, sd, clk, w, true);
+    LH.store.put('season', sd);
+  });
   // A few seasons of history, and some talk on the message board
   [[2025, 0, 4, 2], [2024, 6, 2, 9], [2023, 3, 6, 0], [2022, 9, 0, 3]].forEach(([y, a, b, c], i) => call('historySave', { t: T, season: { season: y, teams: 12,
     champion: [a, b, c].map(k => ({ team: TEAMS[k][0], manager: TEAMS[k][1].replace(/ (\w)\w*$/, ' $1.') })),
