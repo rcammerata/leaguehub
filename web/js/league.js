@@ -7,8 +7,9 @@
   const LH = window.LH, U = LH.util, APP = window.APP, esc = U.esc;
   const chev = () => APP.icon('chev', 'chev');
   // Standings and Points, the same size on both pages (a page's own choices go on the next line)
-  const sub = (cur, more) => '<div class="segs one"><div class="seg" role="group" aria-label="Standings pages">' + [['standings', 'Standings'], ['points', 'Points']]
-    .map(x => '<button type="button" data-go="#' + x[0] + '" aria-pressed="' + (cur === x[0]) + '">' + x[1] + '</button>').join('') + '</div></div>' + (more ? '<div class="segs one">' + more + '</div>' : '');
+  // Standings | Points, and the divisions beside it on the same row (they wrap only on the narrowest phones)
+  const sub = (cur, more) => '<div class="segs ' + (more ? 'two' : 'one') + '"><div class="seg" role="group" aria-label="Standings pages">' + [['standings', 'Standings'], ['points', 'Points']]
+    .map(x => '<button type="button" data-go="#' + x[0] + '" aria-pressed="' + (cur === x[0]) + '">' + x[1] + '</button>').join('') + '</div>' + (more || '') + '</div>';
   const nameCell = (id) => '<div class="tw">' + APP.logo(id, 'sm') + '<div><div class="tn">' + esc(APP.team(id).name) + '</div>' + APP.mgr(id) + '</div></div>';
   const finished = () => Object.keys(APP.state.boot.results || {}).map(Number).sort((a, b) => a - b);
   const seasonTotal = (id) => U.sum(finished(), w => U.num(APP.state.boot.results[w][id]));

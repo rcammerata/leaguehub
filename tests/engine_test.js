@@ -134,6 +134,26 @@ check('FAAB: highest bid wins and pays', () => {
 check('a free agent whose game started is on waivers', () => {
   const st = fresh(); assert.strictEqual(LH.moves.status(st, ws, 5, ctx({ locked: id => id === 5 })), 'waivers');
 });
+check('game lock, like ESPN: a player who played is on waivers until Wednesday’s 3 AM run (Tuesday included), then free', () => {
+  // week 13 rolls over Tuesday Dec 1 at 3 AM Eastern; waivers run at 3 AM with a 1-day period
+  const lw = S.apply(ws, { 'waivers.gameLock': true, 'waivers.hour': 3 }), roll = U.etToMs(2026, 12, 1, 3, 0), wed = U.etToMs(2026, 12, 2, 3, 0);
+  const cal = (more) => ctx(Object.assign({ rollover: w => (w === 13 ? roll : 0), playedIn: (id, w) => w === 13 && id === 5 }, more));
+  const st = fresh();
+  const sunday = cal({ now: U.etToMs(2026, 11, 29, 15, 0), week: 13, locked: id => id === 5 });
+  assert.strictEqual(LH.moves.waiverUntil(st, lw, 5, sunday), wed, 'Sunday: until Wednesday 3 AM, not Monday');
+  const tuesday = cal({ now: U.etToMs(2026, 12, 1, 10, 0), week: 14 });
+  assert.strictEqual(LH.moves.status(st, lw, 5, tuesday), 'waivers', 'Tuesday after the rollover: still on waivers');
+  assert.strictEqual(LH.moves.waiverUntil(st, lw, 5, tuesday), wed);
+  assert.strictEqual(LH.moves.status(st, lw, 2, tuesday), 'free', 'a player who didn’t play that week (bye) is free');
+  assert.strictEqual(LH.moves.status(st, lw, 5, cal({ now: wed + 5 * U.MIN, week: 14 })), 'free', 'free after Wednesday’s run');
+  // a claim put in on Sunday waits for Wednesday's run (Monday's and Tuesday's runs leave it)
+  LH.moves.claim(st, lw, 't1', 5, null, 0, sunday);
+  LH.moves.processWaivers(st, lw, cal({ now: U.etToMs(2026, 11, 30, 3, 5), week: 13, locked: id => id === 5 }));
+  LH.moves.processWaivers(st, lw, cal({ now: U.etToMs(2026, 12, 1, 3, 5), week: 14 }));
+  assert.strictEqual(LH.moves.owner(st, 5), '', 'not before Wednesday');
+  LH.moves.processWaivers(st, lw, cal({ now: wed + 5 * U.MIN, week: 14 }));
+  assert.strictEqual(LH.moves.owner(st, 5), 't1', 'Wednesday’s run');
+});
 // ---- Claims in a chain: the first that can go through does; a later one that drops the same player is skipped
 pl[6] = { n: 'Spare', pos: 'WR', tm: 'MIA' }; pl[7] = { n: 'Second RB', pos: 'RB', tm: 'LV' };
 check('claims: lose your first choice to a team ahead of you, get your second (same drop)', () => {

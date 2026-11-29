@@ -87,7 +87,7 @@ Waiver order, bidding, and pickup limits.
 | Allow $0 bids |  | on |
 | Days a dropped player stays on waivers |  | 2 |
 | Waivers are processed at | Eastern time. | 3:00 AM |
-| Free agents go on waivers once their game starts | So nobody can pick up a player after he’s already scored. | on |
+| Free agents go on waivers once their game starts | So nobody can pick up a player after he’s already scored. He stays on waivers until the first waiver run a waiver period after the new week starts (Wednesday with the usual settings). | on |
 | Kicker and defense bye-week swap | Once a season each, a team whose kicker or defense is on a bye picks up a stand-in for free. Its own player is held for it (nobody else can take him) and comes back automatically at the first waiver run after that week. It doesn’t count as a pickup, costs nothing, and doesn’t change the waiver order. | off |
 | Bye-week drop protection for K and D/ST | If you drop your kicker or defense during their bye week, you get first priority to pick them back up for the following week. | off |
 | Most pickups per week | 0 means no limit. | 0 |

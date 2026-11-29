@@ -24,7 +24,7 @@
   APP.views.players = () => {
     const f = st.pf || (st.pf = { pos: '', q: '', show: 'available' });
     const list = st.plist, my = APP.myTeam(), espn = APP.onEspn();
-    if (!list && !st.ploading) APP.actions.playersLoad();
+    if (!list && st.ploading !== pkey()) APP.actions.playersLoad();
     const btn = (p) => {
       if (espn) return '';
       if (p.status === 'free') return '<button class="btn sm add" data-act="addStart" data-id="' + p.id + '">Add (Now)</button>';
@@ -43,9 +43,19 @@
       (st.ploading ? '<div class="loading"><span class="spin"></span>Looking up players…</div>' :
         '<div class="card list prow-list"><div class="prow-h"><span>Pos</span><span></span><span>Player</span><span class="pnum">Proj.</span><span class="pnum">Score</span><span></span></div>' + (rows || '<div class="item two"><div class="faint">No players found.</div><div></div></div>') + '</div>');
   };
+  // Which players the page asks for (position, search, Available or All). A tap on another tab while a list is loading
+  // starts that tab's list; the earlier answer is thrown away when it comes, so the list always matches the tabs.
+  const pkey = () => JSON.stringify([st.pf.pos, st.pf.q, st.pf.show]);
   APP.actions.playersLoad = () => {
-    st.ploading = true;
-    APP.api('players', st.pf).then(r => { st.plist = r.players; st.extraPlayers = Object.assign(st.extraPlayers || {}, U.byKey(r.players, 'id')); }).catch(e => APP.toast(e.message)).then(() => { st.ploading = false; if (APP.route().name === 'players') APP.render(); });
+    const key = pkey();
+    st.ploading = key;
+    APP.api('players', Object.assign({}, st.pf)).then(r => {
+      if (key !== pkey()) return;
+      st.plist = r.players; st.extraPlayers = Object.assign(st.extraPlayers || {}, U.byKey(r.players, 'id'));
+    }).catch(e => { if (key === pkey()) APP.toast(e.message); }).then(() => {
+      if (st.ploading === key) st.ploading = false;
+      if (APP.route().name === 'players') APP.render();
+    });
   };
   APP.actions.pfPos = (el) => { st.pf.pos = el.getAttribute('data-v'); st.plist = null; APP.render(); };
   APP.actions.pfShow = (el) => { st.pf.show = el.getAttribute('data-v'); st.plist = null; APP.render(); };

@@ -50,7 +50,9 @@
         ids.sort((a, b) => (pts(b) - pts(a)) || (uni[b][3] - uni[a][3]));
         return Number(ids[0]);
       },
-      weekEnds: clk.now };
+      // when a week rolls over, and whether a player had a game that week (for the game lock's waivers)
+      rollover: (w) => { const c = clk.cal[w]; return c ? c.rollover : 0; },
+      playedIn: (id, w) => { const p = info(id); return !!p && (s.lineup.lock === 'week' ? !!clk.cal[w] : !!W.game(clk.nfl, w, p.tm)); } };
   };
 
   // ---- Stats for a week: everyone on a roster (and anyone just moved), refreshed every 2 minutes during games

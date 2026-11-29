@@ -23,19 +23,28 @@
   // The next time waivers are processed, at or after `ms` (every day at the league's hour, Eastern time)
   M.nextRun = (s, ms) => { const p = U.et(ms); let t = U.etToMs(p.y, p.m, p.d, s.waivers.hour, 0); if (t < ms) t += U.DAY; return t; };
   // 'free', 'waivers' or the team that has him
+  // A player whose game has started is on waivers (no picking him up after he scored) until the first run a waiver
+  // period after the week rolls over, like ESPN: with the new week on Tuesday at 3 AM and a 1-day period, that's
+  // Wednesday's 3 AM run, so players who played Monday night are still on waivers all Tuesday. ctx.rollover(week)
+  // and ctx.playedIn(id, week) come from the NFL calendar; without them, the next run.
+  M.lockUntil = (s, pid, ctx) => {
+    if (!s.waivers.gameLock) return 0;
+    const days = Math.max(0, Number(s.waivers.days) || 0);
+    const clears = (week) => { const r = ctx.rollover ? ctx.rollover(week) : 0; return r ? M.nextRun(s, r + days * U.DAY) : M.nextRun(s, ctx.now); };
+    if (ctx.locked(pid)) return clears(ctx.week);
+    if (ctx.rollover && ctx.playedIn && ctx.week > 1 && ctx.playedIn(pid, ctx.week - 1)) { const t = clears(ctx.week - 1); if (t > ctx.now) return t; }
+    return 0;
+  };
   M.status = (st, s, pid, ctx) => {
     const team = M.owner(st, pid);
     if (team) return team;
     if (st.held && st.held[pid]) return 'held';   // a kicker or defense on a bye-week swap: held for his team
-    const w = st.waivers[pid];
-    if (w && w.until > ctx.now) return 'waivers';
-    if (s.waivers.gameLock && ctx.locked(pid)) return 'waivers';   // his game started: no picking him up after he scored
-    return 'free';
+    return M.waiverUntil(st, s, pid, ctx) > ctx.now ? 'waivers' : 'free';
   };
+  // When a player on waivers can be picked up: the later of his own waiver period (if he was dropped) and the game lock
   M.waiverUntil = (st, s, pid, ctx) => {
-    const w = st.waivers[pid];
-    if (w && w.until > ctx.now) return w.until;
-    return s.waivers.gameLock && ctx.locked(pid) ? M.nextRun(s, ctx.weekEnds || ctx.now) : 0;
+    const w = st.waivers[pid], dropped = w && w.until > ctx.now ? w.until : 0, lock = M.lockUntil(s, pid, ctx);
+    return Math.max(dropped, lock > ctx.now ? lock : 0);
   };
 
   // ---- Checks shared by every way of adding a player
@@ -251,10 +260,9 @@
       st.claims.push(c); swapClaims.push(c);
     }));
     const due = {};
+    // a claim is decided at the first run once the player is off waivers (his waiver period, and the game lock)
     st.claims.filter(c => c.status === 'pending').forEach(c => {
-      const w = st.waivers[c.add];
-      const locked = !w && s.waivers.gameLock && ctx.locked(c.add);
-      if ((w && w.until <= ctx.now) || (!w && !locked && !M.owner(st, c.add))) due[c.add] = true;
+      if (!M.owner(st, c.add) && M.waiverUntil(st, s, c.add, ctx) <= ctx.now) due[c.add] = true;
     });
     const results = [];
     const order = () => st.order.slice();

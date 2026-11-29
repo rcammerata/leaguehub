@@ -580,6 +580,13 @@ h2 + .lede{margin-top:-7px}
 .segs{display:flex;gap:6px;margin:0 0 12px;min-width:0}
 .segs .seg{margin:0;flex:0 0 auto}
 .segs.wrap{flex-wrap:wrap}
+/* Standings | Points beside the division choices: a little tighter, so both fit across a phone */
+.segs.two{flex-wrap:wrap;gap:6px}
+.segs.two .seg button{padding:6px 7px;font-size:13px;font-stretch:88%}
+@media (max-width:380px){.segs.two .seg button{padding:6px 5px}}
+/* My Team's four buttons at the bottom: one row at the normal text size, each as wide as its words */
+.btns.row4{gap:6px}
+.btns.row4 .btn{flex:1 1 auto;padding:7px 8px;font-size:13px;font-stretch:92%;white-space:nowrap}
 .seg + .sh,.segs + .sh{margin-top:4px}
 /* Rows: a logo, the name over a smaller line, numbers at the right */
 .tn{font-size:16px;line-height:20px}

@@ -74,7 +74,7 @@
       (APP.byeSwapCard ? APP.byeSwapCard(team) : '') +
       APP.section('Starters', espn || bestBall ? '' : 'Tap a spot to change your lineup') + '<div class="card list rlist">' + st + '</div>' + APP.section('Bench') + '<div class="card list rlist">' + (bench || '<div class="item two"><div class="faint">Nobody on the bench.</div><div></div></div>') + '</div>' +
       (s.roster.slots.IR ? APP.section('IR') + '<div class="card list rlist">' + (ir || '<div class="item two"><div class="faint">Nobody on IR.</div><div></div></div>') + '</div>' : '') +
-      (espn ? '' : '<div class="btns" style="margin-top:12px"><button class="btn" data-go="#players">Add a Player</button><button class="btn" data-act="dropPick">Drop a Player</button><button class="btn" data-go="#claims">My Claims</button><button class="btn" data-go="#trades">Trades</button></div>');
+      (espn ? '' : '<div class="btns row4" style="margin-top:12px"><button class="btn" data-go="#players">Add a Player</button><button class="btn" data-act="dropPick">Drop a Player</button><button class="btn" data-go="#claims">My Claims</button><button class="btn" data-go="#trades">Trades</button></div>');
   };
   APP.actions.pickTeam = (el) => { APP.save('team', el.value); APP.render(); };
 
@@ -85,11 +85,19 @@
     if (p && locked(p)) return APP.dialog('Edit Lineup', '<div class="card list rlist">' + row(p, p.slot, { on: true, act: 'noop', why: 'Locked' }) + '</div><p class="sheet-why">' + esc(lockWhy(p)) + '</p>', { cls: 'sheet', noFocus: true });
     // Who can take this spot, and where the player here would go: a starter swaps with a starter or a bench player who
     // can play his spot; a bench player swaps into any starting spot he can play (or an empty one), or onto IR
+    // (two players in the same kind of spot would change nothing, so that isn't offered; a starter in a spot one of them
+    // could fill but the other can't, like an RB in FLEX for a WR/TE, shows greyed out with why)
     const options = [];
     roster.forEach(q => {
       if (p && q.id === p.id) return;
+      if (p && q.slot === p.slot) return;
       const ok = p ? LH.lineup.fits(q.pos, p.slot) && (q.slot === 'BN' || q.slot === 'IR' ? true : LH.lineup.fits(p.pos, q.slot)) && !(q.slot === 'IR' && p.slot !== 'BN' && !LH.lineup.fits(p.pos, 'IR'))
         : LH.lineup.fits(q.pos, slot);
+      if (!ok && p && LH.lineup.isStarter(p.slot) && LH.lineup.isStarter(q.slot)) {
+        const qIn = LH.lineup.fits(q.pos, p.slot), pIn = LH.lineup.fits(p.pos, q.slot);
+        if (qIn !== pIn) options.push({ q, lk: false, cant: qIn ? APP.short(p.n, p.pos) + ' can’t play ' + APP.slot(q.slot) : 'Can’t play ' + APP.slot(p.slot) });
+        return;
+      }
       if (!ok || q.slot === 'IR' && !p) return;
       options.push({ q, lk: locked(q) });
     });
@@ -98,7 +106,7 @@
     const emptyStarts = p && p.slot === 'BN' ? starters.filter(x => !x.id && LH.lineup.fits(p.pos, x.slot)) : [];
     const benchRoom = S.rosterSize(s) - roster.filter(x => x.slot !== 'IR').length + (s.roster.slots.BN ? 0 : 0);
     const groups = { start: options.filter(o => LH.lineup.isStarter(o.q.slot)), bench: options.filter(o => o.q.slot === 'BN' || o.q.slot === 'IR') };
-    const opt = (o) => row(o.q, o.q.slot, { pick: !o.lk, dim: o.lk, why: o.lk ? (APP.nflGame(o.q.tm) && APP.nflGame(o.q.tm).s === 'post' ? 'Game over, can’t move' : 'Game started, can’t move') : '' });
+    const opt = (o) => row(o.q, o.q.slot, { pick: !o.lk && !o.cant, dim: o.lk || !!o.cant, why: o.cant || (o.lk ? (APP.nflGame(o.q.tm) && APP.nflGame(o.q.tm).s === 'post' ? 'Game over, can’t move' : 'Game started, can’t move') : '') });
     const html = '<div class="card list rlist">' + (p ? row(p, p.slot, { on: true, act: 'noop' }) : row(null, slot, { on: true, act: 'noop' })) + '</div>' +
       (groups.start.length || emptyStarts.length ? '<div class="sheet-h">' + (p && p.slot === 'BN' ? 'Start Him Instead Of' : 'Swap With a Starter') + '</div><div class="card list rlist">' + groups.start.map(opt).join('') + emptyStarts.map(x => '<div class="rrow empty" data-act="sheetPick" data-slot="' + esc(x.slot) + '" role="button" tabindex="0"><span class="spot">' + esc(APP.slot(x.slot)) + '</span><span class="phc"></span><div class="who"><div class="tn">Start Him at ' + esc(APP.slot(x.slot)) + '</div><div class="t2">That spot is open</div><div class="t3">–</div></div><div class="val"></div></div>').join('') + '</div>' : '') +
       (groups.bench.length || (p && LH.lineup.isStarter(p.slot) && benchRoom > 0) ? '<div class="sheet-h">' + (p ? 'Bench Him' : 'From the Bench') + '</div><div class="card list rlist">' + groups.bench.map(opt).join('') +

@@ -111,7 +111,7 @@ check('mirror: copies moves and lineups, and logs them', () => {
   assert.ok(st0.rosters.t2.some(e => e.id === dropped));
 });
 // The trial run makes moves the way a manager would here. (Games may be under way while this runs, so nobody's locked.)
-const unlocked = (more) => { const real = LH.league.ctx; LH.league.ctx = function () { const c = real.apply(null, arguments); return Object.assign(c, { locked: () => false }, more ? more(c) : {}); }; return () => { LH.league.ctx = real; }; };
+const unlocked = (more) => { const real = LH.league.ctx; LH.league.ctx = function () { const c = real.apply(null, arguments); return Object.assign(c, { locked: () => false, playedIn: () => false }, more ? more(c) : {}); }; return () => { LH.league.ctx = real; }; };
 check('mirror: a pickup of a player still on waivers here goes in as the manager’s claim, decided at once', () => {
   const done = unlocked();
   try {
