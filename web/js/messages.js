@@ -13,7 +13,7 @@
   const del = (m) => canDelete(m) ? '<button class="link small" data-act="msgDelete" data-id="' + esc(m.id) + '">Delete</button>' : '';
   // Who wrote it: the same row as everywhere else (logo, the name over the team and when), with Delete at the right
   const head = (m, isNew) => '<div class="post-h">' + face(m.team) + '<div class="who"><div class="tn">' + esc(m.who.name) + (isNew ? ' <span class="unread" aria-label="New"></span>' : '') + '</div>' +
-    '<div class="mg">' + esc([m.who.team === 'c' ? 'Commissioner' : m.who.team ? APP.team(m.who.team).name : '', APP.ago(m.at)].filter(Boolean).join(', ')) + '</div></div>' + del(m) + '</div>';
+    '<div class="mg">' + esc(APP.joinLine([m.who.team === 'c' ? 'Commissioner' : m.who.team ? APP.team(m.who.team).name : '', APP.ago(m.at)])) + '</div></div>' + del(m) + '</div>';
   // links in messages are clickable; everything else is plain text
   const text = (t) => esc(t).replace(/(https?:\/\/[^\s<]+)/g, '<a href="$1" target="_blank" rel="noopener">$1</a>');
   const compose = (form, placeholder, extra) => '<form class="compose" data-form="' + form + '">' + (extra || '') + '<textarea class="input" name="text" rows="2" maxlength="2000" placeholder="' + esc(placeholder) + '" aria-label="' + esc(placeholder) + '" required></textarea>' +

@@ -6,13 +6,19 @@
 (function () {
   const LH = window.LH, U = LH.util, APP = window.APP, esc = U.esc;
   const chev = () => APP.icon('chev', 'chev');
-  const sub = (cur, more) => '<div class="segs"><div class="seg" role="group" aria-label="Standings pages">' + [['standings', 'Standings'], ['points', 'Points'], ['playoffs', 'Playoffs']]
-    .map(x => '<button type="button" data-go="#' + x[0] + '" aria-pressed="' + (cur === x[0]) + '">' + x[1] + '</button>').join('') + '</div>' + (more || '') + '</div>';
+  // Standings and Points, the same size on both pages (a page's own choices go on the next line)
+  const sub = (cur, more) => '<div class="segs one"><div class="seg" role="group" aria-label="Standings pages">' + [['standings', 'Standings'], ['points', 'Points']]
+    .map(x => '<button type="button" data-go="#' + x[0] + '" aria-pressed="' + (cur === x[0]) + '">' + x[1] + '</button>').join('') + '</div></div>' + (more ? '<div class="segs one">' + more + '</div>' : '');
   const nameCell = (id) => '<div class="tw">' + APP.logo(id, 'sm') + '<div><div class="tn">' + esc(APP.team(id).name) + '</div>' + APP.mgr(id) + '</div></div>';
   const finished = () => Object.keys(APP.state.boot.results || {}).map(Number).sort((a, b) => a - b);
   const seasonTotal = (id) => U.sum(finished(), w => U.num(APP.state.boot.results[w][id]));
 
   // ---- Standings
+  // The space a division's missing teams would take, so the page stays the same height (and Safari's bars don't jump)
+  const padStand = () => document.querySelectorAll('.stand-pad').forEach(el => {
+    const row = el.parentNode.querySelector('.tbl tbody tr:not(.cutline)');
+    el.style.height = row ? Math.round(Number(el.getAttribute('data-rows')) * row.getBoundingClientRect().height) + 'px' : '0';
+  });
   APP.views.standings = (mode) => {
     const b = APP.state.boot, s = APP.settings(), rows = b.standings || [], divs = b.divisions || [];
     mode = mode || 'overall';
@@ -33,6 +39,10 @@
     html += '</tbody></table></div>';
     const tb = { points: 'total points', h2h: 'head-to-head record, then total points', division: 'division record, then total points' }[s.schedule.tiebreak];
     if (tb) html += '<p class="sub" style="margin-top:10px">Ties in the standings are broken by ' + tb + '.</p>';
+    // once the playoffs start, the bracket is here too
+    if (b.bracket) html += APP.views.playoffs(true);
+    // a division shows fewer teams; the space the others would take stays, so the page doesn't get shorter
+    if (list.length < rows.length) { html += '<div class="stand-pad" data-rows="' + (rows.length - list.length) + '" aria-hidden="true"></div>'; APP.onScreen(padStand); }
     return html;
   };
 
@@ -81,7 +91,7 @@
       return { id: t.id, total: U.round(regular + playoffs, 2), regular, playoffs, running: live ? U.round(regular + playoffs + U.num(live.scores[t.id]), 2) : 0 };
     }).sort((x, y) => y.total - x.total || y.running - x.running);
     const top = list.length ? list[0].total : 0, paid = (s.money.enabled ? (s.money.payouts.points || []).filter(x => x > 0).length : 3) || 3;
-    let html = APP.title('Total Points', ['Every point from week 1 through the playoffs counts', 'Click team for weekly scores']) + sub('points') + '<div class="card race-list">';
+    let html = APP.title('Total Points', 'Every point from week 1 through the playoffs') + sub('points') + '<div class="card race-list">';
     // the bars leave room for this week's points so far (the lighter part of each bar)
     const scale = list.reduce((m, t) => Math.max(m, t.total, t.running), 0);
     list.forEach((t, i) => {
@@ -109,12 +119,13 @@
   APP.actions.ptToggle = (el, e) => { if (e && e.target.closest('summary')) { const o = APP.state.ptOpen; const id = el.getAttribute('data-id'); setTimeout(() => { o[id] = el.open; }, 0); } };
 
   // ---- Playoffs
-  APP.views.playoffs = () => {
+  // The bracket: its own page (for links), and part of the Standings page once the playoffs start
+  APP.views.playoffs = (inStandings) => {
     const b = APP.state.boot, s = APP.settings(), br = b.bracket, wk = b.week.shown || 0;
     let html = '';
     if (!br) {
       const rows = (b.standings || []).slice(0, s.playoffs.teams), pw = LH.settings.playoffWeeks(s);
-      return html + APP.title('Playoffs', 'If the season ended today (weeks ' + pw[0] + ' through ' + pw[pw.length - 1] + ')') + sub('playoffs') +
+      return html + APP.title('Playoffs', 'If the season ended today (weeks ' + pw[0] + ' through ' + pw[pw.length - 1] + ')') + sub('standings') +
         '<div class="card status-list">' + rows.map((r, i) => '<div class="st alive"><span class="sd">' + (i + 1) + '</span>' + nameCell(r.id) + '<span class="tag">' + r.w + '-' + r.l + (r.t ? '-' + r.t : '') + '</span></div>').join('') + '</div>';
     }
     const hl = APP.state.hlTeam || '', status = {};
@@ -139,7 +150,7 @@
         }
         const row = (S, win, lose) => {
           if (!S.team) return '<div class="bteam tbd"><span class="sd">' + esc(S.seed || '') + '</span><span class="nm">TBD</span><span class="sc"></span></div>';
-          const pj = !S.done && S.proj != null ? '<span class="pj">Projected ' + APP.pts(S.proj) + '</span>' : '';
+          const pj = !S.done && S.proj != null ? '<span class="pj">Proj. ' + APP.pts(S.proj) + '</span>' : '';
           return '<div class="bteam' + (win ? ' win' : '') + (lose ? ' lose' : '') + (hl === S.team ? ' hl' : '') + '"><span class="sd">' + esc(S.seed || '') + '</span><span class="nm">' + APP.logo(S.team, 'xs') + esc(APP.team(S.team).name) + pj + '</span><span class="sc">' + (future || S.score == null ? '' : APP.pts(S.score)) + '</span></div>';
         };
         const inner = row(A, w === 'a', w === 'b') + row(B, w === 'b', w === 'a'), cls = 'card bgame' + (g.kind === 'final' && w ? ' champ' : '');
@@ -151,7 +162,7 @@
     }).join('');
     const seeds = LH.season.seeds(s, b.standings || []);
     const list = seeds.map(x => { const st = status[x.team] || { label: 'Alive' }; return '<button type="button" class="st ' + (st.out ? 'out' : 'alive') + (hl === x.team ? ' hl' : '') + '" data-act="hlTeam" data-id="' + esc(x.team) + '"><span class="sd">' + x.seed + '</span>' + nameCell(x.team) + '<span class="tag">' + esc(st.label) + '</span></button>'; }).join('');
-    return html + APP.title('Playoffs', 'Click matchup for further details') + sub('playoffs') + '<div class="bracket' + (hl ? ' focus' : '') + '">' + rounds + '</div>' +
+    return html + (inStandings === true ? APP.section('Playoffs', 'Click matchup for further details') : APP.title('Playoffs', 'Click matchup for further details') + sub('standings')) + '<div class="bracket' + (hl ? ' focus' : '') + '">' + rounds + '</div>' +
       (list ? APP.section('Playoff Teams', 'Click team to follow its path') + '<div class="card status-list">' + list + '</div>' : '');
   };
   APP.actions.hlTeam = (el) => { const id = el.getAttribute('data-id'); APP.state.hlTeam = APP.state.hlTeam === id ? '' : id; APP.render(); };
@@ -159,7 +170,7 @@
   // ---- Activity
   APP.views.activity = () => {
     const b = APP.state.boot;
-    const names = (ids) => (ids || []).map(id => APP.player(id).n).join(', ');
+    const names = (ids) => APP.joinLine((ids || []).map(id => APP.player(id).n));
     const items = (b.tx || []).filter(t => !t.undone).map(t => {
       const what = t.type === 'trade' ? 'Got ' + names(t.adds) + ' from ' + APP.team(t.other).name + ' for ' + names(t.drops)
         : [t.adds && t.adds.length ? 'Added ' + names(t.adds) : '', t.drops && t.drops.length ? (t.adds && t.adds.length ? 'dropped ' : 'Dropped ') + names(t.drops) : ''].filter(Boolean).join(' and ');
@@ -199,7 +210,7 @@
     const b = APP.state.boot, s = APP.settings(), seasons = (b.history || []).slice().sort((x, y) => y.season - x.season), label = s.league.champLabel || 'Championship';
     const earliest = seasons.length ? seasons[seasons.length - 1].season : '';
     const about = [s.league.founded ? esc(s.league.name) + ' has been running since ' + s.league.founded + '.' : '',
-      earliest ? 'Stats here start in ' + earliest + (s.league.founded && s.league.founded < earliest ? ', the earliest season we still have records for.' : '.') : ''].filter(Boolean).join(' ');
+      earliest ? 'Stats here start in ' + earliest + (s.league.founded && s.league.founded < earliest ? ', the earliest season we have records for.' : '.') : ''].filter(Boolean).join(' ');
     let html = APP.title('League History') + (about ? '<p class="sub intro">' + about + '</p>' : '');
     if (APP.isCommish()) html += '<div class="btns"><button class="btn gold" data-act="histEdit">Add a Season</button></div>';
     if (!seasons.length) return html + '<div class="card empty"><p><b>No seasons yet.</b></p><p class="sub">Each season is added here when it’s over.</p></div>';
@@ -211,9 +222,16 @@
     });
     const board = Object.keys(titles).map(k => ({ name: k, sb: titles[k].sb, tp: titles[k].tp })).sort((x, y) => (y.sb.length - x.sb.length) || (y.tp.length - x.tp.length) || x.name.localeCompare(y.name));
     // Titles: one line for each manager (championships, then total points titles), so nothing is stacked or uneven
-    const won = (list, gold) => list.length ? '<b' + (gold ? ' class="trophy"' : '') + '>' + list.length + '</b> <span class="yrs">(' + list.slice().sort().join(', ') + ')</span>' : '<span class="none">–</span>';
-    html += APP.section('Titles Since ' + earliest, '', 'h3') + '<div class="card tbl-wrap"><table class="tbl titles-tbl"><thead><tr><th>Manager</th><th>' + esc(label + 's') + '</th><th>Total Points</th></tr></thead><tbody>' +
-      board.map(x => '<tr><td><div class="tn">' + esc(x.name) + '</div></td><td>' + won(x.sb, true) + '</td><td>' + won(x.tp) + '</td></tr>').join('') + '</tbody></table></div>';
+    const yy = (y) => '’' + String(y).slice(-2);
+    const won = (list, gold) => list.length ? '<b' + (gold ? ' class="trophy"' : '') + '>' + list.length + '</b> <span class="yrs">(' + list.slice().sort().map(yy).join(', ') + ')</span>' : '<span class="none">–</span>';
+    // each manager's team now, for the logo beside the name
+    // (by the manager's name, or else by the team he had most recently, if it still goes by that name)
+    const nowTeam = {}, byName = {}, lastTeam = {};
+    b.teams.forEach(t => { if (t.manager) nowTeam[t.manager] = t.id; byName[t.name.toLowerCase()] = t.id; });
+    seasons.forEach(x => (x.champion || []).concat(x.points || []).forEach(e => { if (e && e.manager && e.team && !lastTeam[e.manager]) lastTeam[e.manager] = e.team; }));
+    Object.keys(lastTeam).forEach(m => { if (!nowTeam[m] && byName[lastTeam[m].toLowerCase()]) nowTeam[m] = byName[lastTeam[m].toLowerCase()]; });
+    html += APP.section('Leaderboard', '', 'h3') + '<div class="card tbl-wrap"><table class="tbl titles-tbl"><thead><tr><th>Manager</th><th>' + esc(label + 's') + '</th><th>Total Points</th></tr></thead><tbody>' +
+      board.map(x => '<tr><td><div class="tw">' + (nowTeam[x.name] ? APP.logo(nowTeam[x.name], 'sm') : '<span class="tl sm tlx" style="visibility:hidden" aria-hidden="true"></span>') + '<div class="tn">' + esc(x.name) + '</div></div></td><td>' + won(x.sb, true) + '</td><td>' + won(x.tp) + '</td></tr>').join('') + '</tbody></table></div>';
     const li = (x) => '<li>' + esc(x.manager || x.team) + (x.points ? ' <span class="sub">' + APP.pts(x.points) + '</span>' : '') + (x.manager && x.team ? '<span class="t">' + esc(x.team) + '</span>' : '') + '</li>';
     html += APP.section('Season by Season', '', 'h3') + '<div class="seasons">' + seasons.map(x => '<div class="card season"><div class="season-head"><b>' + esc(x.season) + '</b><span class="sub">' + (x.teams ? esc(x.teams) + ' Teams' : '') +
       (APP.isCommish() ? ' <button class="link" data-act="histEdit" data-year="' + x.season + '">Edit</button>' : '') + '</span></div>' +

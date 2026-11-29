@@ -172,6 +172,11 @@
         if (Object.keys(ch).length) { league.settings = LH.settings.apply(league.settings, ch); ST.put('league', league); API.changed(); }
         P.setProperty('LH_NEW_DEFAULTS_2', '1');
       }
+      // one-time rule changes the edition lists for a league that's already running (each runs once, by its key)
+      ((LH.PRODUCT || {}).oneTime || []).forEach(o => {
+        if (!o || !o.key || P.getProperty(o.key)) return;
+        league.settings = LH.settings.apply(league.settings, o.set || {}); ST.put('league', league); API.changed(); P.setProperty(o.key, '1');
+      });
       const seed = (LH.PRODUCT || {}).history || [];
       if (seed.length && !P.getProperty('LH_HIST_SEEDED')) {
         seed.forEach(h => { if (!(league.history || []).some(x => Number(x.season) === Number(h.season))) putSeason(league, X.cleanSeason(h)); });

@@ -233,18 +233,42 @@
         });
         if (st.tx.length > 2000) st.tx = st.tx.slice(-2000);
       } else {
+      // Players in a bye-week swap are left alone while it's on and for a week after this app brought the kicker (or
+      // defense) back, so the manager has time to do the same on ESPN
+      const swapHold = {};
+      (st.swaps || []).forEach(w => { if (w.status === 'active' || (w.status === 'done' && clk.now - (w.backAt || 0) < 8 * U.DAY)) [w.original, w.temp].forEach(id => { if (id) swapHold[w.team + ':' + id] = true; }); });
+      const held = (team, id) => !!swapHold[team + ':' + id];
       // 1. Players who changed teams on ESPN (trades), as commissioner moves so both sides stay in step
       Object.keys(espnRoster).forEach(team => espnRoster[team].forEach(e => {
         const owner = M.owner(st, e.id);
+        if (owner && (held(owner, e.id) || held(team, e.id))) return;
         if (owner && owner !== team) { M.commishMove(st, s, team, [e.id], [], ctx(team), 'Copied from ESPN (trade with ' + tname(owner) + ')'); log.push({ at: clk.now, team, kind: 'move', text: nm(e.id) + ' moved from ' + tname(owner) + ' (trade on ESPN)' }); }
       }));
-      // 2. Adds and drops, made as the manager; if this app's rules say no, it's noted and done as a commissioner move
+      // 2. Adds and drops, made the way the manager would make them here: a kicker (or defense) dropped on its bye for
+      // another one is this app's bye-week swap; a player still on waivers here is the manager's claim, decided at once
+      // (ESPN's waivers already ran); anyone else is a free-agent pickup. If this app's rules say no, it's noted and
+      // done as a commissioner move.
       Object.keys(espnRoster).forEach(team => {
         const want = U.byKey(espnRoster[team], 'id'), have = U.byKey(st.rosters[team] || [], 'id');
-        const adds = espnRoster[team].filter(e => !have[e.id]).map(e => e.id), drops = (st.rosters[team] || []).filter(e => !want[e.id]).map(e => Number(e.id));
+        const adds = espnRoster[team].filter(e => !have[e.id] && !held(team, e.id)).map(e => e.id), drops = (st.rosters[team] || []).filter(e => !want[e.id] && !held(team, e.id)).map(e => Number(e.id));
+        if (s.waivers.byeSwap) M.SWAP_POS.forEach(pos => {
+          const c = ctx(team), pos0 = (id) => (c.info(id) || {}).pos;
+          const out = drops.filter(id => pos0(id) === pos && c.byeWeek(id) === clk.current)[0], inn = adds.filter(id => pos0(id) === pos)[0];
+          if (!out || !inn || M.swapUsed(st, team, pos)) return;
+          try {
+            M.byeSwapNow(st, s, team, pos, out, inn, c);
+            drops.splice(drops.indexOf(out), 1); adds.splice(adds.indexOf(inn), 1);
+            log.push({ at: clk.now, team, kind: 'move', text: 'Bye-week swap: ' + nm(inn) + ' fills in for ' + nm(out) });
+          } catch (e) { log.push({ at: clk.now, team, kind: 'note', text: 'Not a bye-week swap here (' + e.message + '), so it’s copied as a pickup' }); }
+        });
         adds.forEach((add, i) => {
-          const drop = drops[i] || null;
-          try { M.addFree(st, s, team, add, drop, ctx(team)); log.push({ at: clk.now, team, kind: 'move', text: 'Added ' + nm(add) + (drop ? ', dropped ' + nm(drop) : '') }); }
+          const drop = drops[i] || null, c = ctx(team);
+          if (M.status(st, s, add, c) === 'waivers') {
+            try { M.claimNow(st, s, team, add, drop, c, 'Waivers ran on ESPN'); log.push({ at: clk.now, team, kind: 'move', text: 'Claimed ' + nm(add) + ' off waivers' + (drop ? ', dropped ' + nm(drop) : '') }); }
+            catch (e) { M.commishMove(st, s, team, [add], drop ? [drop] : [], c, 'Copied from ESPN'); log.push({ at: clk.now, team, kind: 'blocked', text: 'Claimed ' + nm(add) + (drop ? ', dropped ' + nm(drop) : '') + '. This app would have said: ' + e.message }); }
+            return;
+          }
+          try { M.addFree(st, s, team, add, drop, c); log.push({ at: clk.now, team, kind: 'move', text: 'Added ' + nm(add) + (drop ? ', dropped ' + nm(drop) : '') }); }
           catch (e) { M.commishMove(st, s, team, [add], drop ? [drop] : [], ctx(team), 'Copied from ESPN'); log.push({ at: clk.now, team, kind: 'blocked', text: 'Added ' + nm(add) + (drop ? ', dropped ' + nm(drop) : '') + '. This app would have said: ' + e.message }); }
         });
         drops.slice(adds.length).forEach(drop => {

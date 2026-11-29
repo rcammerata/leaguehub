@@ -4,12 +4,12 @@
 
 Or keep playing on ESPN and add League Hub alongside for live win chances, money, history, and more.
 
-**[Try the Demo](https://rcammerata.github.io/leaguehub/demo/)** | **[Set it Up](docs/setup.md)** | [Every Setting](docs/settings.md) | [All Guides](#guides)
+**[Try the Demo](https://rcammerata.github.io/leaguehub/demo/)** | **[Set It Up](docs/setup.md)** | [Every Setting](docs/settings.md) | [All Guides](#guides)
 
 <p>
-  <img src="docs/images/phone-week.png" width="240" alt="This Week: every matchup with live scores, Projected points, and win chances">
+  <img src="docs/images/phone-week.png" width="240" alt="This Week: every matchup with live scores, projected points, and win chances">
   <img src="docs/images/phone-matchup.png" width="240" alt="A matchup: both lineups side by side">
-  <img src="docs/images/phone-team.png" width="240" alt="My Team: tap a player, then tap where he should go">
+  <img src="docs/images/phone-team.png" width="240" alt="My Team: tap a spot to change your lineup">
 </p>
 
 ## Two Ways to Use It
@@ -25,18 +25,18 @@ You can bring your ESPN league in either way: settings, scoring, teams, schedule
 
 ## What Your League Gets
 
-- **This Week**: every matchup with live scores, Projected points that follow the game clock, and a win probability, plus a Top Scores strip.
-- **Matchups**: both lineups side by side with each player's game, stat line, injury tag, points, and projection. Click a player for his card: photo, score details, and bye week.
-- **My Team**: tap a player, then tap where he should go. **Set My Best Lineup** in one tap, or turn on automatic lineups and never start a player who's out or on a bye.
-- **Players**: search, filter by position, add free agents, and put in waiver claims (with a drop and a bid when needed).
+- **This Week**: every matchup with live scores, projected points that follow the game clock, and a win probability, plus a Top Scores strip.
+- **Matchups**: both lineups side by side with each player's game, stat line, injury tag, points, and projection. Click a player for his card: photo, this week's points and projection, bye week, season points and average, an injury report with the estimated return, and score details.
+- **My Team**: tap a spot to change your lineup. **Set Best Lineup** in one tap, or **Set Automatically Every Week** and never start a player who's out or on a bye.
+- **Players**: search, filter by position, add free agents, and put in waiver claims (with a drop and a bid when needed) in the order you want them tried.
 - **Trades**: offers, counteroffers by tapping players, commissioner approval or league votes, and a deadline if you want one.
-- **The Draft**: snake, same order every round, third-round reversal, or auction. Live on everyone's phones with a pick clock and queues, or in person with the commissioner typing picks.
-- **Keepers**: what each player would cost to keep (by the round he was drafted), picking next season's keepers once the season is over, and keeper fees.
+- **The Draft**: snake, same order every round, third-round reversal, or auction. Live on everyone's phones with a pick clock and queues, or in person with the commissioner typing picks. A TV board shows every pick with the player's picture, each team's draft grade, and a pop-up for each new pick.
+- **Keepers**: what each player would cost to keep (by the round he was drafted, or one set keeper round for everyone), picking next season's keepers once the season is over, and keeper fees.
 - **Messages**: a league-wide message board with replies, and direct messages to any team, with phone or email alerts for whoever wants them.
 - **Standings, Points, and Playoffs**: divisions, tiebreakers, byes, re-seeding, a third-place game, and an optional extra game against the league median.
 - **League History and League Rules**: champions and the points race for every season (add past seasons yourself), and the rules written from your settings, with what every stat is worth.
 - **Money** (optional): entry and keeper fees, pickup and trade fees, weekly prizes, payouts, and who has paid.
-- **Your rules**: about 60 settings, from lineup spots and every scoring stat to waiver type, bye-week drop protection, and playoff weeks where the bench counts. [Every setting](docs/settings.md).
+- **Your rules**: about 80 settings, from lineup spots and every scoring stat to waiver type, bye-week drop protection or a free stand-in for a kicker or defense on a bye, and playoff weeks where the bench counts. [Every setting](docs/settings.md).
 - **Your look**: your league's colors and logo. Managers pick their own team logos (letters, an emoji, an icon, or a picture link).
 - **Logins people manage themselves**: invite links, forgotten-password codes by email, temporary passwords from the commissioner, and "Keep me signed in."
 - **Easy to read**: three text sizes, light and dark mode, and plain words everywhere. On a computer the pages are across the top; on a phone, at the bottom.
@@ -46,7 +46,7 @@ You can bring your ESPN league in either way: settings, scoring, teams, schedule
 - A Google account (a free Gmail account is fine). Only the commissioner needs one.
 - About 10 minutes on a computer. After that, everything (rules, teams, managers, and the draft) is done in the app, on a phone or a computer.
 
-## Set it Up
+## Set It Up
 
 Every click is in **[the setup guide](docs/setup.md)**. In short:
 

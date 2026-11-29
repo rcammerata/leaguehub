@@ -101,6 +101,8 @@
       { key: 'waivers.days', label: 'Days a dropped player stays on waivers', type: 'number', min: 0, max: 7, dflt: 2 },
       { key: 'waivers.hour', label: 'Waivers are processed at', type: 'choice', options: HOURS, dflt: 3, help: 'Eastern time.' },
       { key: 'waivers.gameLock', label: 'Free agents go on waivers once their game starts', type: 'toggle', dflt: true, help: 'So nobody can pick up a player after he’s already scored.' },
+      { key: 'waivers.byeSwap', label: 'Kicker and defense bye-week swap', type: 'toggle', dflt: false,
+        help: 'Once a season each, a team whose kicker or defense is on a bye picks up a stand-in for free. Its own player is held for it (nobody else can take him) and comes back automatically at the first waiver run after that week. It doesn’t count as a pickup, costs nothing, and doesn’t change the waiver order.' },
       { key: 'waivers.byeDrop', label: 'Bye-week drop protection for K and D/ST', type: 'toggle', dflt: false,
         help: 'If you drop your kicker or defense during their bye week, you get first priority to pick them back up for the following week.' },
       { key: 'waivers.addsPerWeek', label: 'Most pickups per week', type: 'number', min: 0, max: 50, dflt: 0, help: '0 means no limit.' },
@@ -127,8 +129,12 @@
         ['reverseStandings', 'Reverse of last season’s standings'], ['reverseTotal', 'Reverse of last season’s total points']] },
       { key: 'keepers.max', label: 'Keepers per team', type: 'number', min: 0, max: 10, dflt: 0, help: '0 means no keepers.' },
       { key: 'keepers.cost', label: 'A keeper uses the team’s pick in', type: 'choice', dflt: 'round', when: 'keepers.max>0', options: [
-        ['round', 'The round he was drafted in last year'], ['earlier', 'One round earlier than last year'], ['first', 'The first round'], ['last', 'The last round'], ['none', 'No pick: keepers are extra']] },
-      { key: 'keepers.undraftedRound', label: 'Undrafted keepers count as round', type: 'number', min: 1, max: 30, dflt: 10, when: 'keepers.max>0' },
+        ['round', 'The round he was drafted in last year'], ['earlier', 'One round earlier than last year'], ['first', 'The first round'], ['last', 'The last round'],
+        ['fixed', 'One set round for every keeper'], ['none', 'No pick: keepers are extra']] },
+      { key: 'keepers.round', label: 'Keeper round', type: 'number', min: 1, max: 30, dflt: 8, when: 'keepers.max>0&keepers.cost=fixed' },
+      { key: 'draft.keeperSnake', label: 'The keeper round in the snake', type: 'choice', dflt: 'skip', when: 'keepers.max>0&keepers.cost=fixed', options: [
+        ['skip', 'Skipped: the snake picks up after it', 'So the team that picks last before it doesn’t pick last again after it.'], ['snake', 'Snakes like any other round']] },
+      { key: 'keepers.undraftedRound', label: 'Undrafted keepers count as round', type: 'number', min: 1, max: 30, dflt: 10, when: 'keepers.max>0&keepers.cost=round|earlier' },
       { key: 'keepers.noRepeat', label: 'A team can’t keep the same player two years in a row', type: 'toggle', dflt: false, when: 'keepers.max>0', help: 'Another team can still keep him (as if he went in round 1).' }
     ]},
     { id: 'money', title: 'Money', help: 'Fees, prizes, and who has paid', fields: [
@@ -200,13 +206,13 @@
   S.posLabel = (s, pos) => pos === 'DST' ? s.display.dstLabel : pos;
 
   // Whether a field is showing, given the other settings ("waivers.type=faab", "keepers.max>0")
-  S.visible = (s, f) => {
-    if (!f.when) return true;
-    const m = /^([\w.]+)(=|>)(.*)$/.exec(f.when);
+  // A field's "when": one or more conditions joined by "&", each "key>number", "key=value", or "key=a|b" (one of them)
+  S.visible = (s, f) => !f.when || f.when.split('&').every(w => {
+    const m = /^([\w.]+)(=|>)(.*)$/.exec(w.trim());
     if (!m) return true;
     const v = U.deepGet(s, m[1]);
-    return m[2] === '>' ? Number(v) > Number(m[3]) : String(v) === m[3];
-  };
+    return m[2] === '>' ? Number(v) > Number(m[3]) : m[3].split('|').indexOf(String(v)) >= 0;
+  });
 
   // Checks and cleans one change from the commissioner screens; returns the value to save or throws a plain message
   S.clean = (f, v) => {

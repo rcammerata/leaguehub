@@ -1,6 +1,6 @@
-/* League Hub app, built 2026-11-29 05:46 */
+/* League Hub app, built 2026-11-29 19:38 */
 ;
-window.LH_CONFIG = {"api":"","product":{"id":"leaguehub","name":"League Hub","shortName":"League Hub","color":"#2f81f7","logo":{"type":"preset","value":"football","color":"#2f81f7"},"marks":{},"defaults":{"brand.color":"#2f81f7","brand.logo":{"type":"preset","value":"football","color":"#2f81f7"}},"appUrl":"","docsUrl":"https://github.com/rcammerata/leaguehub/blob/main/docs/setup.md","history":[],"iconUrl":"https://raw.githubusercontent.com/rcammerata/leaguehub/main/docs/images/icon-192.png","selfHost":true},"version":"2026-11-29 05:46","demo":true};
+window.LH_CONFIG = {"api":"","product":{"id":"leaguehub","name":"League Hub","shortName":"League Hub","color":"#2f81f7","logo":{"type":"preset","value":"football","color":"#2f81f7"},"marks":{},"defaults":{"brand.color":"#2f81f7","brand.logo":{"type":"preset","value":"football","color":"#2f81f7"}},"appUrl":"","docsUrl":"https://github.com/rcammerata/leaguehub/blob/main/docs/setup.md","history":[],"iconUrl":"https://raw.githubusercontent.com/rcammerata/leaguehub/main/docs/images/icon-192.png","oneTime":[],"selfHost":true},"version":"2026-11-29 19:38","demo":true};
 ;
 /*
  * League engine, part 1: shared helpers.
@@ -322,6 +322,8 @@ window.LH_CONFIG = {"api":"","product":{"id":"leaguehub","name":"League Hub","sh
       { key: 'waivers.days', label: 'Days a dropped player stays on waivers', type: 'number', min: 0, max: 7, dflt: 2 },
       { key: 'waivers.hour', label: 'Waivers are processed at', type: 'choice', options: HOURS, dflt: 3, help: 'Eastern time.' },
       { key: 'waivers.gameLock', label: 'Free agents go on waivers once their game starts', type: 'toggle', dflt: true, help: 'So nobody can pick up a player after he’s already scored.' },
+      { key: 'waivers.byeSwap', label: 'Kicker and defense bye-week swap', type: 'toggle', dflt: false,
+        help: 'Once a season each, a team whose kicker or defense is on a bye picks up a stand-in for free. Its own player is held for it (nobody else can take him) and comes back automatically at the first waiver run after that week. It doesn’t count as a pickup, costs nothing, and doesn’t change the waiver order.' },
       { key: 'waivers.byeDrop', label: 'Bye-week drop protection for K and D/ST', type: 'toggle', dflt: false,
         help: 'If you drop your kicker or defense during their bye week, you get first priority to pick them back up for the following week.' },
       { key: 'waivers.addsPerWeek', label: 'Most pickups per week', type: 'number', min: 0, max: 50, dflt: 0, help: '0 means no limit.' },
@@ -348,8 +350,12 @@ window.LH_CONFIG = {"api":"","product":{"id":"leaguehub","name":"League Hub","sh
         ['reverseStandings', 'Reverse of last season’s standings'], ['reverseTotal', 'Reverse of last season’s total points']] },
       { key: 'keepers.max', label: 'Keepers per team', type: 'number', min: 0, max: 10, dflt: 0, help: '0 means no keepers.' },
       { key: 'keepers.cost', label: 'A keeper uses the team’s pick in', type: 'choice', dflt: 'round', when: 'keepers.max>0', options: [
-        ['round', 'The round he was drafted in last year'], ['earlier', 'One round earlier than last year'], ['first', 'The first round'], ['last', 'The last round'], ['none', 'No pick: keepers are extra']] },
-      { key: 'keepers.undraftedRound', label: 'Undrafted keepers count as round', type: 'number', min: 1, max: 30, dflt: 10, when: 'keepers.max>0' },
+        ['round', 'The round he was drafted in last year'], ['earlier', 'One round earlier than last year'], ['first', 'The first round'], ['last', 'The last round'],
+        ['fixed', 'One set round for every keeper'], ['none', 'No pick: keepers are extra']] },
+      { key: 'keepers.round', label: 'Keeper round', type: 'number', min: 1, max: 30, dflt: 8, when: 'keepers.max>0&keepers.cost=fixed' },
+      { key: 'draft.keeperSnake', label: 'The keeper round in the snake', type: 'choice', dflt: 'skip', when: 'keepers.max>0&keepers.cost=fixed', options: [
+        ['skip', 'Skipped: the snake picks up after it', 'So the team that picks last before it doesn’t pick last again after it.'], ['snake', 'Snakes like any other round']] },
+      { key: 'keepers.undraftedRound', label: 'Undrafted keepers count as round', type: 'number', min: 1, max: 30, dflt: 10, when: 'keepers.max>0&keepers.cost=round|earlier' },
       { key: 'keepers.noRepeat', label: 'A team can’t keep the same player two years in a row', type: 'toggle', dflt: false, when: 'keepers.max>0', help: 'Another team can still keep him (as if he went in round 1).' }
     ]},
     { id: 'money', title: 'Money', help: 'Fees, prizes, and who has paid', fields: [
@@ -421,13 +427,13 @@ window.LH_CONFIG = {"api":"","product":{"id":"leaguehub","name":"League Hub","sh
   S.posLabel = (s, pos) => pos === 'DST' ? s.display.dstLabel : pos;
 
   // Whether a field is showing, given the other settings ("waivers.type=faab", "keepers.max>0")
-  S.visible = (s, f) => {
-    if (!f.when) return true;
-    const m = /^([\w.]+)(=|>)(.*)$/.exec(f.when);
+  // A field's "when": one or more conditions joined by "&", each "key>number", "key=value", or "key=a|b" (one of them)
+  S.visible = (s, f) => !f.when || f.when.split('&').every(w => {
+    const m = /^([\w.]+)(=|>)(.*)$/.exec(w.trim());
     if (!m) return true;
     const v = U.deepGet(s, m[1]);
-    return m[2] === '>' ? Number(v) > Number(m[3]) : String(v) === m[3];
-  };
+    return m[2] === '>' ? Number(v) > Number(m[3]) : m[3].split('|').indexOf(String(v)) >= 0;
+  });
 
   // Checks and cleans one change from the commissioner screens; returns the value to save or throws a plain message
   S.clean = (f, v) => {
@@ -494,14 +500,19 @@ window.LH_CONFIG = {"api":"","product":{"id":"leaguehub","name":"League Hub","sh
   L.isStarter = (slotKey) => !!S.SLOT[slotKey] && !S.SLOT[slotKey].bench && !S.SLOT[slotKey].ir;
 
   // Checks a lineup change. `next` is the whole roster with new slots. Throws a plain-language message.
-  L.check = (s, prev, next, info, locked) => {
+  // why(id), when given, says why a player can't move: 'over' (his game is over), 'week' (lineups locked for the week)
+  L.check = (s, prev, next, info, locked, why) => {
     const prevSlot = U.byKey(prev, 'id');
     const counts = {};
     if (prev.length !== next.length || next.some(e => !prevSlot[e.id])) throw new Error('Your roster changed. Refresh and try again.');
     next.forEach(e => {
       const p = info(e.id) || {}, sl = S.SLOT[e.slot], was = prevSlot[e.id].slot;
       if (!sl) throw new Error('That isn’t a lineup spot.');
-      if (e.slot !== was && locked(e.id)) throw new Error((p.n || 'That player') + '’s game has started, so he can’t be moved until next week.');
+      if (e.slot !== was && locked(e.id)) {
+        const nm = p.n || 'That player', w = why ? why(e.id) : '';
+        throw new Error(w === 'week' ? 'Lineups locked when this week’s first game started, so ' + nm + ' stays in his spot until next week.'
+          : w === 'over' ? nm + '’s game is over, so he stays in his spot until next week.' : nm + '’s game has started, so he stays in his spot until next week.');
+      }
       if (!L.fits(p.pos, e.slot)) throw new Error((p.n || 'That player') + ' can’t play ' + S.slotLabel(s, e.slot) + '.');
       if (sl.ir && e.slot !== was && !L.irOk(s, p.inj)) throw new Error((p.n || 'That player') + ' can only go on IR when he’s ' + (s.roster.irWho === 'ir' ? 'on IR' : 'out, on IR, or suspended') + '.');
       counts[e.slot] = (counts[e.slot] || 0) + 1;
@@ -924,6 +935,7 @@ window.LH_CONFIG = {"api":"","product":{"id":"leaguehub","name":"League Hub","sh
   M.status = (st, s, pid, ctx) => {
     const team = M.owner(st, pid);
     if (team) return team;
+    if (st.held && st.held[pid]) return 'held';   // a kicker or defense on a bye-week swap: held for his team
     const w = st.waivers[pid];
     if (w && w.until > ctx.now) return 'waivers';
     if (s.waivers.gameLock && ctx.locked(pid)) return 'waivers';   // his game started: no picking him up after he scored
@@ -1014,8 +1026,123 @@ window.LH_CONFIG = {"api":"","product":{"id":"leaguehub","name":"League Hub","sh
     st.claims.push(c);
     return c;
   };
+  // Change a pending claim: who you'd drop, or your bid
+  M.editClaim = (st, s, team, id, drop, bid, ctx) => {
+    const c = st.claims.filter(x => x.id === id && x.team === team && x.status === 'pending')[0];
+    if (!c) fail('That claim already went through or was canceled.');
+    if (drop !== undefined) { drop = drop ? Number(drop) : null; if (drop) checkDrop(st, team, drop, ctx); c.drop = drop; }
+    if (bid !== undefined && s.waivers.type === 'faab') {
+      bid = U.round(Number(bid) || 0, 0);
+      if (bid < (s.waivers.zeroBids ? 0 : 1)) fail('Bids start at ' + U.money(s.waivers.zeroBids ? 0 : 1) + '.');
+      if (bid > U.num(st.faab[team])) fail('You only have ' + U.money(U.num(st.faab[team])) + ' left to bid.');
+      c.bid = bid;
+    }
+    return c;
+  };
+  // A claim that already went through somewhere else (the trial run copying ESPN, whose waivers ran first): put in as
+  // the team's claim and decided at once under this app's rules (the drop, pickup limits, the roster, the fee and the
+  // waiver order). If this app would have said no, the claim is marked lost and the plain reason is thrown.
+  M.claimNow = (st, s, team, add, drop, ctx, why) => {
+    const bid = s.waivers.type === 'faab' ? (s.waivers.zeroBids ? 0 : 1) : 0;
+    const c = M.claim(st, s, team, add, drop, bid, ctx);
+    try {
+      checkLimits(st, s, team, ctx);
+      M.checkRoster(s, st.rosters[team].filter(e => String(e.id) !== String(c.drop)).concat([{ id: c.add, slot: 'BN' }]), ctx);
+    } catch (e) { c.status = 'lost'; c.note = e.message; c.doneAt = ctx.now; throw e; }
+    const fee = M.moveFee(st, s, team);
+    if (c.drop) release(st, s, team, c.drop, ctx);
+    take(st, team, c.add, 'claim', ctx);
+    if (s.waivers.type === 'faab') st.faab[team] = U.round(U.num(st.faab[team]) - bid, 2);
+    else st.order = st.order.filter(t => t !== team).concat([team]);
+    c.status = 'won'; c.note = why || ''; c.doneAt = ctx.now;
+    st.claims.forEach(o => { if (o !== c && o.status === 'pending' && String(o.add) === String(c.add)) { o.status = 'lost'; o.note = 'Another team got him.'; o.wonBy = team; } });
+    return log(st, ctx, { type: 'claim', team, adds: [c.add], drops: c.drop ? [c.drop] : [], fee, bid, by: c.by });
+  };
   M.cancelClaim = (st, team, id) => { const c = st.claims.filter(x => x.id === id && x.team === team && x.status === 'pending')[0]; if (!c) fail('That claim already went through or was canceled.'); c.status = 'cancelled'; return c; };
   M.rankClaims = (st, team, ids) => { ids.forEach((id, i) => { const c = st.claims.filter(x => x.id === id && x.team === team)[0]; if (c) c.rank = i + 1; }); };
+
+  // ---- Kicker and defense bye-week swap. Once a season for each, a team whose kicker (or defense) is on a bye that
+  // week picks a free stand-in: its own player is held for it (nobody else can take him), and at the first waiver run
+  // after the week he comes back and the stand-in goes on waivers. It costs nothing, doesn't count as a pickup, and
+  // doesn't move the team in the waiver order. Choices are tried in order (up to 3), then, if the manager said so,
+  // the best one left. A choice who's a free agent now is taken right away; one on waivers waits for the waiver run.
+  M.SWAP_POS = ['K', 'DST'];
+  const swapLabel = (s, pos) => pos === 'K' ? 'kicker' : 'defense';
+  M.swapUsed = (st, team, pos) => (st.swaps || []).filter(w => w.team === team && w.pos === pos && ['pending', 'active', 'done'].indexOf(w.status) > -1)[0] || null;
+  const doSwap = (st, s, w, add, ctx) => {
+    const r = st.rosters[w.team], mine = r.filter(e => String(e.id) === String(w.original))[0];
+    if (!mine) { w.status = 'failed'; w.note = 'Your ' + swapLabel(s, w.pos) + ' is no longer on your team.'; return null; }
+    st.rosters[w.team] = r.filter(e => e !== mine).concat([{ id: Number(add), slot: mine.slot, at: ctx.now, how: 'swap' }]);
+    st.held = st.held || {}; st.held[w.original] = { team: w.team, swap: w.id, week: w.week };
+    delete st.waivers[add];
+    w.temp = Number(add); w.status = 'active'; w.doneAt = ctx.now;
+    st.claims.forEach(o => { if (o.status === 'pending' && String(o.add) === String(add) && o.team !== w.team) { o.status = 'lost'; o.note = 'Another team got him.'; o.wonBy = w.team; } });
+    return log(st, ctx, { type: 'swap', team: w.team, adds: [Number(add)], drops: [Number(w.original)], fee: 0, note: 'Bye-week swap' });
+  };
+  // A stand-in has to have his game still ahead of him this week
+  const playsLater = (ctx, id) => !(ctx.locked && ctx.locked(id));
+  // The first choice that can be taken right now (a free agent), or null; choices already on a team (or whose game has
+  // started) are skipped
+  const swapNow = (st, s, w, ctx) => {
+    for (let i = 0; i < w.choices.length; i++) {
+      if (!playsLater(ctx, w.choices[i])) continue;
+      const st8 = M.status(st, s, w.choices[i], ctx);
+      if (st8 === 'free') return w.choices[i];
+      if (st8 === 'waivers') return null;   // the first one still possible is on waivers: wait for the run
+    }
+    if (w.best && ctx.bestFree) return ctx.bestFree(w.pos, (id) => M.status(st, s, id, ctx) === 'free' && playsLater(ctx, id)) || null;
+    return null;
+  };
+  M.byeSwap = (st, s, team, pos, original, choices, best, ctx) => {
+    if (!s.waivers.byeSwap) fail('This league doesn’t use bye-week swaps.');
+    if (M.SWAP_POS.indexOf(pos) < 0) fail('Bye-week swaps are for kickers and defenses.');
+    const o = ctx.info(original) || {};
+    if (M.owner(st, original) !== team || o.pos !== pos) fail('Pick your own ' + swapLabel(s, pos) + '.');
+    if (!ctx.byeWeek || ctx.byeWeek(original) !== ctx.week) fail(o.n + ' isn’t on a bye this week.');
+    const used = M.swapUsed(st, team, pos);
+    if (used) fail(used.status === 'pending' ? 'Your ' + swapLabel(s, pos) + ' swap is already in.' : 'You’ve already used your ' + swapLabel(s, pos) + ' swap this season.');
+    choices = U.uniq((choices || []).map(Number).filter(Boolean)).slice(0, 3);
+    choices.forEach(c => {
+      const p = ctx.info(c) || {};
+      if (p.pos !== pos) fail((p.n || 'That player') + ' isn’t a ' + swapLabel(s, pos) + '.');
+      if (M.owner(st, c)) fail(p.n + ' is already on a team.');
+      if (!playsLater(ctx, c)) fail(p.n + '’s game has already started. Pick a ' + swapLabel(s, pos) + ' whose game is still to come.');
+    });
+    if (!choices.length && !best) fail('Pick at least one ' + swapLabel(s, pos) + ', or let the app take the best one left.');
+    st.swaps = st.swaps || [];
+    const w = { id: U.id('w'), team, pos, week: ctx.week, original: Number(original), choices, best: !!best, status: 'pending', at: ctx.now, by: ctx.by || '' };
+    st.swaps.push(w);
+    const add = swapNow(st, s, w, ctx);
+    if (add) doSwap(st, s, w, add, ctx);
+    return w;
+  };
+  // The trial run copying ESPN: a manager dropped his kicker (or defense) on its bye and picked up another there. Here
+  // that's the bye-week swap, put through at once (ESPN's waivers already ran). Throws if the swap isn't allowed.
+  M.byeSwapNow = (st, s, team, pos, original, add, ctx) => {
+    const w = M.byeSwap(st, s, team, pos, original, [add], false, ctx);
+    if (w.status === 'pending') {
+      if (M.owner(st, add)) { w.status = 'cancelled'; fail(name(ctx, add) + ' is already on a team.'); }
+      doSwap(st, s, w, add, ctx);
+    }
+    return w;
+  };
+  M.cancelSwap = (st, team, id) => { const w = (st.swaps || []).filter(x => x.id === id && x.team === team && x.status === 'pending')[0]; if (!w) fail('That swap already went through.'); w.status = 'cancelled'; return w; };
+  // At each waiver run: swaps whose week is over come back first; then pending swaps are tried (see processWaivers)
+  M.swapBacks = (st, s, ctx) => {
+    const out = [];
+    (st.swaps || []).filter(w => w.status === 'active' && ctx.week > w.week).forEach(w => {
+      const r = st.rosters[w.team] || [], temp = r.filter(e => String(e.id) === String(w.temp))[0];
+      const slot = temp ? temp.slot : 'BN';
+      if (temp) release(st, s, w.team, w.temp, ctx);
+      if (st.held) delete st.held[w.original];
+      if (!M.owner(st, w.original)) st.rosters[w.team].push({ id: Number(w.original), slot, at: ctx.now, how: 'swap' });
+      w.status = 'done'; w.backAt = ctx.now;
+      out.push(log(st, ctx, { type: 'swap', team: w.team, adds: [Number(w.original)], drops: temp ? [Number(w.temp)] : [], fee: 0, note: 'Bye-week swap: back from the bye' }));
+    });
+    // a swap still waiting when its week is over didn't happen
+    (st.swaps || []).filter(w => w.status === 'pending' && ctx.week > w.week).forEach(w => { w.status = 'failed'; w.note = 'None of your choices could be picked up before the week was over.'; });
+    return out;
+  };
 
   // Waiver priority for the 'reverse' type: each week it resets to the reverse of the standings
   M.newWeek = (st, s, standings) => {
@@ -1024,6 +1151,14 @@ window.LH_CONFIG = {"api":"","product":{"id":"leaguehub","name":"League Hub","sh
 
   // Processes every claim on players whose waiver time is up. Returns what happened, for notifications.
   M.processWaivers = (st, s, ctx) => {
+    const swapsBack = M.swapBacks(st, s, ctx);
+    // pending bye-week swaps take part as claims (each choice in order, ahead of the team's own claims)
+    const swapClaims = [];
+    (st.swaps || []).filter(w => w.status === 'pending' && w.week === ctx.week).forEach(w => w.choices.forEach((pid, i) => {
+      if (M.owner(st, pid)) return;
+      const c = { id: 'swap-' + w.id + '-' + i, team: w.team, add: Number(pid), drop: w.original, bid: 0, rank: -10 + i, at: w.at, status: 'pending', swap: w.id };
+      st.claims.push(c); swapClaims.push(c);
+    }));
     const due = {};
     st.claims.filter(c => c.status === 'pending').forEach(c => {
       const w = st.waivers[c.add];
@@ -1034,15 +1169,25 @@ window.LH_CONFIG = {"api":"","product":{"id":"leaguehub","name":"League Hub","sh
     const order = () => st.order.slice();
     const valid = (c) => {
       if (c.status !== 'pending' || !due[c.add] || M.owner(st, c.add)) return false;
+      if (c.swap && !playsLater(ctx, c.add)) { c.status = 'lost'; c.note = 'His game had already started.'; return false; }
       if (c.drop && M.owner(st, c.drop) !== c.team) { c.status = 'lost'; c.note = 'The player you were dropping is no longer on your team.'; results.push(c); return false; }
       if (s.waivers.type === 'faab' && c.bid > U.num(st.faab[c.team])) { c.status = 'lost'; c.note = 'You no longer have enough left to bid that much.'; results.push(c); return false; }
       try {
-        checkLimits(st, s, c.team, ctx);
+        if (!c.swap) checkLimits(st, s, c.team, ctx);
         M.checkRoster(s, st.rosters[c.team].filter(e => String(e.id) !== String(c.drop)).concat([{ id: c.add, slot: 'BN' }]), ctx);
       } catch (e) { c.status = 'lost'; c.note = e.message; results.push(c); return false; }
       return true;
     };
     const award = (c, why) => {
+      if (c.swap) {
+        // a bye-week swap: free, not a pickup, and the team keeps its place in the waiver order
+        const w = st.swaps.filter(x => x.id === c.swap)[0];
+        doSwap(st, s, w, c.add, ctx);
+        c.status = 'won'; c.doneAt = ctx.now;
+        st.claims.forEach(o => { if (o !== c && o.status === 'pending' && o.swap === c.swap) { o.status = 'lost'; o.note = 'An earlier choice went through.'; } });
+        results.push(c);
+        return;
+      }
       const fee = M.moveFee(st, s, c.team);
       if (c.drop) release(st, s, c.team, c.drop, ctx);
       take(st, c.team, c.add, 'claim', ctx);
@@ -1078,7 +1223,16 @@ window.LH_CONFIG = {"api":"","product":{"id":"leaguehub","name":"League Hub","sh
       award(pick);
     }
     Object.keys(due).forEach(pid => { if (st.waivers[pid] && st.waivers[pid].until <= ctx.now) delete st.waivers[pid]; });
-    return results;
+    // swaps whose choices are all gone: the best one left, if the manager said so
+    (st.swaps || []).filter(w => w.status === 'pending' && w.week === ctx.week).forEach(w => {
+      if (w.choices.some(pid => !M.owner(st, pid) && M.status(st, s, pid, ctx) === 'waivers')) return;   // one is still coming off waivers
+      const add = w.best && ctx.bestFree ? ctx.bestFree(w.pos, (id) => M.status(st, s, id, ctx) === 'free' && playsLater(ctx, id)) : null;
+      if (add) doSwap(st, s, w, add, ctx);
+      else { w.status = 'failed'; w.note = w.best ? 'No ' + swapLabel(s, w.pos) + ' was left to pick up.' : 'Other teams got all of your choices.'; }
+    });
+    // the swap's stand-in claims were only for this run
+    st.claims = st.claims.filter(c => swapClaims.indexOf(c) < 0);
+    return results.concat(swapsBack.map(tx => ({ swapBack: tx })));
   };
 
   // ---- Trades
@@ -1199,15 +1353,20 @@ window.LH_CONFIG = {"api":"","product":{"id":"leaguehub","name":"League Hub","sh
 
   D.create = (s, teams, order) => {
     const ids = order && order.length ? order.slice() : teams.map(t => t.id);
-    return { status: 'setup', type: s.draft.type, order: ids, rounds: S.rosterSize(s), picks: [], queues: {}, keepers: [], clock: s.draft.clock,
+    // kr: the keeper round (when every keeper goes in one set round); skipKr: the snake picks up after it as if it
+    // weren't there, so the team that picks last in the round before it doesn't pick last again in the round after it
+    const kr = s.keepers.max > 0 && s.keepers.cost === 'fixed' ? Number(s.keepers.round) || 0 : 0;
+    return { status: 'setup', type: s.draft.type, order: ids, rounds: S.rosterSize(s), picks: [], queues: {}, keepers: [], clock: s.draft.clock, kr, skipKr: !!kr && s.draft.keeperSnake !== 'snake',
       auction: s.draft.type === 'auction' ? { budgets: ids.reduce((o, t) => { o[t] = s.draft.budget; return o; }, {}), nominator: 0, player: null, bid: 0, bidder: '', deadline: 0 } : null };
   };
   // Who picks n-th overall (0-based)
   D.teamAt = (d, n) => {
     const k = d.order.length, round = Math.floor(n / k) + 1, i = n % k;
+    // after a keeper round that doesn't count in the snake, the order goes on as if that round weren't there
+    const rr = d.skipKr && d.kr && round > d.kr ? round - 1 : round;
     let rev = false;
-    if (d.type === 'snake') rev = round % 2 === 0;
-    else if (d.type === '3rr') rev = round === 2 || round === 3 || (round > 3 && round % 2 === 1);
+    if (d.type === 'snake') rev = rr % 2 === 0;
+    else if (d.type === '3rr') rev = rr === 2 || rr === 3 || (rr > 3 && rr % 2 === 1);
     return { n, round, slot: i + 1, team: d.order[rev ? k - 1 - i : i] };
   };
   D.total = (d) => d.order.length * d.rounds;
@@ -1242,6 +1401,7 @@ window.LH_CONFIG = {"api":"","product":{"id":"leaguehub","name":"League Hub","sh
       case 'earlier': return Math.max(1, r - 1);
       case 'first': return 1;
       case 'last': return null;   // filled in as the team's last pick by placeKeepers' caller
+      case 'fixed': return Number(s.keepers.round) || s.keepers.undraftedRound;
       case 'none': return null;
       default: return keptLastYear ? 1 : r;
     }
@@ -1249,8 +1409,34 @@ window.LH_CONFIG = {"api":"","product":{"id":"leaguehub","name":"League Hub","sh
 
   D.start = (d, now) => { if (d.status === 'done') fail('The draft is over.'); d.status = 'live'; d.startedAt = d.startedAt || now; D.resetClock(d, now); return d; };
   D.pause = (d, now) => { if (d.status !== 'live') fail('The draft isn’t running.'); d.status = 'paused'; d.left = d.deadline ? Math.max(0, d.deadline - now) : 0; d.deadline = 0; return d; };
-  D.resume = (d, now) => { if (d.status !== 'paused') fail('The draft isn’t paused.'); d.status = 'live'; d.deadline = d.left ? now + d.left : (d.clock ? now + d.clock * 1000 : 0); return d; };
-  D.resetClock = (d, now) => { d.deadline = d.clock ? now + d.clock * 1000 : 0; };
+  D.resume = (d, now) => { if (d.status !== 'paused') fail('The draft isn’t paused.'); d.status = 'live'; d.deadline = d.left ? now + d.left : (d.clock ? now + d.clock * 1000 : 0); d.turnAt = now; return d; };
+  D.resetClock = (d, now) => { d.deadline = d.clock ? now + d.clock * 1000 : 0; d.turnAt = now; };
+  // More time on the clock (the commissioner's "Add 30 Seconds"), running or paused
+  D.addTime = (d, secs, now) => {
+    const ms = Math.max(0, Math.min(600, Number(secs) || 0)) * 1000;
+    if (d.status === 'live' && d.deadline) d.deadline = Math.max(d.deadline, now) + ms;
+    else if (d.status === 'paused') d.left = (d.left || 0) + ms;
+    else fail('The clock isn’t running.');
+    return d;
+  };
+  // A team that misses a pick goes on autopick: its picks are made after a few seconds until its manager is back.
+  // A manager can turn it on (leaving early) or off (back), and so can the commissioner for any team.
+  D.AWAY_MS = 8000;
+  D.setAway = (d, team, on, now) => {
+    d.away = d.away || {};
+    if (on) d.away[team] = true; else delete d.away[team];
+    const cur = D.current(d);
+    if (cur && cur.team === team) d.turnAt = now;   // the few seconds start now
+    return d;
+  };
+  // When the next pick is due on its own (the clock runs out, or an away team's few seconds are up); 0 = not yet
+  D.due = (d) => {
+    if (!d || d.status !== 'live' || d.type === 'auction') return d && d.status === 'live' && d.auction && d.auction.deadline ? d.auction.deadline : 0;
+    const cur = D.current(d); if (!cur) return 0;
+    const away = d.away && d.away[cur.team] ? (d.turnAt || 0) + D.AWAY_MS : 0;
+    const times = [d.deadline, away].filter(Boolean);
+    return times.length ? Math.min.apply(null, times) : 0;
+  };
 
   // Can this team still add a player at this position? (position limits, and room for every starting spot)
   D.fitsRoster = (s, d, team, pos, info) => {
@@ -1264,12 +1450,22 @@ window.LH_CONFIG = {"api":"","product":{"id":"leaguehub","name":"League Hub","sh
     if (d.status !== 'live') fail(d.status === 'paused' ? 'The draft is paused.' : 'The draft isn’t running.');
     const cur = D.current(d);
     if (!cur) fail('Every pick has been made.');
+    // a pick made for a certain spot (the app sends it) only counts there: if the clock ran out first, it doesn't
+    // slide onto the next pick
+    if (ctx.n != null && ctx.n !== '' && Number(ctx.n) !== cur.n) {
+      // someone else made that pick first (the commissioner, or the manager himself on another phone), or the clock ran out
+      const made = d.picks.filter(p => p.n === Number(ctx.n) && p.player)[0];
+      const again = cur.team === team ? ' You’re on the clock again now.' : '';
+      if (made && !made.auto) fail('That pick was just made: ' + ((ctx.info(made.player) || {}).n || 'another player') + '.' + again);
+      fail('The clock ran out, so that pick was made for you.' + again);
+    }
     if (cur.team !== team && !ctx.commish) fail('It isn’t your pick.');
     player = Number(player);
     if (D.taken(d)[player]) fail((ctx.info(player) || {}).n + ' is already taken.');
     if (!ctx.info(player)) fail('That player isn’t in the player list.');
     if (!D.fitsRoster(s, d, cur.team, ctx.info(player).pos, ctx.info)) fail('That team already has the most allowed at that position.');
     d.picks.push({ n: cur.n, round: cur.round, team: cur.team, player, at: ctx.now, by: ctx.by || '', auto: !!ctx.auto });
+    if (!ctx.auto && !ctx.commish && d.away && d.away[cur.team]) delete d.away[cur.team];   // picking yourself means you're back
     d.picks.sort((a, b) => a.n - b.n);
     Object.keys(d.queues).forEach(t => { d.queues[t] = (d.queues[t] || []).filter(p => Number(p) !== player); });
     if (!D.current(d)) { d.status = 'done'; d.doneAt = ctx.now; d.deadline = 0; } else D.resetClock(d, ctx.now);
@@ -1304,17 +1500,36 @@ window.LH_CONFIG = {"api":"","product":{"id":"leaguehub","name":"League Hub","sh
     const any = ranked.filter(ok)[0] || ranked.filter(id => !taken[id] && info(id))[0];
     return any ? Number(any) : null;
   };
-  // Called whenever anyone looks at the draft: makes the pick when the clock has run out
+  // Called whenever anyone looks at the draft: makes the pick when the clock has run out (the team then stays on
+  // autopick until its manager is back), or when an away team's few seconds are up. Each pick is dated when it was
+  // due, so a late look still gives every team after it its full clock.
   D.tick = (d, s, ctx, ranked) => {
     const made = [];
     if (d.type === 'auction') { if (d.status === 'live' && d.auction.player && d.auction.deadline && ctx.now >= d.auction.deadline) made.push(D.sell(d, s, ctx)); return made; }
-    for (let guard = 0; guard < 400 && d.status === 'live' && d.deadline && ctx.now >= d.deadline; guard++) {
+    for (let guard = 0; guard < 400 && d.status === 'live'; guard++) {
       const cur = D.current(d); if (!cur) break;
+      const awayAt = d.away && d.away[cur.team] ? (d.turnAt || 0) + D.AWAY_MS : 0;
+      const timeUp = !!d.deadline && ctx.now >= d.deadline, awayUp = !!awayAt && ctx.now >= awayAt;
+      if (!timeUp && !awayUp) break;
+      const when = awayUp && (!timeUp || awayAt <= d.deadline) ? awayAt : d.deadline;
       const p = D.choose(d, s, cur.team, ranked, ctx.info);
       if (p == null) break;
-      made.push(D.pick(d, s, cur.team, p, Object.assign({}, ctx, { commish: true, auto: true, now: d.deadline })));
+      if (!awayUp) { d.away = d.away || {}; d.away[cur.team] = true; }
+      made.push(D.pick(d, s, cur.team, p, Object.assign({}, ctx, { commish: true, auto: true, now: when, n: null })));
     }
     return made;
+  };
+  // The commissioner fixes an earlier pick (the wrong player was clicked): same spot, another player
+  D.fix = (d, s, n, player, ctx) => {
+    const pk = d.picks.filter(p => p.n === Number(n))[0];
+    if (!pk || !pk.player) fail('That pick hasn’t been made yet.');
+    if (pk.keeper) fail('That’s a keeper. Change keepers before the draft starts.');
+    player = Number(player);
+    if (!ctx.info(player)) fail('That player isn’t in the player list.');
+    if (D.taken(d)[player]) fail((ctx.info(player) || {}).n + ' is already taken.');
+    pk.was = pk.was || pk.player; pk.player = player; pk.fixed = ctx.now;
+    Object.keys(d.queues).forEach(t => { d.queues[t] = (d.queues[t] || []).filter(p => Number(p) !== player); });
+    return pk;
   };
   D.undo = (d, ctx) => {
     const last = d.picks.filter(p => !p.keeper && p.player).sort((a, b) => b.n - a.n)[0];
@@ -1532,6 +1747,7 @@ window.LH_CONFIG = {"api":"","product":{"id":"leaguehub","name":"League Hub","sh
       faab: 'Waivers use blind bidding: each team has ' + U.money(s.waivers.budget) + ' to spend for the season, and the highest bid wins.' }[s.waivers.type];
     out.push((s.waivers.days ? 'Dropped players are on waivers for ' + U.plural(s.waivers.days, 'day') + '. ' : '') + order);
     if (s.waivers.byeDrop) out.push('If you drop your kicker or defense during their bye week, you get first priority to pick them back up for the following week.');
+    if (s.waivers.byeSwap) out.push('Once a season each, while your kicker or defense is on a bye, you can pick up a stand-in for free. Yours is held for you and comes back after the week.');
     if (s.waivers.addsPerWeek || s.waivers.addsPerSeason) out.push('Pickup limits: ' + [s.waivers.addsPerWeek ? s.waivers.addsPerWeek + ' a week' : '', s.waivers.addsPerSeason ? s.waivers.addsPerSeason + ' a season' : ''].filter(Boolean).join(' and ') + '.');
     if (s.trades.allowed) out.push('Trades ' + { none: 'go through as soon as they’re accepted', commish: 'go through once the commissioner approves them', vote: 'can be vetoed by the league: ' + s.trades.vetoVotes + ' votes within ' + s.trades.reviewHours + ' hours' }[s.trades.review] + (s.trades.deadlineWeek ? ', and the deadline is week ' + s.trades.deadlineWeek : '') + '.');
     else out.push('No trades.');
@@ -1630,9 +1846,9 @@ window.LH_CONFIG = {"api":"","product":{"id":"leaguehub","name":"League Hub","sh
   // Team logos kept in the league: fetched once per change and saved on this device
   APP.logos = () => {
     const b = APP.state.boot, have = APP.load('logos') || {};
-    if (have.v) APP.state.logos = have.logos;
+    if (have.v) { APP.state.logos = have.logos; APP.fixLogos(); }
     if (!b || !b.logoV || have.v === b.logoV) return Promise.resolve();
-    return APP.api('logos').then(r => { APP.state.logos = r.logos; APP.save('logos', { v: r.v, logos: r.logos }); }).catch(() => {});
+    return APP.api('logos').then(r => { APP.state.logos = r.logos; APP.save('logos', { v: r.v, logos: r.logos }); APP.fixLogos(); }).catch(() => {});
   };
   // On the commissioner's device: logos that are links to pictures become small icons kept in the league (so ESPN's own
   // pictures, and sites that block other sites, show for everyone). Runs quietly in the background.
@@ -1687,6 +1903,7 @@ window.LH_CONFIG = {"api":"","product":{"id":"leaguehub","name":"League Hub","sh
     const s = b && b.settings ? b.settings : { brand: { color: (C.product || {}).color || '#ffb612', theme: 'auto', textSize: 'normal' } };
     const theme = p.theme || s.brand.theme || 'auto';
     if (theme === 'auto') root.removeAttribute('data-theme'); else root.setAttribute('data-theme', theme);
+    if (APP.swapLogos) APP.swapLogos();
     root.setAttribute('data-size', p.textSize || s.brand.textSize || 'normal');
     const dark = theme === 'dark' || (theme === 'auto' && !(window.matchMedia && matchMedia('(prefers-color-scheme: light)').matches));
     const color = s.brand.color || '#ffb612', bg = dark ? '#161c23' : '#eef1f4';
@@ -1734,12 +1951,19 @@ window.LH_CONFIG = {"api":"","product":{"id":"leaguehub","name":"League Hub","sh
   // Phones: a tab bar at the bottom. Computers: the same pages in the header (no bottom bar), like the league site.
   const TABS = [['home', 'This Week', 'week'], ['team', 'My Team', 'team'], ['players', 'Players', 'players'], ['standings', 'Standings', 'standings'], ['more', 'More', 'more']];
   const DESK = [['home', 'This Week'], ['team', 'My Team'], ['players', 'Players'], ['standings', 'Standings'], ['messages', 'Messages'], ['more', 'More']];
-  const OPEN = { login: 1, join: 1, forgot: 1, setup: 1, connect: 1, install: 1 };
+  const OPEN = { login: 1, join: 1, forgot: 1, setup: 1, connect: 1, install: 1, board: 1 };
   APP.MORE = ['more', 'trades', 'draft', 'activity', 'money', 'settings', 'commish', 'install', 'history', 'rules', 'keepers', 'league'];
-  const SECTION = { m: 'home', teamview: 'standings', points: 'standings', playoffs: 'standings' };
+  const SECTION = { m: 'home', teamview: 'standings', points: 'standings', playoffs: 'standings', claims: 'team' };
   APP.route = () => { const h = location.hash.replace(/^#/, ''); const parts = h.split('/'); return { name: parts[0] || 'home', args: parts.slice(1).map(decodeURIComponent) }; };
   APP.go = (hash) => { if (location.hash === hash) APP.render(); else location.hash = hash; };
-  window.addEventListener('hashchange', () => { APP.closeDialog && APP.closeDialog(); APP.closeCard && APP.closeCard(); APP.render(); window.scrollTo(0, 0); });
+  // A new page starts at the top; switching between the standings' divisions stays where you are
+  let lastPage = APP.route().name;
+  window.addEventListener('hashchange', () => {
+    APP.closeDialog && APP.closeDialog(); APP.closeCard && APP.closeCard(); APP.render();
+    const page = APP.route().name;
+    if (!(page === 'standings' && lastPage === 'standings')) window.scrollTo(0, 0);
+    lastPage = page;
+  });
   // Things a page does once it's on screen (the Top Scores strip starts moving, long lines get fitted…)
   APP.after = [];
   APP.onScreen = (fn) => { APP.after.push(fn); };
@@ -1748,11 +1972,19 @@ window.LH_CONFIG = {"api":"","product":{"id":"leaguehub","name":"League Hub","sh
     const b = APP.state.boot, r = APP.route();
     APP.applyLook();
     const el = document.getElementById('app');
-    const show = (html, tab) => { APP.after = APP.after || []; el.innerHTML = APP.frame(html, tab); const list = APP.after; APP.after = []; list.forEach(f => { try { f(); } catch (e) { console.error(e); } }); if (APP.fitAll) APP.fitAll(); };
+    // what's being typed survives a redraw (a pick arriving while someone searches, a score update…)
+    const typing = (() => { const a = document.activeElement; if (!a || !/^(INPUT|TEXTAREA)$/.test(a.tagName) || !a.name || /checkbox|radio/.test(a.type)) return null; const f = a.form && a.form.getAttribute('data-form'); return { f, name: a.name, value: a.value, s: a.selectionStart, e: a.selectionEnd }; })();
+    const show = (html, tab) => {
+      APP.after = APP.after || []; el.innerHTML = APP.frame(html, tab); const list = APP.after; APP.after = []; list.forEach(f => { try { f(); } catch (e) { console.error(e); } }); if (APP.fitAll) APP.fitAll();
+      if (typing) { const box = el.querySelector((typing.f ? 'form[data-form="' + typing.f + '"] ' : '') + '[name="' + typing.name + '"]'); if (box) { box.value = typing.value; try { box.focus({ preventScroll: true }); box.setSelectionRange(typing.s, typing.e); } catch (e) {} } }
+    };
     const qsSetup = APP.param('setup');
     if (qsSetup && r.name !== 'setup') { location.hash = '#setup/' + qsSetup; return; }
     APP.after = [];
     if (!APP.apiUrl() && r.name !== 'setup') return show(APP.views.connect());
+    // the draft's TV board: the whole screen, no header or tabs, nobody signed in
+    if (r.name === 'board') { document.body.classList.add('tv-on'); el.innerHTML = b ? APP.views.board() : '<div class="tv"><div class="loading"><span class="spin"></span>Loading the league…</div></div>'; if (APP.fitAll) APP.fitAll(); return; }
+    document.body.classList.remove('tv-on');
     if (!b && !OPEN[r.name]) return show(APP.state.err ? '<div class="err">' + U.esc(APP.state.err) + '</div><button class="btn gold" data-act="reload">Try Again</button>' : '<div class="loading"><span class="spin"></span>Loading the league…</div>');
     if (b && b.setup && r.name !== 'setup') return show(APP.title('Almost Ready') + '<p class="sub intro">This league hasn’t been created yet. In the spreadsheet, click League, then Set Up, to create it.</p>');
     if (!APP.state.token && !OPEN[r.name]) return show(APP.views.login());
@@ -1903,7 +2135,11 @@ window.LH_CONFIG = {"api":"","product":{"id":"leaguehub","name":"League Hub","sh
     lock: '<rect x="5" y="11" width="14" height="10" rx="2" fill="currentColor"/><path d="M8 11V8a4 4 0 0 1 8 0v3" ' + S + '/>',
     up: '<path d="M6 15l6-6 6 6" ' + S + ' stroke-width="2.4"/>',
     down: '<path d="M6 9l6 6 6-6" ' + S + ' stroke-width="2.4"/>',
-    send: '<path d="M4 12l16-8-6 16-3-7z" ' + S + '/>'
+    send: '<path d="M4 12l16-8-6 16-3-7z" ' + S + '/>',
+    check: '<circle cx="12" cy="12" r="9" ' + S + '/><path d="M8 12.5l2.6 2.6L16 9.5" ' + S + '/>',
+    info: '<circle cx="12" cy="12" r="9" ' + S + '/><path d="M12 11v5M12 7.6v.01" ' + S + ' stroke-width="2.4"/>',
+    clear: '<circle cx="12" cy="12" r="10" fill="currentColor"/><path d="M8.5 8.5l7 7M15.5 8.5l-7 7" fill="none" stroke="var(--panel)" stroke-width="2.2" stroke-linecap="round"/>',
+    tv: '<rect x="3" y="5" width="18" height="12" rx="2" ' + S + '/><path d="M8 21h8M12 17v4" ' + S + '/>'
   };
   APP.icon = (n, cls) => '<svg viewBox="0 0 24 24" aria-hidden="true"' + (cls ? ' class="' + cls + '"' : '') + '>' + (I[n] || '') + '</svg>';
   APP.back = (href, label) => '<a class="back" href="' + href + '">' + APP.icon('back') + esc(label) + '</a>';
@@ -1928,15 +2164,21 @@ window.LH_CONFIG = {"api":"","product":{"id":"leaguehub","name":"League Hub","sh
   };
 
   // ---- Messages and dialogs
-  APP.toast = (msg) => {
+  // A message that slides up from the bottom (above the tabs): wide enough to read, left-aligned, with an icon.
+  // It stays longer when it says more; tapping it closes it.
+  APP.toast = (msg, kind) => {
     document.querySelectorAll('.toast').forEach(t => t.remove());
-    const t = document.createElement('div'); t.className = 'toast'; t.setAttribute('role', 'status'); t.textContent = msg;
-    document.body.appendChild(t); setTimeout(() => t.remove(), 3500);
+    const text = String(msg || ''), bad = kind === 'error' || (!kind && /n’t|not |can’t|isn’t|wasn’t|couldn’t|only |already|too many|try again|stays put|until next week/i.test(text));
+    const t = document.createElement('div'); t.className = 'toast' + (bad ? ' warn' : ''); t.setAttribute('role', bad ? 'alert' : 'status');
+    t.innerHTML = APP.icon(bad ? 'info' : 'check', 'ti') + '<span>' + esc(text) + '</span>';
+    t.addEventListener('click', () => t.remove());
+    document.body.appendChild(t);
+    setTimeout(() => t.remove(), Math.min(9000, 3200 + text.length * 45));
   };
   APP.dialog = (title, body, opts) => {
     APP.closeDialog();
     const d = document.createElement('div'); d.id = 'dlg';
-    d.innerHTML = '<div class="dlg-bg" data-act="closeDialog"></div><div class="dlg" role="dialog" aria-modal="true" aria-label="' + esc(title) + '" tabindex="-1">' +
+    d.innerHTML = '<div class="dlg-bg" data-act="closeDialog"></div><div class="dlg' + (opts && opts.cls ? ' ' + opts.cls : '') + '" role="dialog" aria-modal="true" aria-label="' + esc(title) + '" tabindex="-1">' +
       '<button class="pc-x" type="button" data-act="closeDialog" aria-label="Close">' + APP.icon('close') + '</button><h2>' + esc(title) + '</h2>' + body + '</div>';
     document.body.appendChild(d); document.body.style.overflow = 'hidden';
     const f = d.querySelector('input:not([type=hidden]),select,textarea');
@@ -1968,25 +2210,130 @@ window.LH_CONFIG = {"api":"","product":{"id":"leaguehub","name":"League Hub","sh
     const initials = '<span class="' + c + ' tlx" aria-hidden="true">' + esc(B.initials(t.name)) + '</span>';
     if (!lg) return cls === 'xs' ? '' : initials;
     let src = '';
-    if (lg.type === 'stored') src = (APP.state.logos || {})[t.id] || '';
+    if (lg.type === 'stored') src = darkSrc(t.id, (APP.state.logos || {})[t.id] || '');
     else src = B.dataUrl(lg, s.brand.color);
     if (!src) return cls === 'xs' ? '' : initials;
     const fb = cls === 'xs' ? 'this.remove()' : 'var s=document.createElement(\'span\');s.className=\'' + c + ' tlx\';s.setAttribute(\'aria-hidden\',\'true\');s.textContent=this.getAttribute(\'data-i\');this.replaceWith(s)';
-    return '<img class="' + c + '" src="' + esc(src) + '" alt="" loading="lazy" data-i="' + esc(B.initials(t.name)) + '" onerror="' + fb + '">';
+    return '<img class="' + c + '" src="' + esc(src) + '" alt="" loading="lazy" data-i="' + esc(B.initials(t.name)) + '"' + (lg.type === 'stored' ? ' data-lg="' + esc(t.id) + '"' : '') + ' onerror="' + fb + '">';
   };
+  // ---- Logos on a plain white square: in dark mode the white square would stand out, so it comes out. The near-white
+  // reached from the logo's edges turns clear, and the light pixels at the logo's own edge keep only the part that
+  // isn't white. Only logos whose edges are nearly all white change, and only if what's left shows up on a dark page.
+  // Kept on this device, so the right one shows at once.
+  const DARK_KEY = 'lh_logos_dark_v1', sig = (src) => src.length + ':' + src.slice(-48), darkDone = {};
+  let darkSaved = {};
+  try { darkSaved = JSON.parse(localStorage.getItem(DARK_KEY) || '{}') || {}; } catch (e) { darkSaved = {}; }
+  APP.isDark = () => { const t = document.documentElement.getAttribute('data-theme'); return t ? t === 'dark' : !(window.matchMedia && matchMedia('(prefers-color-scheme: light)').matches); };
+  const darkSrc = (id, src) => { if (!src || !APP.isDark()) return src; const d = darkDone[id] || darkSaved[id]; return d && d.sig === sig(src) && d.url ? d.url : src; };
+  const unwhite = (src, cb) => {
+    const img = new Image();
+    img.onload = () => {
+      let out = '';
+      try {
+        const N = 128, cv = document.createElement('canvas'); cv.width = cv.height = N;
+        const cx = cv.getContext('2d');
+        cx.drawImage(img, 0, 0, N, N);
+        const im = cx.getImageData(0, 0, N, N), a = im.data;
+        const light = (q, t) => a[q + 3] > 128 && a[q] >= t && a[q + 1] >= t && a[q + 2] >= t;
+        const edge = [];
+        for (let k = 0; k < N; k++) edge.push(k, (N - 1) * N + k, k * N, k * N + N - 1);
+        if (edge.filter(e => light(e * 4, 236)).length / edge.length >= 0.7) {
+          const bg = new Uint8Array(N * N), st = edge.slice();
+          let cut = 0;
+          while (st.length) {
+            const p = st.pop(); if (bg[p] || !light(p * 4, 250)) continue;
+            bg[p] = 1; cut++;
+            const x = p % N, y = (p / N) | 0;
+            if (x) st.push(p - 1); if (x < N - 1) st.push(p + 1); if (y) st.push(p - N); if (y < N - 1) st.push(p + N);
+          }
+          for (let p = 0; p < N * N; p++) {
+            const q = p * 4, x = p % N, y = (p / N) | 0;
+            if (bg[p]) { a[q + 3] = 0; continue; }
+            if (!((x && bg[p - 1]) || (x < N - 1 && bg[p + 1]) || (y && bg[p - N]) || (y < N - 1 && bg[p + N])) || !light(q, 150)) continue;
+            const al = Math.min(1, 1.6 * Math.max(255 - a[q], 255 - a[q + 1], 255 - a[q + 2]) / 255);
+            for (let i = 0; i < 3; i++) a[q + i] = Math.max(0, Math.min(255, Math.round((a[q + i] - (1 - al) * 255) / Math.max(al, 0.01))));
+            a[q + 3] = Math.round(a[q + 3] * al);
+          }
+          let vis = 0, tot = 0;
+          for (let p = 0; p < N * N; p++) { const q = p * 4; if (a[q + 3] < 128) continue; tot++; if (0.2126 * a[q] + 0.7152 * a[q + 1] + 0.0722 * a[q + 2] > 70) vis++; }
+          if (cut > N * N * 0.08 && tot && vis / tot > 0.3) { cx.putImageData(im, 0, 0); out = cv.toDataURL('image/png'); }
+        }
+      } catch (e) { out = ''; }
+      cb(out);
+    };
+    img.onerror = () => cb('');
+    img.src = src;
+  };
+  APP.fixLogos = () => Object.keys(APP.state.logos || {}).forEach(id => {
+    const src = APP.state.logos[id], sg = src && sig(src);
+    if (!src || (darkDone[id] && darkDone[id].sig === sg)) return;
+    darkDone[id] = { sig: sg, url: '' };
+    unwhite(src, url => {
+      darkDone[id] = { sig: sg, url };
+      try { const keep = {}; Object.keys(darkDone).forEach(k => { if (darkDone[k].url) keep[k] = darkDone[k]; }); localStorage.setItem(DARK_KEY, JSON.stringify(keep)); } catch (e) {}
+      APP.swapLogos();
+    });
+  });
+  // Every team logo on the page shows the right picture for light or dark mode
+  APP.swapLogos = () => {
+    document.querySelectorAll('img[data-lg]').forEach(im => {
+      const id = im.getAttribute('data-lg'), u = darkSrc(id, (APP.state.logos || {})[id] || '');
+      if (u && im.getAttribute('src') !== u) im.setAttribute('src', u);
+    });
+    document.querySelectorAll('img[data-nfl]').forEach(im => { const u = APP.nflSrc(im.getAttribute('data-nfl')); if (im.getAttribute('src') !== u) im.setAttribute('src', u); });
+  };
+  if (window.matchMedia) { const mq = matchMedia('(prefers-color-scheme: light)'); if (mq.addEventListener) mq.addEventListener('change', () => APP.swapLogos()); }
   APP.mname = (n) => esc(n || '');
   APP.mgr = (team) => { const t = APP.team(team); return t.manager ? '<div class="mg">' + esc(t.manager) + '</div>' : ''; };
   APP.manager = APP.mgr;
   APP.teamCell = (team, cls) => '<div class="tw">' + APP.logo(team, cls || 'sm') + '<div><div class="tn">' + esc(APP.team(team).name) + '</div>' + APP.mgr(team) + '</div></div>';
 
   // ---- Players
-  APP.player = (id) => (APP.state.boot.players || {})[id] || (APP.state.extraPlayers && APP.state.extraPlayers[id]) || { n: 'Player ' + id, pos: '', tm: '' };
+  APP.player = (id) => (APP.state.boot.players || {})[id] || (APP.state.extraPlayers && APP.state.extraPlayers[id]) || ((APP.state.me || {}).players || {})[id] || { n: 'Player ' + id, pos: '', tm: '' };
+  // The same, with its id (for pictures)
+  APP.playerWithId = (id) => Object.assign({ id: Number(id) }, APP.player(id));
   APP.pos = (pos) => LH.settings.posLabel(APP.settings(), pos);
   APP.slot = (key) => LH.settings.slotLabel(APP.settings(), key);
   APP.isDef = (p) => p && (p.pos === 'DST' || p.pos === 'DEF' || /D\/ST$/.test(String(p.n || '')));
   const INJ = { O: 'Out', D: 'Doubtful', Q: 'Questionable', IR: 'Injured Reserve', SSPD: 'Suspended', DTD: 'Day to Day' };
-  APP.injTag = (inj) => inj ? '<span class="inj' + (inj === 'Q' || inj === 'DTD' ? ' q' : '') + '" title="' + esc(INJ[inj] || inj) + '">' + esc(inj) + '</span>' : '';
+  // Every injury tag is red (Q, D, O, IR, SSPD alike)
+  APP.injTag = (inj) => inj ? '<span class="inj" title="' + esc(INJ[inj] || inj) + '">' + esc(inj === 'SSPD' ? 'SUSP' : inj) + '</span>' : '';
+  // A player's picture in a round frame (his NFL team's logo for a defense); ESPN's pictures have no background
+  // big: true for the player card's picture, 'xl' for the TV pick pop-up's
+  APP.photoUrl = (p, big) => {
+    if (!p) return '';
+    const xl = big === 'xl';
+    if (APP.isDef(p)) return p.tm ? APP.nflSrc(p.tm, xl ? 300 : big ? 152 : 80) : '';
+    return Number(p.id) > 0 ? 'https://a.espncdn.com/combiner/i?img=/i/headshots/nfl/players/full/' + Number(p.id) + '.png&w=' + (xl ? 350 : big ? 208 : 110) + '&h=' + (xl ? 254 : big ? 152 : 80) : '';
+  };
+  APP.photo = (p, cls, big) => { const u = APP.photoUrl(p, big); return '<span class="phc' + (APP.isDef(p) ? ' def' : '') + (cls ? ' ' + cls : '') + '" aria-hidden="true">' + (u ? '<img src="' + esc(u) + '" alt="" loading="lazy" referrerpolicy="no-referrer" onerror="this.remove()">' : '') + '</span>'; };
+  // An NFL team's logo from ESPN's image server (ESPN's dark-page versions in dark mode, so the Giants and Jets show up)
+  APP.nflSrc = (tm, px) => 'https://a.espncdn.com/combiner/i?img=/i/teamlogos/nfl/' + (APP.isDark() ? '500-dark' : '500') + '/' + String(tm).toLowerCase() + '.png&w=' + (px || 40) + '&h=' + (px || 40);
+  // The small one after a player's name
+  APP.nflLogo = (tm, cls) => { if (!tm || tm === 'FA') return ''; return '<img class="nfl' + (cls ? ' ' + cls : '') + '" src="' + esc(APP.nflSrc(tm)) + '" data-nfl="' + esc(tm) + '" alt="' + esc(tm) + '" title="' + esc(tm) + '" loading="lazy" referrerpolicy="no-referrer" onerror="this.remove()">'; };
   APP.injName = (inj) => INJ[inj] || inj;
+  APP.injShort = (inj) => inj === 'SSPD' ? 'SUSP' : inj;
+  // A player's injury report from ESPN (status, injury, estimated return), read straight from ESPN by the browser
+  const injAsk = {};
+  APP.injuryReport = (id) => injAsk[id] || (injAsk[id] = fetch('https://site.api.espn.com/apis/common/v3/sports/football/nfl/athletes/' + Number(id))
+    .then(r => r.ok ? r.json() : null).then(d => {
+      const i = d && d.athlete && (d.athlete.injuries || [])[0], x = (i && i.details) || {};
+      return i && i.status && i.status !== 'Active' ? { status: i.status, type: x.type && x.type !== 'Not Specified' ? x.type : '', back: x.returnDate || '' } : null;
+    }).catch(() => null));
+  // A player's season so far: ESPN's actual stats added up, in this league's scoring, and his average a game
+  const seaAsk = {};
+  APP.seasonLine = (id) => {
+    if (seaAsk[id]) return seaAsk[id];
+    const s = APP.settings(), yr = Number(s.league.season);
+    const filter = { filterIds: { value: [Number(id)] }, filterStatsForSourceIds: { value: [0] }, filterStatsForSplitTypeIds: { value: [0] }, filterStatsForExternalIds: { value: [yr] } };
+    return (seaAsk[id] = fetch('https://lm-api-reads.fantasy.espn.com/apis/v3/games/ffl/seasons/' + yr + '/players?view=kona_player_info', { headers: { 'X-Fantasy-Filter': JSON.stringify(filter) } })
+      .then(r => r.ok ? r.json() : null).then(d => {
+        const x = (d || [])[0], st = x && (x.stats || []).filter(z => Number(z.statSourceId) === 0 && Number(z.statSplitTypeId) === 0 && Number(z.seasonId) === yr)[0];
+        if (!st || !st.stats) return null;
+        const pts = LH.scoring.points(st.stats, s.scoring.items), gp = Number(st.stats[210]) || 0;
+        return { sp: pts, sa: gp ? U.round(pts / gp, 2) : null };
+      }).catch(() => null));
+  };
   APP.short = (n, pos) => { n = String(n || ''); if (pos === 'DST') return n.replace(/\s*D\/ST$/, ''); const p = n.split(' '); return p.length > 1 ? p[0].charAt(0) + '. ' + p.slice(1).join(' ') : n; };
   // The player's NFL game this week, like the league site: { o: '@JAX', t: 'Sun 1:00 PM', s: 'pre'|'in'|'post', d: 'Q3 4:12', sc: [17, 24] }, 'BYE', or null
   APP.nflGame = (tm) => {
@@ -1997,13 +2344,14 @@ window.LH_CONFIG = {"api":"","product":{"id":"leaguehub","name":"League Hub","sh
     return { o: (g.home ? 'vs ' : '@') + g.opp, t: U.when(g.at), s: g.s, d: g.s === 'post' && !g.d ? 'Final' : g.d, sc: g.sc };
   };
   const units = (list, sep) => list.filter(Boolean).map(u => '<span class="nw">' + esc(u) + '</span>').join(sep);
-  // "@JAX Sun 1:00 PM" before the game, "@JAX 17-24 Q3 4:12" during it, "@JAX 17-24 Final" after it
+  // "Sun 1:00 PM @JAX" before the game, "17-24 Q3 4:12 @JAX" during it, "17-24 Final @JAX" after it (his team's
+  // score first)
   APP.gameLine = (g) => {
     if (typeof g === 'string' && g !== 'BYE') g = APP.nflGame(g);
     if (!g || g === 'BYE') return g ? 'Bye' : '';
-    if (g.s === 'pre') return units([g.o, g.t], ' ');
+    if (g.s === 'pre') return units([g.t, g.o], ' ');
     const score = g.sc && (g.s === 'in' || /^Final/.test(g.d || '')) ? g.sc[0] + '-' + g.sc[1] : '';
-    return units([g.o, score, g.d], ' ');
+    return units([score, g.d, g.o], ' ');
   };
   // The stat line once a player has played: QB "245 YDS, 2 TD, 1 INT"; RB/WR/TE "82 YDS, 1 TD"; K "3/3 FG, 2/2 XP"; DEF "245 YA, 2 SACK, 1 INT"
   APP.statLine = (pos, x) => {
@@ -2018,7 +2366,10 @@ window.LH_CONFIG = {"api":"","product":{"id":"leaguehub","name":"League Hub","sh
     return units(out, ', ');
   };
   // Under a player's points: his projection before the game, the live projection during it, "Final" after it
-  APP.projLine = (p) => p.started ? (Number(p.r) > 0 ? 'Projected ' + APP.pts(LH.live.player(p)) : 'Final') : 'Projected ' + APP.pts(p.p || 0);
+  APP.projNum = (p) => p.started && Number(p.r) > 0 ? LH.live.player(p) : U.num(p.p);
+  // Joins a line's pieces with commas, but never right after a period ("Sam T. 4-7, 9th", not "Sam T., 4-7, 9th")
+  APP.joinLine = (parts) => parts.filter(Boolean).reduce((out, x, i) => out + (i ? (/\.$/.test(out) ? ' ' : ', ') : '') + x, '');
+  APP.projLine = (p) => p.started ? (Number(p.r) > 0 ? 'Proj. ' + APP.pts(LH.live.player(p)) : 'Final') : 'Proj. ' + APP.pts(p.p || 0);
 })();
 
 ;
@@ -2055,16 +2406,23 @@ window.LH_CONFIG = {"api":"","product":{"id":"leaguehub","name":"League Hub","sh
     if (isDone(A) && isDone(B)) { const ra = A.actual > B.actual ? 'win' : A.actual < B.actual ? 'lose' : 'tie'; return [ra, ra === 'win' ? 'lose' : ra === 'lose' ? 'win' : 'tie', true]; }
     return [A.proj > B.proj ? 'fav' : '', B.proj > A.proj ? 'fav' : '', false];
   };
-  const noteFor = (sc, r) => r === 'win' ? 'Win' : r === 'lose' ? 'Loss' : r === 'tie' ? 'Tie' : isDone(sc) ? 'Final' : 'Projected ' + APP.pts(sc.proj);
+  // A green up arrow (or red down arrow) beside a team's projection when its starters, as played so far, are 10 or
+  // more points above (or below) the projections they started the week with. Lineup changes don't move it: each
+  // starter is compared with his own original projection.
+  const liveOf = (p) => { const g = APP.nflGame(p.tm); if (g && g !== 'BYE' ? g.s === 'post' : p.started && Number(p.r) === 0) return U.num(p.a); return (g && g !== 'BYE' ? g.s === 'in' : p.started && Number(p.r) > 0) ? V.player(p) : U.num(p.p); };
+  APP.trendOf = (sc) => (sc && sc.starters || []).filter(p => p && p.id).reduce((t, p) => t + liveOf(p) - U.num(p.p), 0);
+  APP.trend = (sc) => { const d = APP.trendOf(sc); return d >= 10 ? '<span class="trend up" title="' + APP.pts(d) + ' above the starters’ projections">▲</span>' : d <= -10 ? '<span class="trend down" title="' + APP.pts(-d) + ' below the starters’ projections">▼</span>' : ''; };
+  const noteFor = (sc, r) => r === 'win' ? 'Win' : r === 'lose' ? 'Loss' : r === 'tie' ? 'Tie' : isDone(sc) ? 'Final' : 'Proj. ' + APP.pts(sc.proj);
+  const noteHtml = (sc, r) => esc(noteFor(sc, r)) + (/^(win|lose|tie)$/.test(r) || isDone(sc) ? '' : APP.trend(sc));
   const gameLabel = (g) => g.kind && g.kind !== 'regular' ? (g.kind === 'bracket' && g.round ? g.round : KIND[g.kind] || g.round || '') : '';
   const colorOf = (g) => COLORS[Math.max(0, ordered().indexOf(g)) % COLORS.length];
 
   // ---- This Week
-  // One team's line in a matchup: its logo, its name over the manager, and its score over Projected (or the result)
+  // One team's line in a matchup: its logo, its name over the manager, and its score over its projection (or the result)
   const sideRow = (id, sc, res) => {
     const t = APP.team(id);
     return '<div class="side ' + res + '">' + APP.logo(id) + '<div class="who"><div class="tn">' + esc(t.name) + '</div><div class="mg">' + (esc(t.manager) || NBSP) + '</div></div>' +
-      '<div class="pts"><div class="score">' + APP.pts(sc.actual) + '</div><div class="note">' + esc(noteFor(sc, res)) + '</div></div></div>';
+      '<div class="pts"><div class="score">' + APP.pts(sc.actual) + '</div><div class="note">' + noteHtml(sc, res) + '</div></div></div>';
   };
   const matchCard = (g) => {
     const A = score(g.a), B = score(g.b), r = results(A, B), k = gameLabel(g);
@@ -2120,7 +2478,7 @@ window.LH_CONFIG = {"api":"","product":{"id":"leaguehub","name":"League Hub","sh
     const order = ids.slice().sort((x, y) => all ? score(y).actual - score(x).actual : score(y).proj - score(x).proj);
     const copy = (hidden) => order.map((id, i) => '<a class="tk" draggable="false" href="#m/' + esc(id) + '"' + (hidden ? ' tabindex="-1" aria-hidden="true"' : '') + '>' +
       '<span class="tk-r">' + (i + 1) + '.</span><span class="tk-n">' + APP.logo(id, 'xs') + esc(APP.team(id).name) + '</span><span class="tk-s"><b>' + APP.pts(score(id).actual) + '</b>' +
-      (isDone(score(id)) ? '' : ' (Projected: ' + APP.pts(score(id).proj) + ')') + '</span></a>').join('');
+      (isDone(score(id)) ? '' : ' (Proj: ' + APP.pts(score(id).proj) + APP.trend(score(id)) + ')') + '</span></a>').join('');
     APP.onScreen(APP.tickerStart);
     return APP.section('Top Scores', all ? 'Sorted by score' : 'Sorted by projection') + '<div class="card ticker" id="ticker"><div class="tk-track">' + copy(false) + copy(true) + '</div></div>';
   };
@@ -2214,12 +2572,12 @@ window.LH_CONFIG = {"api":"","product":{"id":"leaguehub","name":"League Hub","sh
     if (!p || !p.id) return { who: '<div class="pl none ' + sideCls + '"><div class="pn">Empty</div><div class="pg">' + NBSP + '</div><div class="ps">' + NBSP + '</div></div>',
       pts: '<div class="pp ' + sideCls + '"><b class="dash">–</b><small>' + NBSP + '</small></div>' };
     const g = gameOf(p), line = APP.gameLine(g), stats = p.started ? APP.statLine(p.pos, p.sa) : '';
-    const meta = [APP.pos(p.pos), p.tm].filter(Boolean).join(', ');
     const cls = sideCls + (doneOf(p, g) ? ' done' : '');
     const i = APP.PCARDS.push({ id: p.id, p, team }) - 1;
+    // the name, then his NFL team's logo, then any injury tag; the position is already in the middle column
     return {
-      who: '<div class="pl ' + cls + '" data-pc="' + i + '" role="button" tabindex="0" aria-label="' + esc(p.n) + ': player details"><div class="pn">' + esc(APP.short(p.n, p.pos)) + (p.inj ? '<span class="inj">' + esc(p.inj) + '</span>' : '') + '</div>' +
-        '<div class="pg' + (g && g.s === 'in' ? ' on' : '') + '">' + ((esc(meta) + (line ? (meta ? ' ' : '') + line : '')) || NBSP) + '</div><div class="ps">' + (stats || '–') + '</div></div>',
+      who: '<div class="pl ' + cls + '" data-pc="' + i + '" role="button" tabindex="0" aria-label="' + esc(p.n) + ': player details"><div class="pn"><span class="pnn">' + esc(APP.short(p.n, p.pos)) + '</span>' + APP.nflLogo(p.tm) + APP.injTag(p.inj) + '</div>' +
+        '<div class="pg' + (g && g.s === 'in' ? ' on' : '') + '">' + (line || NBSP) + '</div><div class="ps">' + (stats || '–') + '</div></div>',
       pts: '<div class="pp ' + cls + '" data-pc="' + i + '">' + (p.started ? '<b>' + APP.pts(p.a) + '</b>' : '<b class="dash">–</b>') + '<small>' + APP.pts(projOf(p, g)) + '</small></div>'
     };
   };
@@ -2252,12 +2610,11 @@ window.LH_CONFIG = {"api":"","product":{"id":"leaguehub","name":"League Hub","sh
     APP.state.title = APP.team(g.a).name + ' vs ' + APP.team(g.b).name;
     APP.PCARDS = [];
     const head = (id, sc, res, cls) => '<div class="mh-side ' + cls + ' ' + res + '"><div class="mh-top">' + APP.logo(id) + '<div class="mh-score">' + APP.pts(sc.actual) + '</div></div>' +
-      '<div class="tn">' + esc(APP.team(id).name) + '</div><div class="mg">' + (esc([APP.team(id).manager, record(id)].filter(Boolean).join(' ')) || NBSP) + '</div><div class="note">' + esc(noteFor(sc, res)) + '</div></div>';
+      '<div class="tn">' + esc(APP.team(id).name) + '</div><div class="mg">' + (esc([APP.team(id).manager, record(id)].filter(Boolean).join(' ')) || NBSP) + '</div><div class="note">' + noteHtml(sc, res) + '</div></div>';
     let html = APP.back('#home', 'This Week') + '<div class="card mh" style="--mc:' + colorOf(g) + '">' + (gameLabel(g) ? '<div class="mh-k">' + esc(gameLabel(g)) + ' (Week ' + wk + ')</div>' : '') + '<div class="mh-grid">' + head(g.a, A, r[0], 'L') + head(g.b, B, r[1], 'R') + '</div>';
     if (APP.settings().display.winProb && (A.starters.length || B.starters.length)) {
       const pa = V.shownPct(APP.winProb(A, B), r[2]), fa = pa > 50 ? ' class="fav"' : '', fb = pa < 50 ? ' class="fav"' : '';
-      html += '<div class="wp"><b' + fa + '>' + pa + '%</b><div class="wpbar" role="img" aria-label="Win probability ' + pa + ' to ' + (100 - pa) + ' percent"><i' + fa + ' style="width:' + pa + '%"></i><i' + fb + ' style="width:' + (100 - pa) + '%"></i></div><b' + fb + '>' + (100 - pa) + '%</b></div>' +
-        '<div class="wpl">Win Probability</div>';
+      html += '<div class="wpl">Win Probability</div><div class="wp"><b' + fa + '>' + pa + '%</b><div class="wpbar" role="img" aria-label="Win probability ' + pa + ' to ' + (100 - pa) + ' percent"><i' + fa + ' style="width:' + pa + '%"></i><i' + fb + ' style="width:' + (100 - pa) + '%"></i></div><b' + fb + '>' + (100 - pa) + '%</b></div>';
     }
     html += '</div>';
     if (A.bestBall) html += '<div class="notice" style="margin-top:12px">Your bench counts this week. Players move between starter and bench by their projection, and at the end the best possible lineup counts.</div>';
@@ -2270,10 +2627,6 @@ window.LH_CONFIG = {"api":"","product":{"id":"leaguehub","name":"League Hub","sh
   };
 
   // ---- Player card (click a player anywhere)
-  const photoUrl = (p) => {
-    const img = APP.isDef(p) ? (p.tm ? 'teamlogos/nfl/500/' + String(p.tm).toLowerCase() + '.png&w=152&h=152' : '') : Number(p.id) > 0 ? 'headshots/nfl/players/full/' + Number(p.id) + '.png&w=208&h=152' : '';
-    return img ? 'https://a.espncdn.com/combiner/i?img=/i/' + img : '';
-  };
   const plain = (n) => { n = Math.round(U.num(n) * 100) / 100; return (n < 0 ? '−' : '') + Math.abs(n).toLocaleString('en-US', { maximumFractionDigits: 2 }); };
   APP.findPlayer = (id) => {
     const b = APP.state.boot;
@@ -2288,9 +2641,12 @@ window.LH_CONFIG = {"api":"","product":{"id":"leaguehub","name":"League Hub","sh
     const b = APP.state.boot, s = APP.settings(), g = gameOf(p), def = APP.isDef(p), wk = b.week.shown || b.week.current || '';
     const meta = [p.j ? '#' + p.j : '', APP.pos(p.pos), NFL[p.tm] || p.tm].filter(Boolean).join(', ');
     const team = p.team ? APP.team(p.team).name + (p.bench ? ', Bench' : '') : (b.waivers || {})[p.id] ? 'On waivers until ' + U.when(b.waivers[p.id]) : 'Free agent';
+    // one row of small tiles: this week, the projection, the bye week, and the season so far (from ESPN)
+    const sea = (APP.state.pseason || {})[p.id], bye = ((b.nfl || {}).byes || {})[p.tm];
     const tiles = [['Week ' + wk, p.started ? APP.pts(p.a) : '–'], ['Projected', APP.pts(projOf(p, g))]];
-    const bye = ((b.nfl || {}).byes || {})[p.tm]; if (bye) tiles.push(['Bye Week', esc(bye)]);
-    const game = g === 'BYE' ? 'Bye Week' : APP.gameLine(g), stats = p.started ? APP.statLine(p.pos, p.sa) : '', photo = photoUrl(p);
+    if (bye) tiles.push(['Bye Week', esc(bye)]);
+    tiles.push([esc(s.league.season) + ' Points', sea ? APP.pts(sea.sp) : '–'], ['Average', sea && sea.sa != null ? APP.pts(sea.sa) : '–']);
+    const game = g === 'BYE' ? 'Bye Week' : APP.gameLine(g), stats = p.started ? APP.statLine(p.pos, p.sa) : '', photo = APP.photoUrl(p, true);
     const list = LH.scoring.breakdown(p.sa, s.scoring.items) || [];
     const trs = list.map(r => '<tr><td>' + esc(LH.scoring.label(r[0])) + '</td><td class="num">' + (r[1] ? plain(r[2] / r[1]) : '–') + '</td><td class="num">' + plain(r[1]) + '</td>' +
       '<td class="num' + (r[2] < 0 ? ' neg' : '') + '">' + (r[2] < 0 ? '−' + APP.pts(-r[2]) : APP.pts(r[2])) + '</td></tr>').join('');
@@ -2302,11 +2658,31 @@ window.LH_CONFIG = {"api":"","product":{"id":"leaguehub","name":"League Hub","sh
     return '<div class="pc-bg" data-pc-close></div><div class="pc" role="dialog" aria-modal="true" aria-labelledby="pc-name" tabindex="-1">' +
       '<button type="button" class="pc-x" data-pc-close aria-label="Close">' + APP.icon('close') + '</button>' +
       '<div class="pc-hd">' + (photo ? '<img src="' + esc(photo) + '" alt="" referrerpolicy="no-referrer" onerror="this.remove()">' : '') +
-      '<div class="pc-hi"><div class="pc-n" id="pc-name">' + esc(def ? APP.short(p.n, 'DST') : p.n) + '</div><div class="pc-m">' + esc(meta) + '</div><div class="pc-t">' + esc(team) + '</div>' +
-      (p.inj ? '<span class="pc-inj">' + esc(APP.injName(p.inj)) + '</span>' : '') + '</div></div>' +
-      '<div class="pc-tiles">' + tiles.map(t => '<div class="pc-tile" style="grid-column:span ' + (6 / tiles.length) + '"><b>' + t[1] + '</b><small>' + t[0] + '</small></div>').join('') + '</div>' +
+      '<div class="pc-hi"><div class="pc-n" id="pc-name">' + cardName(def ? APP.short(p.n, 'DST') : p.n, p) + '</div><div class="pc-m">' + esc(meta) + '</div><div class="pc-t">' + esc(team) + '</div>' +
+      '</div></div>' +
+      '<div class="pc-tiles" style="--n:' + tiles.length + '">' + tiles.map(t => '<div class="pc-tile"><b>' + t[1] + '</b><small>' + t[0] + '</small></div>').join('') + '</div>' + (p.inj && !def ? injReport(p) : '') +
       (game ? '<div class="pc-game"><span class="k">Week ' + esc(wk) + '</span>' + game + (stats ? '<div class="ps2">' + stats + '</div>' : '') + '</div>' : '') + acts +
       '<h3>Score Details</h3>' + details + '</div>';
+  };
+  // The card's name line: the name, then his NFL team's logo and any injury tag, which stay with the last word
+  const cardName = (n, p) => {
+    const w = String(n || '').split(' '), last = w.pop();
+    const tag = p.inj ? '<span class="pc-inj" title="' + esc(APP.injName(p.inj)) + '">' + esc(APP.injShort(p.inj)) + '</span>' : '';
+    return (w.length ? esc(w.join(' ')) + ' ' : '') + '<span class="nw">' + esc(last) + APP.nflLogo(p.tm, 'pc-nfl') + tag + '</span>';
+  };
+  // Under the tiles for an injured player: "Injury Report: Out (Ankle), estimated return Sun, Dec 6" (from ESPN)
+  const injReport = (p) => {
+    const r = (APP.state.pinj || {})[p.id] || {}, back = r.back ? new Date(r.back) : null;
+    const when = back && !isNaN(back) ? back.toLocaleDateString('en-US', { weekday: 'short', month: 'short', day: 'numeric', timeZone: 'UTC' }) : '';
+    return '<div class="pc-injr"><b>Injury Report:</b> <span class="iw">' + esc(r.status || APP.injName(p.inj)) + '</span>' + (r.type ? ' (' + esc(r.type) + ')' : '') + (when ? ', estimated return <span class="nw">' + esc(when) + '</span>' : '') + '</div>';
+  };
+  // The season so far and the injury report come from ESPN when a card opens (once per player)
+  const cardExtras = (p) => {
+    const id = Number(p.id), st = APP.state, asks = [];
+    st.pseason = st.pseason || {}; st.pinj = st.pinj || {};
+    if (!(id in st.pseason)) asks.push(APP.seasonLine(id).then(v => { st.pseason[id] = v; }));
+    if (p.inj && !APP.isDef(p) && !(id in st.pinj)) asks.push(APP.injuryReport(id).then(v => { st.pinj[id] = v; }));
+    if (asks.length) Promise.all(asks).then(() => { if (pcOpen && pcOpen.id === id) APP.refreshCard(); });
   };
   let pcOpen = null;
   APP.openCard = (id, from) => {
@@ -2315,6 +2691,7 @@ window.LH_CONFIG = {"api":"","product":{"id":"leaguehub","name":"League Hub","sh
     let el = document.getElementById('pcard');
     if (!el) { el = document.createElement('div'); el.id = 'pcard'; document.body.appendChild(el); }
     el.innerHTML = cardHtml(p);
+    cardExtras(p);
     document.body.style.overflow = 'hidden';
     const box = el.querySelector('.pc'); if (box) box.focus({ preventScroll: true });
   };
@@ -2325,7 +2702,7 @@ window.LH_CONFIG = {"api":"","product":{"id":"leaguehub","name":"League Hub","sh
     pcOpen = null;
   };
   // After new scores: the open card shows the same player's new numbers
-  APP.refreshCard = () => { if (pcOpen) { const el = document.getElementById('pcard'); if (el && el.innerHTML) el.innerHTML = cardHtml(APP.findPlayer(pcOpen.id)); } };
+  APP.refreshCard = () => { if (pcOpen) { const el = document.getElementById('pcard'); if (el && el.innerHTML) { const box = el.querySelector('.pc'), y = box ? box.scrollTop : 0; el.innerHTML = cardHtml(APP.findPlayer(pcOpen.id)); const nb = el.querySelector('.pc'); if (nb) nb.scrollTop = y; } } };
   document.addEventListener('click', (e) => {
     if (e.target.closest('[data-pc-close]')) { APP.closeCard(); return; }
     const c = e.target.closest('[data-pc]');
@@ -2349,8 +2726,8 @@ window.LH_CONFIG = {"api":"","product":{"id":"leaguehub","name":"League Hub","sh
         '<div class="val"><b>' + (p.started ? APP.pts(p.a) : '–') + '</b><small>' + APP.projLine(p) + '</small></div></div>';
     };
     const r = (b.standings || []).filter(x => x.id === id)[0];
-    return APP.back('#standings', 'Standings') + APP.head(APP.logo(id, 'md'), t.name, [t.manager, r ? record(id) + ', ' + APP.ordinal(r.rank) : ''].filter(Boolean).join(', ')) +
-      (b.week.shown ? '<div class="tiles"><div class="tile"><b>' + APP.pts(sc.actual) + '</b><small>Week ' + b.week.shown + ' Points</small></div><div class="tile"><b>' + APP.pts(sc.proj) + '</b><small>Projected</small></div></div>' : '') +
+    return APP.back('#standings', 'Standings') + APP.head(APP.logo(id, 'md'), t.name, APP.joinLine([t.manager, r ? record(id) + ', ' + APP.ordinal(r.rank) : ''])) +
+      (b.week.shown ? '<div class="tiles"><div class="tile"><b>' + APP.pts(sc.actual) + '</b><small>Week ' + b.week.shown + ' Points</small></div><div class="tile"><b>' + APP.pts(sc.proj) + '</b><small>Proj.' + APP.trend(sc) + '</small></div></div>' : '') +
       APP.section('Starters') + '<div class="card list">' + (sc.starters.map(row).join('') || '<div class="item two"><div class="faint">No lineup yet.</div><div></div></div>') + '</div>' +
       (sc.bench.length ? APP.section('Bench') + '<div class="card list">' + sc.bench.map(row).join('') + '</div>' : '') +
       (APP.myTeam() && APP.myTeam() !== id && !APP.onEspn() ? '<div class="btns"><button class="btn" data-go="#trades/new/' + esc(id) + '">Propose a Trade</button><button class="btn" data-go="#messages/dm/' + esc(id) + '">Send a Message</button></div>' : APP.myTeam() && APP.myTeam() !== id ? '<div class="btns"><button class="btn" data-go="#messages/dm/' + esc(id) + '">Send a Message</button></div>' : '');
@@ -2359,128 +2736,273 @@ window.LH_CONFIG = {"api":"","product":{"id":"leaguehub","name":"League Hub","sh
 
 ;
 /*
- * The app, part 4: My Team. The lineup (tap a player, then tap where he should go), "Set my best lineup", automatic
- * lineups, dropping a player, and your waiver claims in the order you want them.
+ * The app, part 4: My Team. Your score and projection at the top, then each starter, the bench, and IR: the spot
+ * (tap it to change your lineup: a sheet shows every move that spot can make), the player's picture, his name with
+ * his NFL team's logo, his game, his stats, and his points over his projection (tap the player for his card).
+ * "Set Best Lineup", automatic lineups, the kicker and defense bye-week swap, and links to your claims.
  */
 (function () {
-  const LH = window.LH, U = LH.util, APP = window.APP, S = LH.settings;
+  const LH = window.LH, U = LH.util, APP = window.APP, S = LH.settings, esc = U.esc;
 
   const rosterRows = (team) => {
     const b = APP.state.boot, sc = (b.scores || {})[team] || { starters: [], bench: [] };
     const byId = {}; sc.starters.concat(sc.bench).forEach(p => { if (p && p.id) byId[p.id] = p; });
     return (b.rosters[team] || []).map(e => Object.assign({ slot: e.slot }, APP.player(e.id), byId[e.id] || {}, { id: Number(e.id), slot: e.slot }));
   };
+  APP.rosterRows = rosterRows;
   const locked = (p) => {
     const b = APP.state.boot, s = APP.settings(), g = ((b.nfl || {}).games || {})[p.tm];
     if (s.lineup.lock === 'week') { const c = (b.week.cal || {})[b.week.current]; return !!c && Date.now() >= c.first; }
     return !!g && Date.now() >= g.at && b.week.shown === b.week.current;
   };
   APP.lockedPlayer = locked;
+  // Why a player can't move, in plain words: his game is over, or it has started
+  const lockWhy = (p) => {
+    const g = APP.nflGame(p.tm), s = APP.settings();
+    if (s.lineup.lock === 'week') return 'Lineups locked when this week’s first game started, so ' + p.n + ' stays in his spot until next week.';
+    return g && g !== 'BYE' && g.s === 'post' ? p.n + '’s game is over, so he stays in his spot until next week.' : p.n + '’s game has started, so he stays in his spot until next week.';
+  };
+  const slotName = (k) => k === 'BN' ? 'BE' : APP.slot(k);
+  // One roster row: the spot (a button), the picture, the name with the NFL logo and injury tag, the game, the stats,
+  // and the points over the projection
+  const row = (p, slotKey, opts) => {
+    opts = opts || {};
+    const k = slotKey || (p && p.slot), espn = APP.onEspn();
+    const pill = (lk) => espn ? '<span class="spot">' + esc(slotName(k)) + '</span>'
+      : '<button type="button" class="spot' + (lk ? ' lk' : '') + (opts.on ? ' on' : '') + '" data-act="' + (opts.act || 'spotTap') + '" data-slot="' + esc(k) + '"' + (p ? ' data-id="' + p.id + '"' : '') + ' aria-label="' + esc(slotName(k)) + (p ? ': change ' + esc(p.n) + '’s spot' : ': fill this spot') + '">' + (lk ? APP.icon('lock', 'lock') : '') + esc(slotName(k)) + '</button>';
+    if (!p) return '<div class="rrow empty">' + pill(false) + '<span class="phc"></span><div class="who"><div class="tn faint">Empty</div><div class="t2">' + (k === 'BN' ? 'An open bench spot' : 'Nobody in this spot') + '</div><div class="t3">–</div></div><div class="val"><b>–</b><small>&nbsp;</small></div></div>';
+    const lk = locked(p), g = APP.nflGame(p.tm), stats = p.started ? APP.statLine(p.pos, p.sa) : '';
+    return '<div class="rrow' + (opts.dim ? ' dim' : '') + '">' + pill(lk) +
+      '<div class="rtap" data-act="' + (opts.pick ? 'sheetPick' : 'card') + '" data-id="' + p.id + '"' + (opts.pick ? ' data-slot="' + esc(k) + '"' : '') + ' role="button" tabindex="0" aria-label="' + esc(p.n) + (opts.pick ? ': move here' : ': player details') + '">' + APP.photo(p) +
+      '<div class="who"><div class="tn"><span class="pnn">' + esc(APP.short(p.n, p.pos)) + '</span>' + APP.nflLogo(p.tm) + APP.injTag(p.inj) + '</div>' +
+      '<div class="t2' + (g && g !== 'BYE' && g.s === 'in' ? ' on' : '') + '">' + (APP.gameLine(g) || '–') + '</div><div class="t3">' + (opts.why ? esc(opts.why) : stats || '–') + '</div></div>' +
+      '<div class="val"><b>' + (p.started ? APP.pts(p.a) : '–') + '</b><small>' + APP.pts(APP.projNum(p)) + '</small></div></div></div>';
+  };
 
   APP.views.team = (pick) => {
-    const b = APP.state.boot, me = APP.state.me, s = APP.settings(), esc = U.esc;
+    const b = APP.state.boot, me = APP.state.me, s = APP.settings();
     if (pick) APP.save('team', pick);
     const team = APP.myTeam();
     if (!team) return APP.title('My Team') + '<div class="card empty"><p><b>You don’t have a team in this league yet.</b></p><p class="sub">Ask the commissioner to add you to one.</p></div>';
     const mine = me.teams && me.teams.length ? me.teams : (me.role === 'commish' ? b.teams.map(t => t.id) : []);
-    const switcher = mine.length > 1 ? '<label class="field" style="margin:14px 0 0;max-width:340px"><span>Showing</span><select class="input" data-change="pickTeam">' + mine.map(id => '<option value="' + id + '"' + (id === team ? ' selected' : '') + '>' + esc(APP.team(id).name) + '</option>').join('') + '</select></label>' : '';
-    const roster = rosterRows(team), sel = APP.state.moving;
+    const switcher = mine.length > 1 ? '<label class="field" style="margin:0 0 12px;max-width:340px"><span>Showing</span><select class="input" data-change="pickTeam">' + mine.map(id => '<option value="' + id + '"' + (id === team ? ' selected' : '') + '>' + esc(APP.team(id).name) + '</option>').join('') + '</select></label>' : '';
+    const roster = rosterRows(team);
     const starters = LH.lineup.ordered(s, roster.reduce((o, p) => { if (LH.lineup.isStarter(p.slot)) o[p.id] = p.slot; return o; }, {}));
     const byId = U.byKey(roster, 'id');
     const bestBall = b.week.bestBall && b.week.shown === b.week.current, espn = APP.onEspn();
-    const row = (p, slotKey) => {
-      if (!p) return '<div class="item' + (sel ? ' tap target' : '') + '"' + (sel ? ' data-act="moveTo" data-slot="' + slotKey + '"' : '') + '><span class="slot">' + esc(APP.slot(slotKey)) + '</span><div><div class="tn faint" style="font-weight:500">' + (sel ? 'Tap to move here' : 'Empty') + '</div><div class="t2">\u00a0</div><div class="t3">\u00a0</div></div><div></div></div>';
-      const lk = locked(p), isSel = sel === p.id, g = APP.nflGame(p.tm);
-      const target = sel && sel !== p.id && !lk && byId[sel] && LH.lineup.fits(byId[sel].pos, p.slot) && LH.lineup.fits(p.pos, byId[sel].slot);
-      const stats = p.started ? APP.statLine(p.pos, p.sa) : '';
-      return '<div class="item tap' + (isSel ? ' sel' : target ? ' target' : '') + '"' + (espn ? ' data-act="card"' : ' data-act="' + (sel ? (isSel ? 'moveCancel' : 'moveTo') : 'moveStart') + '"') + ' data-id="' + p.id + '" data-slot="' + p.slot + '">' +
-        '<span class="slot">' + esc(APP.slot(slotKey || p.slot)) + '</span><div><div class="tn">' + esc(p.n) + APP.injTag(p.inj) + (lk ? APP.icon('lock', 'lock') : '') + '</div>' +
-        '<div class="t2">' + esc([APP.pos(p.pos), p.tm || 'FA'].join(', ')) + (g ? ' ' + APP.gameLine(g) : '') + '</div><div class="t3">' + (stats || '–') + '</div></div>' +
-        '<div class="val"><b>' + (p.started ? APP.pts(p.a) : '–') + '</b><small>' + APP.projLine(p) + '</small></div></div>';
-    };
+    const sc = (b.scores || {})[team] || {}, prio = (b.order || []).indexOf(team) + 1, r = (b.standings || []).filter(x => x.id === team)[0];
+    const t = APP.team(team);
+    const info = APP.joinLine([t.manager, r && r.w + r.l + r.t ? r.w + '-' + r.l + (r.t ? '-' + r.t : '') + ', ' + APP.ordinal(r.rank) : '']);
+    const claims = ((me || {}).claims || []).filter(c => c.team === team && c.status === 'pending');
+    const head = '<div class="th th2">' + APP.logo(team, 'md') + '<div class="thn"><h1>' + esc(t.name) + '</h1>' + (info ? '<p class="lede">' + esc(info) + '</p>' : '') + '</div>' +
+      (b.week.shown ? '<div class="ths"><b>' + APP.pts(sc.actual) + '</b><small>' + (sc.final ? 'Final' : 'Proj. ' + APP.pts(sc.proj) + (APP.trend ? APP.trend(sc) : '')) + '</small></div>' : '') + '</div>';
+    // Left: claims and waiver priority (small cards). Right: Set Best Lineup, and the switch to set it automatically.
+    const claimsCard = '<a class="tile sm" href="#claims"><b>' + claims.length + '</b><small>Pending Claims</small></a>';
+    const prioCard = b.faab ? '<div class="tile sm"><b>' + U.money(b.faab[team]) + '</b><small>Bidding Budget</small></div>' : '<div class="tile sm"><b>' + (prio ? prio + ' of ' + b.teams.length : '–') + '</b><small>Waiver Priority</small></div>';
+    const best = bestBall ? '<span></span>' : '<button class="btn gold tbest" data-act="bestLineup">Set Best Lineup</button>';
+    const auto = !bestBall && s.lineup.autoAllowed ? '<label class="tsw"><span>Set Automatically Every Week</span><input type="checkbox" class="sw" data-change="autoLineup"' + ((me.auto || {})[team] ? ' checked' : '') + ' aria-label="Set my best lineup automatically every week"></label>' : '<span></span>';
+    const tiles = espn ? '' : '<div class="tgrid">' + claimsCard + best + prioCard + auto + '</div>';
     const st = starters.map(x => row(x.id ? byId[x.id] : null, x.slot)).join('');
     const bench = roster.filter(p => p.slot === 'BN').map(p => row(p, 'BN')).join('');
     const irList = roster.filter(p => p.slot === 'IR');
-    const ir = irList.map(p => row(p, 'IR')).join('') + (s.roster.slots.IR > irList.length && sel ? row(null, 'IR') : '');
-    const auto = (me.auto || {})[team], claims = (me.claims || []).filter(c => c.team === team && c.status === 'pending').sort((x, y) => x.rank - y.rank);
-    const sc = (b.scores || {})[team] || {}, prio = (b.order || []).indexOf(team) + 1, r = (b.standings || []).filter(x => x.id === team)[0];
-    const t = APP.team(team);
-    const info = [t.manager, r && r.w + r.l + r.t ? r.w + '-' + r.l + (r.t ? '-' + r.t : '') + ', ' + APP.ordinal(r.rank) : ''].filter(Boolean).join(', ');
-    return APP.head(APP.logo(team, 'md'), t.name, info) + switcher +
-      '<div class="tiles">' + (b.week.shown ? '<div class="tile"><b>' + APP.pts(sc.actual) + '</b><small>Week ' + b.week.shown + ' Points</small></div><div class="tile"><b>' + APP.pts(sc.proj) + '</b><small>Projected</small></div>' : '') +
-      (b.faab ? '<div class="tile"><b>' + U.money(b.faab[team]) + '</b><small>Bidding Budget Left</small></div>' : '<div class="tile"><b>' + (prio || '–') + '</b><small>Waiver Priority</small></div>') + '</div>' +
-      (espn ? APP.espnNote('set your lineup') : bestBall ? '<div class="notice">Your bench counts this week, so there’s no lineup to set: your best possible lineup is what counts.</div>' :
-        '<div class="notice">' + (sel ? 'Now tap where <b>' + esc((byId[sel] || {}).n) + '</b> should go (or tap him again to cancel).' : 'To change your lineup, tap a player, then tap where he should go. A ' + APP.icon('lock', 'lock') + ' means his game has started.') + '</div>' +
-        '<div class="btns"><button class="btn gold" data-act="bestLineup">Set My Best Lineup</button>' + (s.lineup.autoAllowed ? '<label class="check" style="margin:0;align-items:center"><input type="checkbox" data-change="autoLineup"' + (auto ? ' checked' : '') + '><span>Set my lineup automatically before every game</span></label>' : '') + '</div>') +
-      APP.section('Starters') + '<div class="card list">' + st + '</div>' + APP.section('Bench') + '<div class="card list">' + (bench || '<div class="item two"><div class="faint">Nobody on the bench.</div><div></div></div>') + (sel ? row(null, 'BN') : '') + '</div>' +
-      (s.roster.slots.IR ? APP.section('IR') + '<div class="card list">' + (ir || '<div class="item two"><div class="faint">Nobody on IR.</div><div></div></div>') + '</div>' : '') +
-      (espn ? '' : '<div class="btns" style="margin-top:12px"><button class="btn" data-go="#players">Add a Player</button><button class="btn" data-act="dropPick">Drop a Player</button><button class="btn" data-go="#trades">Trades</button></div>') +
-      (claims.length ? APP.section('My Waiver Claims', 'Tried in this order') + '<div class="card list">' + claims.map((c, i) => '<div class="item"><span class="slot">' + (i + 1) + '</span><div><div class="tn">Add ' + esc(APP.player(c.add).n) + '</div><div class="t2">' + (c.drop ? 'Drop ' + esc(APP.player(c.drop).n) : 'No drop') + (b.faab ? ', bid ' + U.money(c.bid) : '') + '</div></div>' +
-        '<div class="btns" style="margin:0">' + (i ? '<button class="iconbtn" data-act="claimUp" data-id="' + c.id + '" aria-label="Move up">' + APP.icon('up') + '</button>' : '') + '<button class="btn sm" data-act="claimCancel" data-id="' + c.id + '">Cancel</button></div></div>').join('') + '</div>' : '');
+    const ir = irList.map(p => row(p, 'IR')).join('');
+    return head + switcher + tiles +
+      (espn ? APP.espnNote('set your lineup') : bestBall ? '<div class="notice">Your bench counts this week, so there’s no lineup to set: your best possible lineup is what counts.</div>' : '') +
+      (APP.byeSwapCard ? APP.byeSwapCard(team) : '') +
+      APP.section('Starters', espn || bestBall ? '' : 'Tap a spot to change your lineup') + '<div class="card list rlist">' + st + '</div>' + APP.section('Bench') + '<div class="card list rlist">' + (bench || '<div class="item two"><div class="faint">Nobody on the bench.</div><div></div></div>') + '</div>' +
+      (s.roster.slots.IR ? APP.section('IR') + '<div class="card list rlist">' + (ir || '<div class="item two"><div class="faint">Nobody on IR.</div><div></div></div>') + '</div>' : '') +
+      (espn ? '' : '<div class="btns" style="margin-top:12px"><button class="btn" data-go="#players">Add a Player</button><button class="btn" data-act="dropPick">Drop a Player</button><button class="btn" data-go="#claims">My Claims</button><button class="btn" data-go="#trades">Trades</button></div>');
   };
   APP.actions.pickTeam = (el) => { APP.save('team', el.value); APP.render(); };
-  APP.actions.moveStart = (el) => { const id = Number(el.getAttribute('data-id')); const p = rosterRows(APP.myTeam()).filter(x => x.id === id)[0]; if (p && locked(p)) { APP.toast(p.n + '’s game has started, so he stays put until next week.'); return; } APP.state.moving = id; APP.render(); };
-  APP.actions.moveCancel = () => { APP.state.moving = null; APP.render(); };
-  // Moves the picked player to a spot (swapping with whoever is there, if he fits the picked player's old spot)
-  APP.actions.moveTo = (el) => {
+
+  // ---- Edit Lineup: tap a spot, and a sheet shows every move it can make
+  APP.actions.spotTap = (el) => {
     const team = APP.myTeam(), roster = rosterRows(team), s = APP.settings();
-    const mover = roster.filter(p => p.id === APP.state.moving)[0];
-    if (!mover) return APP.actions.moveCancel();
-    const toSlot = el.getAttribute('data-slot'), other = el.getAttribute('data-id') ? roster.filter(p => p.id === Number(el.getAttribute('data-id')))[0] : null;
-    if (!LH.lineup.fits(mover.pos, toSlot)) { APP.toast(mover.n + ' can’t play ' + APP.slot(toSlot) + '.'); return; }
-    if (other && locked(other)) { APP.toast(other.n + '’s game has started, so he stays put.'); return; }
-    if (other && !LH.lineup.fits(other.pos, mover.slot)) { APP.toast(other.n + ' can’t play ' + APP.slot(mover.slot) + ', so they can’t swap.'); return; }
-    const next = roster.map(p => ({ id: p.id, slot: p.id === mover.id ? toSlot : (other && p.id === other.id ? mover.slot : p.slot) }));
-    APP.state.moving = null;
+    const id = Number(el.getAttribute('data-id')) || 0, slot = el.getAttribute('data-slot'), p = roster.filter(x => x.id === id)[0] || null;
+    if (p && locked(p)) return APP.dialog('Edit Lineup', '<div class="card list rlist">' + row(p, p.slot, { on: true, act: 'noop', why: 'Locked' }) + '</div><p class="sheet-why">' + esc(lockWhy(p)) + '</p>', { cls: 'sheet', noFocus: true });
+    // Who can take this spot, and where the player here would go: a starter swaps with a starter or a bench player who
+    // can play his spot; a bench player swaps into any starting spot he can play (or an empty one), or onto IR
+    const options = [];
+    roster.forEach(q => {
+      if (p && q.id === p.id) return;
+      const ok = p ? LH.lineup.fits(q.pos, p.slot) && (q.slot === 'BN' || q.slot === 'IR' ? true : LH.lineup.fits(p.pos, q.slot)) && !(q.slot === 'IR' && p.slot !== 'BN' && !LH.lineup.fits(p.pos, 'IR'))
+        : LH.lineup.fits(q.pos, slot);
+      if (!ok || q.slot === 'IR' && !p) return;
+      options.push({ q, lk: locked(q) });
+    });
+    // a starter can also just go to an empty bench spot (his spot stays open), and a bench player to an empty starting spot
+    const starters = LH.lineup.ordered(s, roster.reduce((o, x) => { if (LH.lineup.isStarter(x.slot)) o[x.id] = x.slot; return o; }, {}));
+    const emptyStarts = p && p.slot === 'BN' ? starters.filter(x => !x.id && LH.lineup.fits(p.pos, x.slot)) : [];
+    const benchRoom = S.rosterSize(s) - roster.filter(x => x.slot !== 'IR').length + (s.roster.slots.BN ? 0 : 0);
+    const groups = { start: options.filter(o => LH.lineup.isStarter(o.q.slot)), bench: options.filter(o => o.q.slot === 'BN' || o.q.slot === 'IR') };
+    const opt = (o) => row(o.q, o.q.slot, { pick: !o.lk, dim: o.lk, why: o.lk ? (APP.nflGame(o.q.tm) && APP.nflGame(o.q.tm).s === 'post' ? 'Game over, can’t move' : 'Game started, can’t move') : '' });
+    const html = '<div class="card list rlist">' + (p ? row(p, p.slot, { on: true, act: 'noop' }) : row(null, slot, { on: true, act: 'noop' })) + '</div>' +
+      (groups.start.length || emptyStarts.length ? '<div class="sheet-h">' + (p && p.slot === 'BN' ? 'Start Him Instead Of' : 'Swap With a Starter') + '</div><div class="card list rlist">' + groups.start.map(opt).join('') + emptyStarts.map(x => '<div class="rrow empty" data-act="sheetPick" data-slot="' + esc(x.slot) + '" role="button" tabindex="0"><span class="spot">' + esc(APP.slot(x.slot)) + '</span><span class="phc"></span><div class="who"><div class="tn">Start Him at ' + esc(APP.slot(x.slot)) + '</div><div class="t2">That spot is open</div><div class="t3">–</div></div><div class="val"></div></div>').join('') + '</div>' : '') +
+      (groups.bench.length || (p && LH.lineup.isStarter(p.slot) && benchRoom > 0) ? '<div class="sheet-h">' + (p ? 'Bench Him' : 'From the Bench') + '</div><div class="card list rlist">' + groups.bench.map(opt).join('') +
+        (p && LH.lineup.isStarter(p.slot) ? '<div class="rrow empty" data-act="sheetPick" data-slot="BN" role="button" tabindex="0"><span class="spot">BE</span><span class="phc"></span><div class="who"><div class="tn">Move Him to the Bench</div><div class="t2">His spot stays open</div><div class="t3">–</div></div><div class="val"></div></div>' : '') + '</div>' : '') +
+      (!options.length && !emptyStarts.length && !(p && LH.lineup.isStarter(p.slot)) ? '<p class="sheet-why">Nobody else on your roster can play this spot.</p>' : '');
+    APP.state.sheet = { team, id, slot };
+    APP.dialog('Edit Lineup', html, { cls: 'sheet', noFocus: true });
+  };
+  APP.actions.noop = () => {};
+  // A choice in the sheet: swap the two players (or move him to the open spot) and save
+  APP.actions.sheetPick = (el) => {
+    const sh = APP.state.sheet; if (!sh) return;
+    const team = sh.team, roster = rosterRows(team);
+    const mover = roster.filter(p => p.id === sh.id)[0] || null, otherId = Number(el.getAttribute('data-id')) || 0, other = roster.filter(p => p.id === otherId)[0] || null;
+    const toSlot = other ? other.slot : el.getAttribute('data-slot');
+    let next;
+    if (mover && other) next = roster.map(p => ({ id: p.id, slot: p.id === mover.id ? other.slot : p.id === other.id ? mover.slot : p.slot }));
+    else if (mover) next = roster.map(p => ({ id: p.id, slot: p.id === mover.id ? toSlot : p.slot }));
+    else if (other) next = roster.map(p => ({ id: p.id, slot: p.id === other.id ? sh.slot : p.slot }));
+    else return;
+    APP.closeDialog(); APP.state.sheet = null;
     APP.run(null, 'lineup', { team, roster: next }, 'Lineup saved.').catch(() => APP.render());
   };
   APP.actions.bestLineup = (el) => APP.run(el, 'bestLineup', { team: APP.myTeam() }, 'Your best lineup is set.');
   APP.actions.autoLineup = (el) => APP.run(null, 'autoLineup', { team: APP.myTeam(), on: el.checked }, el.checked ? 'Your lineup will be set automatically before every game.' : 'Automatic lineups are off.');
-  APP.actions.claimCancel = (el) => APP.run(el, 'cancelClaim', { team: APP.myTeam(), id: el.getAttribute('data-id') }, 'Claim canceled.');
-  APP.actions.claimUp = (el) => {
+  // ---- Waiver claims: tried in your order when waivers run. Change the order, who you'd drop, or your bid.
+  const hourText = (h) => { const x = Number(h) || 0; return (x % 12 || 12) + ' ' + (x < 12 ? 'AM' : 'PM'); };
+  APP.views.claims = () => {
+    const b = APP.state.boot, s = APP.settings(), me = APP.state.me || {}, team = APP.myTeam();
+    if (!team) return APP.title('Waiver Claims') + '<div class="card empty"><p class="sub">You need a team first.</p></div>';
+    const all = (me.claims || []).filter(c => c.team === team);
+    const pending = all.filter(c => c.status === 'pending').sort((x, y) => x.rank - y.rank), done = all.filter(c => c.status !== 'pending' && c.status !== 'cancelled').sort((x, y) => (y.doneAt || y.at) - (x.doneAt || x.at));
+    const p = (id) => APP.playerWithId(id);
+    const line = (c, i, n) => '<div class="prow crow"><span class="ppos">' + (i + 1) + '</span>' + APP.photo(p(c.add)) +
+      '<div class="tn"><span class="pnn">Add ' + esc(APP.short(p(c.add).n, p(c.add).pos)) + '</span>' + APP.nflLogo(p(c.add).tm) + APP.injTag(p(c.add).inj) + '</div>' +
+      '<div class="t2">' + (c.drop ? 'Drop ' + esc(APP.short(p(c.drop).n, p(c.drop).pos)) : 'No drop') + (b.faab ? ', bid ' + U.money(c.bid) : '') + '</div><div class="t3">' + esc(APP.pos(p(c.add).pos) + (p(c.add).tm ? ', ' + p(c.add).tm : '')) + ((b.waivers || {})[c.add] ? ', clears ' + esc(U.when(b.waivers[c.add])) : '') + '</div>' +
+      // on the right: up and Change, then down and Cancel
+      '<div class="pact cbtns">' + (i ? '<button class="iconbtn" data-act="claimMove" data-id="' + c.id + '" data-d="-1" aria-label="Move up">' + APP.icon('up') + '</button>' : '<span class="iconbtn ghost"></span>') +
+      '<button class="btn sm" data-act="claimEdit" data-id="' + c.id + '">Change</button>' +
+      (i < n - 1 ? '<button class="iconbtn" data-act="claimMove" data-id="' + c.id + '" data-d="1" aria-label="Move down">' + APP.icon('down') + '</button>' : '<span class="iconbtn ghost"></span>') +
+      '<button class="btn sm drop" data-act="claimCancel" data-id="' + c.id + '">Cancel</button></div></div>';
+    const res = (c) => '<div class="prow crow done"><span class="ppos">' + (c.status === 'won' ? '✓' : '–') + '</span>' + APP.photo(p(c.add)) + '<div class="tn"><span class="pnn">' + esc(APP.short(p(c.add).n, p(c.add).pos)) + '</span>' + APP.nflLogo(p(c.add).tm) + '</div>' +
+      '<div class="t2">' + (c.status === 'won' ? 'Got him' + (c.drop ? ', dropped ' + esc(APP.short(p(c.drop).n, p(c.drop).pos)) : '') : 'Didn’t get him') + '</div><div class="t3">' + esc(c.note || U.when(c.doneAt || c.at)) + '</div></div>';
+    return APP.back('#team', 'My Team') + APP.title('Waiver Claims', 'Tried in this order when waivers run (' + hourText(s.waivers.hour) + ' Eastern)') +
+      '<div class="notice">If a claim goes through, later claims that drop the same player are skipped.</div>' +
+      (pending.length ? '<div class="card list prow-list">' + pending.map((c, i) => line(c, i, pending.length)).join('') + '</div>' : '<div class="card empty"><p class="sub">No claims right now. Claim a player on waivers from the Players page.</p></div>') +
+      '<div class="btns"><button class="btn gold" data-go="#players">Add a Claim</button></div>' +
+      (done.length ? APP.section('Recent Results') + '<div class="card list prow-list">' + done.slice(0, 12).map(res).join('') + '</div>' : '');
+  };
+  APP.actions.claimMove = (el) => {
     const team = APP.myTeam(), ids = (APP.state.me.claims || []).filter(c => c.team === team && c.status === 'pending').sort((x, y) => x.rank - y.rank).map(c => c.id);
-    const i = ids.indexOf(el.getAttribute('data-id')); if (i < 1) return;
-    ids.splice(i - 1, 0, ids.splice(i, 1)[0]);
+    const i = ids.indexOf(el.getAttribute('data-id')), j = i + Number(el.getAttribute('data-d'));
+    if (i < 0 || j < 0 || j >= ids.length) return;
+    ids.splice(j, 0, ids.splice(i, 1)[0]);
     APP.run(el, 'rankClaims', { team, ids }, 'Order saved.');
   };
+  APP.actions.claimCancel = (el) => APP.run(el, 'cancelClaim', { team: APP.myTeam(), id: el.getAttribute('data-id') }, 'Claim canceled.');
+  APP.actions.claimEdit = (el) => {
+    const team = APP.myTeam(), c = (APP.state.me.claims || []).filter(x => x.id === el.getAttribute('data-id'))[0], b = APP.state.boot, s = APP.settings();
+    if (!c) return;
+    const roster = rosterRows(team).filter(x => x.slot !== 'IR' && !locked(x)), full = roster.length >= S.rosterSize(s);
+    APP.dialog('Change Your Claim', '<form data-form="claimSave"><input type="hidden" name="id" value="' + esc(c.id) + '"><p class="muted">Add ' + esc(APP.player(c.add).n) + '.</p>' +
+      '<label class="field"><span>Drop</span><select class="input" name="drop">' + (full ? '' : '<option value="">Nobody</option>') + roster.map(x => '<option value="' + x.id + '"' + (Number(c.drop) === x.id ? ' selected' : '') + '>' + esc(x.n + ' (' + APP.pos(x.pos) + ', ' + x.tm + ')') + '</option>').join('') + '</select></label>' +
+      (b.faab ? '<label class="field"><span>Your bid</span><input class="input" name="bid" type="number" inputmode="numeric" min="0" value="' + Number(c.bid || 0) + '"></label>' : '') +
+      '<div class="btns"><button class="btn gold" type="submit">Save</button></div></form>', { noFocus: true });
+  };
+  APP.forms.claimSave = (f) => { const d = APP.formData(f); APP.run(f.querySelector('button'), 'editClaim', { team: APP.myTeam(), id: d.id, drop: d.drop ? Number(d.drop) : null, bid: d.bid }, 'Claim saved.').then(() => APP.closeDialog()).catch(() => {}); };
+
+  // ---- The kicker and defense bye-week swap, on My Team when it applies
+  APP.byeSwapCard = (team) => {
+    const b = APP.state.boot, s = APP.settings();
+    if (!s.waivers.byeSwap || APP.onEspn() || !b.week.current) return '';
+    const wk = b.week.current, byes = (b.nfl || {}).byes || {}, swaps = ((APP.state.me || {}).swaps || []).filter(w => w.team === team);
+    const out = [];
+    ['K', 'DST'].forEach(pos => {
+      const used = swaps.filter(w => w.pos === pos && ['pending', 'active', 'done'].indexOf(w.status) > -1)[0];
+      const nm = (id) => esc(APP.short(APP.player(id).n, APP.player(id).pos));
+      const line = (main, sub, btn) => '<div class="swr"><span class="spot lk">' + esc(APP.pos(pos)) + '</span><div class="swt"><b>' + main + '</b><small>' + sub + '</small></div>' + (btn || '') + '</div>';
+      if (used && used.status === 'active' && used.week === wk) out.push(line(nm(used.temp) + ' fills in for ' + nm(used.original), 'Back after the week'));
+      else if (used && used.status === 'pending') out.push(line('Stand-in: ' + used.choices.map(nm).join(', ') + (used.best ? ', or the best left' : ''), 'At the waiver run (' + hourText(s.waivers.hour) + ')', '<button class="btn sm" data-act="swapCancel" data-id="' + esc(used.id) + '">Cancel</button>'));
+      else if (!used) {
+        const p = APP.rosterRows(team).filter(x => x.pos === pos && Number(byes[x.tm]) === Number(wk))[0];
+        if (p) out.push(line(esc(APP.short(p.n, p.pos)), 'On a bye, free stand-in', '<button class="btn sm gold" data-act="swapStart" data-pos="' + pos + '" data-id="' + p.id + '">Pick Stand-In</button>'));
+      }
+    });
+    return out.length ? '<div class="card swapc">' + out.join('') + '</div>' : '';
+  };
+  APP.actions.swapCancel = (el) => APP.run(el, 'cancelSwap', { team: APP.myTeam(), id: el.getAttribute('data-id') }, 'Swap canceled.');
+  // Choosing the stand-in: tap up to 3 in the order you want them, and say whether the best one left is fine
+  APP.actions.swapStart = (el) => {
+    const pos = el.getAttribute('data-pos'), original = Number(el.getAttribute('data-id')), lbl = pos === 'K' ? 'Kicker' : 'Defense';
+    APP.state.swapPick = { pos, original, choices: [] };
+    APP.dialog('Pick a Stand-In ' + lbl, '<div class="loading"><span class="spin"></span>Finding who’s available…</div>', { cls: 'sheet', noFocus: true });
+    // only players whose game is still to come this week can fill in
+    APP.api('players', { pos, show: 'available', limit: 60 }).then(r => { APP.state.swapList = (r.players || []).filter(p => { const g = APP.nflGame(p.tm); return g && g !== 'BYE' && g.s === 'pre'; }); drawSwap(); }).catch(e => { APP.closeDialog(); APP.toast(e.message); });
+  };
+  const drawSwap = () => {
+    const sp = APP.state.swapPick, list = APP.state.swapList || [], lbl = sp.pos === 'K' ? 'Kicker' : 'Defense';
+    const rows = list.map(p => { const k = sp.choices.indexOf(p.id); return '<div class="prow' + (k > -1 ? ' chosen' : '') + '" data-act="swapToggle" data-id="' + p.id + '" role="button" tabindex="0"><span class="ppos">' + (k > -1 ? (k + 1) : '') + '</span>' + APP.photo(p) +
+      '<div class="tn"><span class="pnn">' + esc(APP.short(p.n, p.pos)) + '</span>' + APP.nflLogo(p.tm) + '</div><div class="pnum">' + APP.pts(p.proj || 0) + '</div>' +
+      '<div class="t2">' + (APP.gameLine(APP.nflGame(p.tm)) || '–') + '</div><div class="t3">' + (p.status === 'waivers' ? 'On waivers until ' + esc(U.when(p.until)) : 'Free agent: right away') + '</div></div>'; }).join('');
+    APP.dialog('Pick a Stand-In ' + lbl, '<p class="muted">Tap up to 3, in order. A free agent is picked up right away, one on waivers at the waiver run.</p>' +
+      '<div class="card list prow-list">' + (rows ? '<div class="prow-h"><span></span><span></span><span>Player</span><span class="pnum">Proj.</span><span></span><span></span></div>' + rows : '<div class="item two"><div class="faint">Nobody whose game is still to come is available right now.</div><div></div></div>') + '</div>' +
+      '<label class="check"><input type="checkbox" id="swapBest" checked><span>If none of them are left, take the best one left (highest projected)</span></label>' +
+      '<div class="btns"><button class="btn gold" data-act="swapGo">Put In My Swap</button></div>', { cls: 'sheet', noFocus: true });
+  };
+  APP.actions.swapToggle = (el) => { const sp = APP.state.swapPick, id = Number(el.getAttribute('data-id')), k = sp.choices.indexOf(id); if (k > -1) sp.choices.splice(k, 1); else if (sp.choices.length < 3) sp.choices.push(id); else return APP.toast('You can pick up to 3.'); drawSwap(); };
+  APP.actions.swapGo = (el) => {
+    const sp = APP.state.swapPick, best = (document.getElementById('swapBest') || {}).checked;
+    APP.run(el, 'byeSwap', { team: APP.myTeam(), pos: sp.pos, original: sp.original, choices: sp.choices, best }, false).then(r => {
+      APP.closeDialog(); const w = r.swap || {};
+      APP.toast(w.status === 'active' ? 'Done: ' + APP.player(w.temp).n + ' is filling in this week.' : 'Your swap is in. It’s tried when waivers run.', 'ok');
+    }).catch(() => {});
+  };
+
   APP.actions.dropPick = () => {
     const team = APP.myTeam(), roster = rosterRows(team).filter(p => !locked(p));
-    APP.dialog('Drop a Player', '<p class="muted">He goes on waivers. Players whose game has started this week can’t be dropped until next week.</p><div class="card list">' +
-      roster.map(p => '<button class="item two" type="button" data-act="dropOne" data-id="' + p.id + '"><div><div class="tn">' + U.esc(p.n) + '</div><div class="t2">' + U.esc(APP.pos(p.pos) + ', ' + p.tm) + '</div></div>' + APP.icon('chev', 'go') + '</button>').join('') + '</div>');
-  };
-  APP.actions.dropOne = (el) => {
-    const id = Number(el.getAttribute('data-id')), p = APP.player(id);
-    APP.confirm('Drop ' + p.n + '?', p.n + ' will go on waivers, and another team can pick him up.', 'Drop Him', true)
-      .then(yes => { if (yes) APP.run(null, 'drop', { team: APP.myTeam(), drop: id }, p.n + ' was dropped.'); });
+    APP.dialog('Drop a Player', '<p class="muted">He goes on waivers. Players whose game has started this week can’t be dropped until it’s over.</p><div class="card list">' +
+      roster.map(p => '<button class="item two" type="button" data-act="dropOne" data-id="' + p.id + '"><div><div class="tn">' + esc(p.n) + '</div><div class="t2">' + esc(APP.pos(p.pos) + ', ' + p.tm) + '</div></div>' + APP.icon('chev', 'go') + '</button>').join('') + '</div>');
   };
 })();
 
 ;
 /*
- * The app, part 5: Players. Search by name or position, see who's available, and add a free agent or put in a
- * waiver claim (choosing who to drop when your roster is full, and a bid if the league uses bidding).
+ * The app, part 5: Players. Search by name and filter by position, see who's available (or everyone), best
+ * projected first, and add a free agent ("Add (Now)"), put in a waiver claim ("Claim (Wed)"), offer a trade for
+ * another team's player, or drop one of your own. Each row: position, picture, the name with his NFL team's logo,
+ * his game, his stats so far, then his projection and score.
  */
 (function () {
-  const LH = window.LH, U = LH.util, APP = window.APP, S = LH.settings;
+  const LH = window.LH, U = LH.util, APP = window.APP, S = LH.settings, esc = U.esc;
   const st = APP.state;
+  // The day a waiver claim goes through, like "Wed" (league time)
+  const day = (ms) => { try { return new Date(ms).toLocaleDateString('en-US', { weekday: 'short', timeZone: 'America/New_York' }); } catch (e) { return ''; } };
+  // One player row, the same on the Players page and anywhere else a list of players needs one
+  APP.playerRow = (p, button) => {
+    const g = APP.nflGame(p.tm), started = g && g !== 'BYE' && g.s !== 'pre';
+    const stats = started ? APP.statLine(p.pos, p.sa) : '';
+    return '<div class="prow" data-act="pcard" data-id="' + p.id + '" role="button" tabindex="0" aria-label="' + esc(p.n) + ': player details">' +
+      '<span class="ppos">' + esc(APP.pos(p.pos)) + '</span>' + APP.photo(p) +
+      '<div class="tn"><span class="pnn">' + esc(APP.short(p.n, p.pos)) + '</span>' + APP.nflLogo(p.tm) + APP.injTag(p.inj) + '</div>' +
+      '<div class="pnum">' + (p.proj != null ? APP.pts(p.proj) : '–') + '</div><div class="pnum b">' + (started ? APP.pts(p.pts || 0) : '–') + '</div>' +
+      '<div class="pact">' + (button || '') + '</div>' +
+      '<div class="t2' + (g && g !== 'BYE' && g.s === 'in' ? ' on' : '') + '">' + (APP.gameLine(g === undefined ? null : g) || '–') + '</div><div class="t3">' + (stats || '–') + '</div></div>';
+  };
 
   APP.views.players = () => {
-    const f = st.pf || (st.pf = { pos: '', q: '', show: 'available' }), esc = U.esc;
-    const list = st.plist;
+    const f = st.pf || (st.pf = { pos: '', q: '', show: 'available' });
+    const list = st.plist, my = APP.myTeam(), espn = APP.onEspn();
     if (!list && !st.ploading) APP.actions.playersLoad();
-    const chips = [['', 'All']].concat(S.POSITIONS.map(p => [p, APP.pos(p)])).map(c => '<button class="chip" type="button" aria-pressed="' + (f.pos === c[0]) + '" data-act="pfPos" data-v="' + c[0] + '">' + esc(c[1]) + '</button>').join('');
-    const rows = (list || []).map(p => {
-      const owner = p.status !== 'free' && p.status !== 'waivers' ? APP.team(p.status).name : '';
-      const status = APP.onEspn() ? '<span class="small muted">' + esc(owner || (p.status === 'waivers' ? 'Waivers' : 'Free agent')) + '</span>' : p.status === 'free' ? '<button class="btn sm gold" data-act="addStart" data-id="' + p.id + '">Add</button>' :
-        p.status === 'waivers' ? '<button class="btn sm" data-act="addStart" data-id="' + p.id + '">Claim</button>' : '<span class="small muted">' + esc(owner) + '</span>';
-      const g = p.game ? (p.game.home ? 'vs ' : '@') + p.game.opp + ' ' + U.when(p.game.at) : 'Bye';
-      return '<div class="item two"><div class="tap" data-act="pcard" data-id="' + p.id + '" style="cursor:pointer;min-width:0"><div class="tn">' + esc(p.n) + APP.injTag(p.inj) + '</div>' +
-        '<div class="t2">' + esc(APP.pos(p.pos) + ', ' + p.tm + ' ' + g) + '</div><div class="t3">Projected ' + APP.pts(p.proj) + ', ' + p.own + '% rostered' + (p.status === 'waivers' && p.until ? ', on waivers until ' + esc(U.when(p.until)) : '') + '</div></div>' + status + '</div>';
-    }).join('');
-    return APP.title('Players', APP.onEspn() ? '' : 'Add free agents now, and claim players on waivers') + (APP.onEspn() ? APP.espnNote('add and drop players') : '') +
-      '<form data-form="psearch" class="search"><input class="input" name="q" type="search" placeholder="Search by name" aria-label="Search by name" value="' + esc(f.q) + '" autocomplete="off" enterkeyhint="search"></form>' +
-      '<div class="chips">' + chips + '</div><div class="segs"><div class="seg"><button type="button" aria-pressed="' + (f.show === 'available') + '" data-act="pfShow" data-v="available">Available</button><button type="button" aria-pressed="' + (f.show === 'all') + '" data-act="pfShow" data-v="all">Everyone</button></div></div>' +
-      (st.ploading ? '<div class="loading"><span class="spin"></span>Looking up players…</div>' : '<div class="card list">' + (rows || '<div class="item two"><div class="faint">No players found.</div><div></div></div>') + '</div>');
+    const btn = (p) => {
+      if (espn) return '';
+      if (p.status === 'free') return '<button class="btn sm add" data-act="addStart" data-id="' + p.id + '">Add (Now)</button>';
+      if (p.status === 'waivers') return '<button class="btn sm claim" data-act="addStart" data-id="' + p.id + '">Claim' + (p.until ? ' (' + esc(day(p.until)) + ')' : '') + '</button>';
+      if (p.status === my) return '<button class="btn sm drop" data-act="dropOne" data-id="' + p.id + '">Drop</button>';
+      if (p.status && p.status !== 'held' && APP.state.boot.teams.some(t => t.id === p.status)) return '<button class="btn sm trade" data-go="#trades/new/' + esc(p.status) + '/' + p.id + '">Trade</button>';
+      return '';
+    };
+    const rows = (list || []).map(p => APP.playerRow(p, btn(p))).join('');
+    const pos = '<div class="seg" role="group" aria-label="Position">' + [['', 'All']].concat(S.POSITIONS.map(p => [p, APP.pos(p)])).map(c => '<button type="button" aria-pressed="' + (f.pos === c[0]) + '" data-act="pfPos" data-v="' + c[0] + '">' + esc(c[1]) + '</button>').join('') + '</div>';
+    const show = '<div class="seg" role="group" aria-label="Which players"><button type="button" aria-pressed="' + (f.show === 'available') + '" data-act="pfShow" data-v="available">Available</button><button type="button" aria-pressed="' + (f.show === 'all') + '" data-act="pfShow" data-v="all">All</button></div>';
+    return APP.title('Players', espn ? '' : 'Best projected first') + (espn ? APP.espnNote('add and drop players') : '') +
+      '<form data-form="psearch" class="search"><input class="input" name="q" type="search" placeholder="Search" aria-label="Search" value="' + esc(f.q) + '" autocomplete="off" enterkeyhint="search">' +
+      (f.q ? '<button type="button" class="clr" data-act="pfClear" aria-label="Clear the search">' + APP.icon('clear') + '</button>' : '') + '</form>' +
+      '<div class="segs">' + show + pos + '</div>' +
+      (st.ploading ? '<div class="loading"><span class="spin"></span>Looking up players…</div>' :
+        '<div class="card list prow-list"><div class="prow-h"><span>Pos</span><span></span><span>Player</span><span class="pnum">Proj.</span><span class="pnum">Score</span><span></span></div>' + (rows || '<div class="item two"><div class="faint">No players found.</div><div></div></div>') + '</div>');
   };
   APP.actions.playersLoad = () => {
     st.ploading = true;
@@ -2488,8 +3010,17 @@ window.LH_CONFIG = {"api":"","product":{"id":"leaguehub","name":"League Hub","sh
   };
   APP.actions.pfPos = (el) => { st.pf.pos = el.getAttribute('data-v'); st.plist = null; APP.render(); };
   APP.actions.pfShow = (el) => { st.pf.show = el.getAttribute('data-v'); st.plist = null; APP.render(); };
+  APP.actions.pfClear = () => { st.pf.q = ''; st.plist = null; APP.render(); };
   APP.forms.psearch = (f) => { st.pf.q = f.q.value.trim(); st.plist = null; APP.render(); };
-  APP.actions.pcard = (el) => APP.actions.card(el);
+  APP.actions.pcard = (el, e) => { if (e && e.target && e.target.closest('button, a')) return; APP.openCard(Number(el.getAttribute('data-id')), el); };
+  // Drop one of your own players (from the All list)
+  APP.actions.dropOne = (el) => {
+    const id = Number(el.getAttribute('data-id')), p = (st.plist || []).filter(x => x.id === id)[0] || APP.player(id), team = APP.myTeam();
+    APP.closeDialog();
+    APP.confirm('Drop ' + p.n + '?', 'He goes on waivers, and any team can claim him.', 'Drop Him', true).then(y => {
+      if (y) APP.run(null, 'drop', { team, drop: id }, 'Dropped ' + p.n + '.').then(() => { st.plist = null; APP.render(); }).catch(() => {});
+    });
+  };
 
   // Adding a player: choose who to drop if the roster is full, a bid if the league bids, then confirm in plain words
   APP.actions.addStart = (el) => {
@@ -2499,18 +3030,20 @@ window.LH_CONFIG = {"api":"","product":{"id":"leaguehub","name":"League Hub","sh
     const full = roster.length >= S.rosterSize(s);
     const claim = p.status === 'waivers';
     const dropList = roster.map(e => Object.assign({ id: Number(e.id) }, APP.player(e.id))).filter(x => !APP.lockedPlayer(x));
+    const pending = ((APP.state.me || {}).claims || []).filter(c => c.team === team && c.status === 'pending').length;
     APP.dialog((claim ? 'Claim ' : 'Add ') + p.n,
       '<form data-form="addGo"><input type="hidden" name="add" value="' + id + '"><input type="hidden" name="claim" value="' + (claim ? 1 : 0) + '">' +
-      (claim ? '<p class="muted">' + U.esc(p.n) + ' is on waivers until ' + U.esc(U.when(p.until, { date: true })) + '. If more than one team claims him, ' + ({ faab: 'the highest bid wins', rolling: 'the team highest in the waiver order gets him', reverse: 'the team highest in this week’s waiver order gets him' }[s.waivers.type]) + '.</p>' : '') +
+      (claim ? '<p class="muted">' + esc(p.n) + ' is on waivers until ' + esc(U.when(p.until, { date: true })) + '. If more than one team claims him, ' + ({ faab: 'the highest bid wins', rolling: 'the team highest in the waiver order gets him', reverse: 'the team highest in this week’s waiver order gets him' }[s.waivers.type]) + '.' +
+        (pending ? ' This will be claim ' + (pending + 1) + ' on your Claims page, where you can change the order.' : '') + '</p>' : '') +
       '<label class="field"><span>' + (full ? 'Who do you want to drop?' : 'Drop someone? (optional)') + '</span><select class="input" name="drop"' + (full ? ' required' : '') + '>' + (full ? '<option value="">Pick a player</option>' : '<option value="">Nobody</option>') +
-      dropList.map(x => '<option value="' + x.id + '">' + U.esc(x.n + ' (' + APP.pos(x.pos) + ', ' + x.tm + ')') + '</option>').join('') + '</select>' + (full ? '<small>Your roster is full, so someone has to go.</small>' : '') + '</label>' +
+      dropList.map(x => '<option value="' + x.id + '">' + esc(x.n + ' (' + APP.pos(x.pos) + ', ' + x.tm + ')') + '</option>').join('') + '</select>' + (full ? '<small>Your roster is full, so someone has to go.</small>' : '') + '</label>' +
       (claim && b.faab ? '<label class="field"><span>Your bid</span><input class="input" name="bid" type="number" inputmode="numeric" min="' + (s.waivers.zeroBids ? 0 : 1) + '" max="' + b.faab[team] + '" value="' + (s.waivers.zeroBids ? 0 : 1) + '"><small>You have ' + U.money(b.faab[team]) + ' left.</small></label>' : '') +
-      '<button class="btn gold block" type="submit">' + (claim ? 'Put In My Claim' : 'Add ' + U.esc(p.n)) + '</button></form>');
+      '<button class="btn ' + (claim ? 'claim' : 'add') + ' block" type="submit">' + (claim ? 'Put In My Claim' : 'Add ' + esc(p.n)) + '</button></form>');
   };
   APP.forms.addGo = (f) => {
     const d = APP.formData(f), team = APP.myTeam(), btn = f.querySelector('button[type=submit]');
     const body = { team, add: Number(d.add), drop: d.drop ? Number(d.drop) : null, bid: d.bid };
-    APP.run(btn, d.claim === '1' ? 'claim' : 'add', body, d.claim === '1' ? 'Claim saved. You’ll find out when waivers run.' : 'Added. He’s on your bench.')
+    APP.run(btn, d.claim === '1' ? 'claim' : 'add', body, d.claim === '1' ? 'Claim saved. It’s on your Claims page, where you can change the order.' : 'Added. He’s on your bench.')
       .then(() => { APP.closeDialog(); st.plist = null; if (APP.route().name === 'players') APP.render(); }).catch(() => {});
   };
 })();
@@ -2522,7 +3055,7 @@ window.LH_CONFIG = {"api":"","product":{"id":"leaguehub","name":"League Hub","sh
  */
 (function () {
   const LH = window.LH, U = LH.util, APP = window.APP;
-  const names = (ids) => ids.map(id => APP.player(id).n).join(', ') || 'nothing';
+  const names = (ids) => APP.joinLine(ids.map(id => APP.player(id).n)) || 'nothing';
   const STATUS = { offered: 'Waiting for an answer', review: 'Accepted, waiting for review', waiting: 'Accepted, goes through when this week’s games are over', done: 'Done', rejected: 'Declined', cancelled: 'Canceled', vetoed: 'Vetoed', failed: 'Couldn’t go through' };
 
   APP.views.trades = (mode, other) => {
@@ -2596,13 +3129,19 @@ window.LH_CONFIG = {"api":"","product":{"id":"leaguehub","name":"League Hub","sh
 (function () {
   const LH = window.LH, U = LH.util, APP = window.APP, esc = U.esc;
   const chev = () => APP.icon('chev', 'chev');
-  const sub = (cur, more) => '<div class="segs"><div class="seg" role="group" aria-label="Standings pages">' + [['standings', 'Standings'], ['points', 'Points'], ['playoffs', 'Playoffs']]
-    .map(x => '<button type="button" data-go="#' + x[0] + '" aria-pressed="' + (cur === x[0]) + '">' + x[1] + '</button>').join('') + '</div>' + (more || '') + '</div>';
+  // Standings and Points, the same size on both pages (a page's own choices go on the next line)
+  const sub = (cur, more) => '<div class="segs one"><div class="seg" role="group" aria-label="Standings pages">' + [['standings', 'Standings'], ['points', 'Points']]
+    .map(x => '<button type="button" data-go="#' + x[0] + '" aria-pressed="' + (cur === x[0]) + '">' + x[1] + '</button>').join('') + '</div></div>' + (more ? '<div class="segs one">' + more + '</div>' : '');
   const nameCell = (id) => '<div class="tw">' + APP.logo(id, 'sm') + '<div><div class="tn">' + esc(APP.team(id).name) + '</div>' + APP.mgr(id) + '</div></div>';
   const finished = () => Object.keys(APP.state.boot.results || {}).map(Number).sort((a, b) => a - b);
   const seasonTotal = (id) => U.sum(finished(), w => U.num(APP.state.boot.results[w][id]));
 
   // ---- Standings
+  // The space a division's missing teams would take, so the page stays the same height (and Safari's bars don't jump)
+  const padStand = () => document.querySelectorAll('.stand-pad').forEach(el => {
+    const row = el.parentNode.querySelector('.tbl tbody tr:not(.cutline)');
+    el.style.height = row ? Math.round(Number(el.getAttribute('data-rows')) * row.getBoundingClientRect().height) + 'px' : '0';
+  });
   APP.views.standings = (mode) => {
     const b = APP.state.boot, s = APP.settings(), rows = b.standings || [], divs = b.divisions || [];
     mode = mode || 'overall';
@@ -2623,6 +3162,10 @@ window.LH_CONFIG = {"api":"","product":{"id":"leaguehub","name":"League Hub","sh
     html += '</tbody></table></div>';
     const tb = { points: 'total points', h2h: 'head-to-head record, then total points', division: 'division record, then total points' }[s.schedule.tiebreak];
     if (tb) html += '<p class="sub" style="margin-top:10px">Ties in the standings are broken by ' + tb + '.</p>';
+    // once the playoffs start, the bracket is here too
+    if (b.bracket) html += APP.views.playoffs(true);
+    // a division shows fewer teams; the space the others would take stays, so the page doesn't get shorter
+    if (list.length < rows.length) { html += '<div class="stand-pad" data-rows="' + (rows.length - list.length) + '" aria-hidden="true"></div>'; APP.onScreen(padStand); }
     return html;
   };
 
@@ -2671,7 +3214,7 @@ window.LH_CONFIG = {"api":"","product":{"id":"leaguehub","name":"League Hub","sh
       return { id: t.id, total: U.round(regular + playoffs, 2), regular, playoffs, running: live ? U.round(regular + playoffs + U.num(live.scores[t.id]), 2) : 0 };
     }).sort((x, y) => y.total - x.total || y.running - x.running);
     const top = list.length ? list[0].total : 0, paid = (s.money.enabled ? (s.money.payouts.points || []).filter(x => x > 0).length : 3) || 3;
-    let html = APP.title('Total Points', ['Every point from week 1 through the playoffs counts', 'Click team for weekly scores']) + sub('points') + '<div class="card race-list">';
+    let html = APP.title('Total Points', 'Every point from week 1 through the playoffs') + sub('points') + '<div class="card race-list">';
     // the bars leave room for this week's points so far (the lighter part of each bar)
     const scale = list.reduce((m, t) => Math.max(m, t.total, t.running), 0);
     list.forEach((t, i) => {
@@ -2699,12 +3242,13 @@ window.LH_CONFIG = {"api":"","product":{"id":"leaguehub","name":"League Hub","sh
   APP.actions.ptToggle = (el, e) => { if (e && e.target.closest('summary')) { const o = APP.state.ptOpen; const id = el.getAttribute('data-id'); setTimeout(() => { o[id] = el.open; }, 0); } };
 
   // ---- Playoffs
-  APP.views.playoffs = () => {
+  // The bracket: its own page (for links), and part of the Standings page once the playoffs start
+  APP.views.playoffs = (inStandings) => {
     const b = APP.state.boot, s = APP.settings(), br = b.bracket, wk = b.week.shown || 0;
     let html = '';
     if (!br) {
       const rows = (b.standings || []).slice(0, s.playoffs.teams), pw = LH.settings.playoffWeeks(s);
-      return html + APP.title('Playoffs', 'If the season ended today (weeks ' + pw[0] + ' through ' + pw[pw.length - 1] + ')') + sub('playoffs') +
+      return html + APP.title('Playoffs', 'If the season ended today (weeks ' + pw[0] + ' through ' + pw[pw.length - 1] + ')') + sub('standings') +
         '<div class="card status-list">' + rows.map((r, i) => '<div class="st alive"><span class="sd">' + (i + 1) + '</span>' + nameCell(r.id) + '<span class="tag">' + r.w + '-' + r.l + (r.t ? '-' + r.t : '') + '</span></div>').join('') + '</div>';
     }
     const hl = APP.state.hlTeam || '', status = {};
@@ -2729,7 +3273,7 @@ window.LH_CONFIG = {"api":"","product":{"id":"leaguehub","name":"League Hub","sh
         }
         const row = (S, win, lose) => {
           if (!S.team) return '<div class="bteam tbd"><span class="sd">' + esc(S.seed || '') + '</span><span class="nm">TBD</span><span class="sc"></span></div>';
-          const pj = !S.done && S.proj != null ? '<span class="pj">Projected ' + APP.pts(S.proj) + '</span>' : '';
+          const pj = !S.done && S.proj != null ? '<span class="pj">Proj. ' + APP.pts(S.proj) + '</span>' : '';
           return '<div class="bteam' + (win ? ' win' : '') + (lose ? ' lose' : '') + (hl === S.team ? ' hl' : '') + '"><span class="sd">' + esc(S.seed || '') + '</span><span class="nm">' + APP.logo(S.team, 'xs') + esc(APP.team(S.team).name) + pj + '</span><span class="sc">' + (future || S.score == null ? '' : APP.pts(S.score)) + '</span></div>';
         };
         const inner = row(A, w === 'a', w === 'b') + row(B, w === 'b', w === 'a'), cls = 'card bgame' + (g.kind === 'final' && w ? ' champ' : '');
@@ -2741,7 +3285,7 @@ window.LH_CONFIG = {"api":"","product":{"id":"leaguehub","name":"League Hub","sh
     }).join('');
     const seeds = LH.season.seeds(s, b.standings || []);
     const list = seeds.map(x => { const st = status[x.team] || { label: 'Alive' }; return '<button type="button" class="st ' + (st.out ? 'out' : 'alive') + (hl === x.team ? ' hl' : '') + '" data-act="hlTeam" data-id="' + esc(x.team) + '"><span class="sd">' + x.seed + '</span>' + nameCell(x.team) + '<span class="tag">' + esc(st.label) + '</span></button>'; }).join('');
-    return html + APP.title('Playoffs', 'Click matchup for further details') + sub('playoffs') + '<div class="bracket' + (hl ? ' focus' : '') + '">' + rounds + '</div>' +
+    return html + (inStandings === true ? APP.section('Playoffs', 'Click matchup for further details') : APP.title('Playoffs', 'Click matchup for further details') + sub('standings')) + '<div class="bracket' + (hl ? ' focus' : '') + '">' + rounds + '</div>' +
       (list ? APP.section('Playoff Teams', 'Click team to follow its path') + '<div class="card status-list">' + list + '</div>' : '');
   };
   APP.actions.hlTeam = (el) => { const id = el.getAttribute('data-id'); APP.state.hlTeam = APP.state.hlTeam === id ? '' : id; APP.render(); };
@@ -2749,7 +3293,7 @@ window.LH_CONFIG = {"api":"","product":{"id":"leaguehub","name":"League Hub","sh
   // ---- Activity
   APP.views.activity = () => {
     const b = APP.state.boot;
-    const names = (ids) => (ids || []).map(id => APP.player(id).n).join(', ');
+    const names = (ids) => APP.joinLine((ids || []).map(id => APP.player(id).n));
     const items = (b.tx || []).filter(t => !t.undone).map(t => {
       const what = t.type === 'trade' ? 'Got ' + names(t.adds) + ' from ' + APP.team(t.other).name + ' for ' + names(t.drops)
         : [t.adds && t.adds.length ? 'Added ' + names(t.adds) : '', t.drops && t.drops.length ? (t.adds && t.adds.length ? 'dropped ' : 'Dropped ') + names(t.drops) : ''].filter(Boolean).join(' and ');
@@ -2789,7 +3333,7 @@ window.LH_CONFIG = {"api":"","product":{"id":"leaguehub","name":"League Hub","sh
     const b = APP.state.boot, s = APP.settings(), seasons = (b.history || []).slice().sort((x, y) => y.season - x.season), label = s.league.champLabel || 'Championship';
     const earliest = seasons.length ? seasons[seasons.length - 1].season : '';
     const about = [s.league.founded ? esc(s.league.name) + ' has been running since ' + s.league.founded + '.' : '',
-      earliest ? 'Stats here start in ' + earliest + (s.league.founded && s.league.founded < earliest ? ', the earliest season we still have records for.' : '.') : ''].filter(Boolean).join(' ');
+      earliest ? 'Stats here start in ' + earliest + (s.league.founded && s.league.founded < earliest ? ', the earliest season we have records for.' : '.') : ''].filter(Boolean).join(' ');
     let html = APP.title('League History') + (about ? '<p class="sub intro">' + about + '</p>' : '');
     if (APP.isCommish()) html += '<div class="btns"><button class="btn gold" data-act="histEdit">Add a Season</button></div>';
     if (!seasons.length) return html + '<div class="card empty"><p><b>No seasons yet.</b></p><p class="sub">Each season is added here when it’s over.</p></div>';
@@ -2801,9 +3345,16 @@ window.LH_CONFIG = {"api":"","product":{"id":"leaguehub","name":"League Hub","sh
     });
     const board = Object.keys(titles).map(k => ({ name: k, sb: titles[k].sb, tp: titles[k].tp })).sort((x, y) => (y.sb.length - x.sb.length) || (y.tp.length - x.tp.length) || x.name.localeCompare(y.name));
     // Titles: one line for each manager (championships, then total points titles), so nothing is stacked or uneven
-    const won = (list, gold) => list.length ? '<b' + (gold ? ' class="trophy"' : '') + '>' + list.length + '</b> <span class="yrs">(' + list.slice().sort().join(', ') + ')</span>' : '<span class="none">–</span>';
-    html += APP.section('Titles Since ' + earliest, '', 'h3') + '<div class="card tbl-wrap"><table class="tbl titles-tbl"><thead><tr><th>Manager</th><th>' + esc(label + 's') + '</th><th>Total Points</th></tr></thead><tbody>' +
-      board.map(x => '<tr><td><div class="tn">' + esc(x.name) + '</div></td><td>' + won(x.sb, true) + '</td><td>' + won(x.tp) + '</td></tr>').join('') + '</tbody></table></div>';
+    const yy = (y) => '’' + String(y).slice(-2);
+    const won = (list, gold) => list.length ? '<b' + (gold ? ' class="trophy"' : '') + '>' + list.length + '</b> <span class="yrs">(' + list.slice().sort().map(yy).join(', ') + ')</span>' : '<span class="none">–</span>';
+    // each manager's team now, for the logo beside the name
+    // (by the manager's name, or else by the team he had most recently, if it still goes by that name)
+    const nowTeam = {}, byName = {}, lastTeam = {};
+    b.teams.forEach(t => { if (t.manager) nowTeam[t.manager] = t.id; byName[t.name.toLowerCase()] = t.id; });
+    seasons.forEach(x => (x.champion || []).concat(x.points || []).forEach(e => { if (e && e.manager && e.team && !lastTeam[e.manager]) lastTeam[e.manager] = e.team; }));
+    Object.keys(lastTeam).forEach(m => { if (!nowTeam[m] && byName[lastTeam[m].toLowerCase()]) nowTeam[m] = byName[lastTeam[m].toLowerCase()]; });
+    html += APP.section('Leaderboard', '', 'h3') + '<div class="card tbl-wrap"><table class="tbl titles-tbl"><thead><tr><th>Manager</th><th>' + esc(label + 's') + '</th><th>Total Points</th></tr></thead><tbody>' +
+      board.map(x => '<tr><td><div class="tw">' + (nowTeam[x.name] ? APP.logo(nowTeam[x.name], 'sm') : '<span class="tl sm tlx" style="visibility:hidden" aria-hidden="true"></span>') + '<div class="tn">' + esc(x.name) + '</div></div></td><td>' + won(x.sb, true) + '</td><td>' + won(x.tp) + '</td></tr>').join('') + '</tbody></table></div>';
     const li = (x) => '<li>' + esc(x.manager || x.team) + (x.points ? ' <span class="sub">' + APP.pts(x.points) + '</span>' : '') + (x.manager && x.team ? '<span class="t">' + esc(x.team) + '</span>' : '') + '</li>';
     html += APP.section('Season by Season', '', 'h3') + '<div class="seasons">' + seasons.map(x => '<div class="card season"><div class="season-head"><b>' + esc(x.season) + '</b><span class="sub">' + (x.teams ? esc(x.teams) + ' Teams' : '') +
       (APP.isCommish() ? ' <button class="link" data-act="histEdit" data-year="' + x.season + '">Edit</button>' : '') + '</span></div>' +
@@ -2874,95 +3425,271 @@ window.LH_CONFIG = {"api":"","product":{"id":"leaguehub","name":"League Hub","sh
 
 ;
 /*
- * The app, part 9: the draft room. Who's on the clock with a countdown, the player list with search, your queue,
- * picks as they happen, the board, auctions (nominate and bid), and the commissioner's controls. While the draft is
- * live the screen checks for new picks every 2 seconds.
+ * The app, part 9: the draft room. Who's on the clock (and on deck) with a countdown, the player list with search,
+ * your queue, picks as they happen, the board, auctions (nominate and bid), autopick for a manager who has to leave,
+ * and the commissioner's controls. A TV board (#board) shows the whole draft on a big screen without signing in.
+ *
+ * Live updates: while the draft room or the TV board is open, the screen asks the league every 2 seconds (every 5
+ * when the draft isn't running) whether anything changed. That check is tiny: the league only sends the whole draft
+ * again when something changed, and it makes any pick that's due (a clock that ran out, or an away team's turn).
  */
 (function () {
-  const LH = window.LH, U = LH.util, APP = window.APP, DR = LH.draft;
+  const LH = window.LH, U = LH.util, APP = window.APP, DR = LH.draft, esc = U.esc;
   const st = APP.state;
-  const load = () => APP.api('draft').then(r => { st.draft = r.draft; st.draftSkew = r.now ? r.now - Date.now() : 0; if (APP.route().name === 'draft') APP.render(); }).catch(e => APP.toast(e.message));
-  const loadPlayers = () => APP.api('draftPlayers').then(r => { st.dplayers = r.players; st.dranked = r.ranked; if (APP.route().name === 'draft') APP.render(); }).catch(() => {});
-  // Poll while the draft page is open and the draft is live; tick the clock every second
-  setInterval(() => {
-    if (APP.route().name !== 'draft' || document.hidden) return;
-    const d = st.draft;
-    if (d && (d.status === 'live')) { if (!st._dpoll || Date.now() - st._dpoll > 2000) { st._dpoll = Date.now(); load(); } }
-    const c = document.getElementById('dclock'); if (c && d) c.textContent = clock(d);
-  }, 1000);
-  const clock = (d) => {
-    const end = d.type === 'auction' ? (d.auction || {}).deadline : d.deadline;
-    if (!end) return d.status === 'live' ? 'No clock' : '';
-    const left = Math.max(0, Math.round((end - (Date.now() + (st.draftSkew || 0))) / 1000));
-    return Math.floor(left / 60) + ':' + String(left % 60).padStart(2, '0');
+  const onDraft = () => { const n = APP.route().name; return n === 'draft' || n === 'board'; };
+  // The draft from the league: only redraws when it changed (typing in the search box isn't interrupted otherwise)
+  let inFlight = false;
+  const notePick = (was, now) => {
+    if (!was || !now) return;
+    const had = {}; (was.picks || []).forEach(p => { if (p.player) had[p.n + ':' + p.player] = 1; });
+    const fresh = (now.picks || []).filter(p => p.player && !p.keeper && !had[p.n + ':' + p.player]).sort((a, b) => (b.at || 0) - (a.at || 0) || b.n - a.n)[0];
+    if (fresh) { st.tvPop = { n: fresh.n, player: fresh.player, until: Date.now() + 10000 }; setTimeout(() => { if (APP.route().name === 'board') APP.render(); }, 10100); }
   };
+  const load = (full) => {
+    if (inFlight) return Promise.resolve();
+    inFlight = true;
+    return APP.api('draft', full || !st.draftV ? {} : { v: st.draftV }).then(r => {
+      st.draftOkAt = Date.now(); st.draftSkew = r.now ? r.now - Date.now() : 0;
+      if (r.same) return;
+      notePick(st.draft, r.draft);
+      st.draft = r.draft; st.draftV = r.v;
+      if (onDraft()) APP.render();
+    }).catch(e => { if (full) APP.toast(e.message); }).finally(() => { inFlight = false; });
+  };
+  const loadPlayers = () => APP.api('draftPlayers').then(r => { st.dplayers = r.players; st.dranked = r.ranked; st.dinfo = null; if (onDraft()) APP.render(); }).catch(() => {});
+  // Every second: the clock, the "reconnecting" note, and (every 2 or 5 seconds) a check with the league
+  setInterval(() => {
+    if (!onDraft() || document.hidden) return;
+    const d = st.draft, live = d && d.status === 'live', every = live ? 2000 : 5000;
+    if (!st._dpoll || Date.now() - st._dpoll >= every) { st._dpoll = Date.now(); load(); }
+    document.querySelectorAll('[data-clock]').forEach(c => { const t = clock(d); c.textContent = t.text; c.classList.toggle('low', t.low); });
+    const stale = st.draftOkAt && Date.now() - st.draftOkAt > 8000;
+    document.querySelectorAll('[data-conn]').forEach(c => { c.hidden = !stale; });
+  }, 1000);
+  document.addEventListener('visibilitychange', () => { if (!document.hidden && onDraft()) load(); });
+  // When it turns to your pick: the tab's title says so, a short tone plays (once you've tapped anything in the draft
+  // room, which phones require before a page can make a sound), and phones that can buzz do
+  let audio = null, wasMine = false, baseTitle = '';
+  document.addEventListener('click', () => { if (!onDraft()) return; try { audio = audio || new (window.AudioContext || window.webkitAudioContext)(); if (audio.state === 'suspended') audio.resume(); } catch (e) { audio = null; } }, true);
+  const ding = () => {
+    try {
+      if (!audio) return;
+      [0, 0.18].forEach((at, i) => { const o = audio.createOscillator(), g = audio.createGain(), t = audio.currentTime + at; o.frequency.value = i ? 1046 : 784; g.gain.setValueAtTime(0.0001, t); g.gain.exponentialRampToValueAtTime(0.25, t + 0.02); g.gain.exponentialRampToValueAtTime(0.0001, t + 0.16); o.connect(g); g.connect(audio.destination); o.start(t); o.stop(t + 0.18); });
+    } catch (e) {}
+    try { if (navigator.vibrate) navigator.vibrate([120, 60, 120]); } catch (e) {}
+  };
+  const yourTurn = () => {
+    const d = st.draft, cur = d && d.status === 'live' && d.type !== 'auction' ? DR.current(d) : null, mine = !!(cur && cur.team === APP.myTeam() && APP.route().name === 'draft');
+    if (mine && !wasMine) { baseTitle = document.title; document.title = 'Your pick! ' + baseTitle; ding(); }
+    if (!mine && wasMine && baseTitle) document.title = baseTitle;
+    wasMine = mine;
+  };
+  setInterval(yourTurn, 500);
+  const clock = (d) => {
+    if (!d) return { text: '', low: false };
+    const end = d.type === 'auction' ? (d.auction || {}).deadline : d.deadline;
+    if (d.status === 'paused') { const left = Math.round((d.left || 0) / 1000); return { text: d.left ? Math.floor(left / 60) + ':' + String(left % 60).padStart(2, '0') : 'Paused', low: false }; }
+    if (!end) return { text: d.status === 'live' ? 'No Clock' : '', low: false };
+    const left = Math.max(0, Math.round((end - (Date.now() + (st.draftSkew || 0))) / 1000));
+    return { text: Math.floor(left / 60) + ':' + String(left % 60).padStart(2, '0'), low: left <= 10 };
+  };
+  // A player's name, position and NFL team, from the draft's player list (or the league's own list)
+  const info = (id) => {
+    if (!st.dinfo && st.dplayers) { st.dinfo = {}; st.dplayers.forEach(p => { st.dinfo[p.id] = p; }); }
+    return (st.dinfo && st.dinfo[Number(id)]) || APP.player(id);
+  };
+  const ord = (n) => APP.ordinal ? APP.ordinal(n) : n;
+  const teamLine = (t, small) => '<span class="dteam">' + APP.logo(t, small ? 'xs' : 'sm') + '<span>' + esc(APP.team(t).name) + '</span></span>';
 
   APP.views.draft = (tab) => {
     if (APP.onEspn()) return APP.title('Draft') + APP.espnNote('the draft happens');
-    if (st.draft === undefined) { load(); return APP.title('Draft') + '<div class="loading"><span class="spin"></span></div>'; }
+    if (st.draft === undefined) { load(true); return APP.title('Draft') + '<div class="loading"><span class="spin"></span></div>'; }
     if (!st.dplayers) loadPlayers();
     const d = st.draft, s = APP.settings(), team = APP.myTeam(), commish = APP.isCommish();
-    if (!d) return APP.title('Draft') + '<div class="card form">' + (s.draft.when ? 'The draft is ' + U.esc(U.when(s.draft.when, { date: true })) + '. ' : '') + 'The draft room opens once the commissioner sets it up.' + (commish ? '<div class="btns"><button class="btn gold" data-act="draftSetup">Set Up the Draft</button></div>' : '') + '</div>';
-    const info = (id) => (st.dplayers || []).filter(p => p.id === Number(id))[0] || APP.player(id);
+    if (!d) return APP.title('Draft') + '<div class="card form">' + (s.draft.when ? 'The draft is ' + esc(U.when(s.draft.when, { date: true })) + '. ' : '') + 'The draft room opens once the commissioner sets it up.' + (commish ? '<div class="btns"><button class="btn gold" data-act="draftSetup">Set Up the Draft</button></div>' : '') + '</div>';
     const over = d.status === 'done';
     if (over && (!tab || tab === 'queue')) tab = 'picks';
     const taken = DR.taken(d), cur = DR.current(d), mine = cur && cur.team === team;
+    const next = cur ? DR.teamAt(d, cur.n + 1) : null, deck = next && next.n < DR.total(d) ? next : null;
     const status = { setup: 'Ready to Start', live: 'Live', paused: 'Paused', done: 'Done' }[d.status];
-    let top = '<div class="card form"><div class="kind">' + status + ', ' + ({ snake: 'Snake', linear: 'Same Order Every Round', '3rr': 'Snake With a Third-Round Flip', auction: 'Auction' }[d.type]) + '</div>';
+    const kind = ({ snake: 'Snake', linear: 'Same Order Every Round', '3rr': 'Snake With a Third-Round Flip', auction: 'Auction' }[d.type]);
+    const away = (d.away || {})[team];
+    let top = '<div class="card dtop' + (mine && d.status === 'live' ? ' mine' : '') + '"><div class="kind">' + status + ', ' + kind + '<span class="conn" data-conn hidden>Reconnecting…</span></div>';
     if (d.type === 'auction') {
       const a = d.auction || {};
-      top += a.player ? '<div style="display:flex;justify-content:space-between;gap:10px;align-items:center"><div><b class="big">' + U.esc(info(a.player).n) + '</b><div class="muted">High bid ' + U.money(a.bid) + ' by ' + U.esc(APP.team(a.bidder).name) + '</div></div><div class="clock" id="dclock">' + clock(d) + '</div></div>' +
+      top += a.player ? '<div class="dclock"><div><b class="big">' + esc(info(a.player).n) + '</b><div class="muted">High bid ' + U.money(a.bid) + ' by ' + esc(APP.team(a.bidder).name) + '</div></div><div class="clock" data-clock>' + clock(d).text + '</div></div>' +
         (team && d.status === 'live' ? '<div class="btns">' + [1, 5, 10].map(n => '<button class="btn" data-act="dBid" data-v="' + (a.bid + n) + '">' + U.money(a.bid + n) + '</button>').join('') + '<button class="btn" data-act="dBidAsk">Other Amount</button></div><p class="muted small">You can bid up to ' + U.money(DR.maxBid(d, team)) + '.</p>' : '') :
-        '<p>' + (d.status === 'live' ? U.esc(APP.team(DR.nominator(d)).name) + ' nominates next.' : '') + '</p>';
+        '<p>' + (d.status === 'live' ? esc(APP.team(DR.nominator(d)).name) + ' nominates next.' : '') + '</p>';
     } else if (cur) {
-      top += '<div style="display:flex;justify-content:space-between;gap:10px;align-items:center"><div>' + (mine ? '<b class="big" style="color:var(--brand-text)">You’re on the clock!</b>' : '<b class="big">' + U.esc(APP.team(cur.team).name) + '</b><div class="muted">is on the clock</div>') +
-        '<div class="muted">Round ' + cur.round + ', pick ' + cur.slot + '</div></div>' + (d.status === 'live' ? '<div class="clock" id="dclock">' + clock(d) + '</div>' : '') + '</div>';
+      top += '<div class="dclock"><div class="dnow">' + (mine && d.status === 'live' ? '<div class="dyou">You’re on the clock!</div>' : '<div class="dlbl">On the clock</div>') + teamLine(cur.team) +
+        '<div class="muted small">Round ' + cur.round + ', Pick ' + cur.slot + ' (' + ord(cur.n + 1) + ' overall)' + ((d.away || {})[cur.team] ? ', on autopick' : '') + '</div>' +
+        (deck ? '<div class="muted small">On deck: ' + esc(APP.team(deck.team).name) + '</div>' : '') + '</div>' +
+        (d.status !== 'setup' ? '<div class="clock" data-clock>' + clock(d).text + '</div>' : '') + '</div>';
     } else top += '<p>Every pick has been made. Rosters are set.</p>';
+    if (team && !over && d.type !== 'auction') top += away
+      ? '<div class="dnote away">You’re on autopick: your picks are made for you a few seconds into your turn. <button class="btn sm gold" data-act="dAway" data-v="0">I’m Back</button></div>'
+      : '<label class="check dauto"><input type="checkbox" data-change="dAwayBox"><span>Autopick for me (if I have to leave)</span></label>';
     top += '</div>';
-    const ctl = commish && !over ? '<div class="btns">' + (d.status === 'setup' || d.status === 'paused' ? '<button class="btn gold" data-act="dCtl" data-v="' + (d.status === 'setup' ? 'start' : 'resume') + '">' + (d.status === 'setup' ? 'Start the Draft' : 'Resume') + '</button>' : '') +
-      (d.status === 'live' ? '<button class="btn" data-act="dCtl" data-v="pause">Pause</button>' : '') + (d.picks.some(p => !p.keeper) ? '<button class="btn" data-act="dCtl" data-v="undo">Undo the Last Pick</button>' : '') +
-      (d.status !== 'live' ? '<button class="btn" data-act="draftSetup">Change the Setup</button>' : '') + '</div>' : '';
+    const ctl = commish && !over ? '<div class="card dctl"><div class="kind">Commissioner</div><div class="btns">' +
+      (d.status === 'setup' || d.status === 'paused' ? '<button class="btn gold" data-act="dCtl" data-v="' + (d.status === 'setup' ? 'start' : 'resume') + '">' + (d.status === 'setup' ? 'Start the Draft' : 'Resume') + '</button>' : '') +
+      (d.status === 'live' ? '<button class="btn" data-act="dCtl" data-v="pause">Pause</button>' : '') +
+      (d.status !== 'setup' && (d.deadline || d.left) ? '<button class="btn" data-act="dCtl" data-v="more">Add 30 Seconds</button>' : '') +
+      (d.picks.some(p => !p.keeper && p.player) ? '<button class="btn" data-act="dCtl" data-v="undo">Undo the Last Pick</button>' : '') +
+      '<button class="btn" data-act="dAwayPick">Autopick a Team</button>' +
+      (d.status !== 'live' ? '<button class="btn" data-act="draftSetup">Change the Setup</button>' : '') +
+      '<button class="btn" data-act="dTv">TV Board Link</button></div></div>' : '';
     const seg = '<div class="segs"><div class="seg">' + (over ? [['picks', 'Picks'], ['board', 'Board']] : [['', 'Players'], ['queue', 'My Queue'], ['picks', 'Picks'], ['board', 'Board']]).map(t => '<button data-go="#draft' + (t[0] ? '/' + t[0] : '') + '" aria-pressed="' + ((tab || '') === t[0]) + '">' + t[1] + '</button>').join('') + '</div></div>';
     let body = '';
     if (!tab) {
       const f = st.dfilter || (st.dfilter = { q: '', pos: '' });
       const list = (st.dplayers || []).filter(p => !taken[p.id] && (!f.pos || p.pos === f.pos) && (!f.q || p.n.toLowerCase().indexOf(f.q.toLowerCase()) > -1)).slice(0, 80);
-      const canPick = d.status === 'live' && (mine || (commish && s.draft.style === 'offline')) && d.type !== 'auction';
+      const canPick = d.status === 'live' && cur && d.type !== 'auction' && (mine || commish);
+      const forWho = canPick && !mine ? APP.team(cur.team).abbrev || APP.team(cur.team).name : '';
       const canNom = d.status === 'live' && d.type === 'auction' && !d.auction.player && (DR.nominator(d) === team || commish);
-      body = '<form data-form="dsearch" class="field"><input class="input" name="q" placeholder="Search players" value="' + U.esc(f.q) + '"></form><div class="chips">' + [['', 'All']].concat(LH.settings.POSITIONS.map(p => [p, APP.pos(p)])).map(c => '<button class="chip" data-act="dPos" data-v="' + c[0] + '" aria-pressed="' + (f.pos === c[0]) + '">' + U.esc(c[1]) + '</button>').join('') + '</div>' +
-        '<div class="rows">' + list.map(p => '<div class="row"><div class="grow"><div class="name">' + U.esc(p.n) + '</div><div class="sub">' + U.esc(APP.pos(p.pos) + ', ' + p.tm + (p.bye ? ', bye week ' + p.bye : '')) + '</div></div>' +
-          (canPick ? '<button class="btn sm gold" data-act="dPick" data-id="' + p.id + '">Draft</button>' : canNom ? '<button class="btn sm gold" data-act="dNom" data-id="' + p.id + '">Nominate</button>' : '') +
-          (team ? '<button class="btn sm" data-act="dQueue" data-id="' + p.id + '">Queue</button>' : '') + '</div>').join('') + '</div>';
+      const q = (d.queues[team] || []).map(Number);
+      body = '<form data-form="dsearch" class="search"><input class="input" name="q" placeholder="Search" value="' + esc(f.q) + '" autocomplete="off">' + (f.q ? '<button type="button" class="clr" data-act="dClear" aria-label="Clear the search">' + APP.icon('clear') + '</button>' : '') + '</form>' +
+        '<div class="segs"><div class="seg" role="group" aria-label="Position">' + [['', 'All']].concat(LH.settings.POSITIONS.map(p => [p, APP.pos(p)])).map(c => '<button type="button" data-act="dPos" data-v="' + c[0] + '" aria-pressed="' + (f.pos === c[0]) + '">' + esc(c[1]) + '</button>').join('') + '</div></div>' +
+        '<div class="card list prow-list">' + (list.map(p => '<div class="prow np"><span class="ppos">' + esc(APP.pos(p.pos)) + '</span>' + APP.photo(p) + '<div class="tn"><span class="pnn">' + esc(p.n) + '</span>' + APP.nflLogo(p.tm) + '</div><div class="t2">' + esc((p.tm || 'FA') + (p.bye ? ', bye week ' + p.bye : '')) + '</div>' +
+          '<div class="pact">' + (canPick ? '<button class="btn sm gold" data-act="dPick" data-id="' + p.id + '">' + (forWho ? 'Draft (' + esc(forWho) + ')' : 'Draft') + '</button>' : canNom ? '<button class="btn sm gold" data-act="dNom" data-id="' + p.id + '">Nominate</button>' : '') +
+          (team && q.indexOf(p.id) < 0 ? '<button class="btn sm" data-act="dQueue" data-id="' + p.id + '">Queue</button>' : team ? '<span class="muted small">Queued</span>' : '') + '</div></div>').join('') || '<div class="item two"><div class="faint">No players found.</div><div></div></div>') + '</div>';
     } else if (tab === 'queue') {
-      const q = (d.queues || {})[team] || [];
-      body = '<p class="sub" style="margin:0 0 8px">If your clock runs out, the app picks the first player here who’s still available.</p><div class="rows">' + (q.filter(id => !taken[id]).map((id, i) => '<div class="row"><b style="width:22px">' + (i + 1) + '</b><div class="grow"><div class="name">' + U.esc(info(id).n) + '</div><div class="sub">' + U.esc(APP.pos(info(id).pos) + ', ' + info(id).tm) + '</div></div><button class="btn sm" data-act="dUnqueue" data-id="' + id + '">Remove</button></div>').join('') || '<div class="row muted">Nobody in your queue yet. Tap Queue next to a player.</div>') + '</div>';
+      const q = (d.queues || {})[team] || [], canPickQ = d.status === 'live' && cur && d.type !== 'auction' && mine;
+      body = '<p class="sub" style="margin:0 0 8px">When you’re on autopick or your clock runs out, the app takes the first player here who’s still available.</p><div class="card list prow-list">' + (q.filter(id => !taken[id]).map((id, i) => '<div class="prow np"><span class="ppos">' + (i + 1) + '</span>' + APP.photo(info(id)) + '<div class="tn"><span class="pnn">' + esc(info(id).n) + '</span>' + APP.nflLogo(info(id).tm) + '</div><div class="t2">' + esc(APP.pos(info(id).pos) + ', ' + (info(id).tm || 'FA')) + '</div><div class="pact">' + (canPickQ ? '<button class="btn sm gold" data-act="dPick" data-id="' + id + '">Draft</button>' : '') + '<button class="btn sm" data-act="dUnqueue" data-id="' + id + '">Remove</button></div></div>').join('') || '<div class="item two"><div class="faint">Your queue is empty. Tap Queue next to a player to add him.</div><div></div></div>') + '</div>';
     } else if (tab === 'picks') {
-      body = '<div class="rows">' + d.picks.filter(p => p.player).slice().reverse().map(p => '<div class="row"><span class="slot">' + p.round + '.' + (p.n % d.order.length + 1) + '</span><div class="grow"><div class="name">' + U.esc(info(p.player).n) + (p.keeper ? ' <span class="tag info">Keeper</span>' : '') + (p.auto ? ' <span class="tag info">Auto</span>' : '') + '</div><div class="sub">' + U.esc(APP.team(p.team).name) + (p.price ? ', ' + U.money(p.price) : '') + '</div></div></div>').join('') + '</div>';
-    } else if (tab === 'board') {
-      const cols = d.order.length;
-      let grid = '<div class="board" style="grid-template-columns:repeat(' + cols + ',minmax(110px,1fr))">' + d.order.map(t => '<div class="cell hd">' + U.esc(APP.team(t).name) + '</div>').join('');
-      for (let r = 1; r <= d.rounds; r++) d.order.forEach(t => { const p = d.picks.filter(x => x.team === t && x.round === r)[0]; const now = cur && cur.team === t && cur.round === r; grid += '<div class="cell' + (now ? ' now' : '') + '">' + (p && p.player ? '<b>' + U.esc(APP.short(info(p.player).n, info(p.player).pos)) + '</b><br><span class="muted">' + U.esc(APP.pos(info(p.player).pos)) + '</span>' : '<span class="muted">' + r + '</span>') + '</div>'; });
-      body = '<div class="scroll">' + grid + '</div></div>';
-    }
+      body = '<div class="card list prow-list">' + (d.picks.filter(p => p.player).slice().reverse().map(p => '<div class="prow np"><span class="ppos">' + p.round + '.' + String(p.n % d.order.length + 1).padStart(2, '0') + '</span>' + APP.photo(info(p.player)) + '<div class="tn"><span class="pnn">' + esc(info(p.player).n) + '</span>' + APP.nflLogo(info(p.player).tm) + '</div><div class="t2">' + esc(APP.pos(info(p.player).pos) + ', ' + APP.team(p.team).name + (p.price ? ', ' + U.money(p.price) : '')) + '</div>' +
+        '<div class="pact">' + (p.keeper ? '<span class="tag info">Keeper</span>' : p.auto ? '<span class="tag info">Auto</span>' : '') + (commish && !p.keeper && !over ? '<button class="btn sm" data-act="dFix" data-n="' + p.n + '">Change</button>' : '') + '</div></div>').join('') || '<div class="item two"><div class="faint">No picks yet.</div><div></div></div>') + '</div>';
+    } else if (tab === 'board') body = '<div class="scroll">' + boardGrid(d, cur, team) + '</div>';
     return APP.title('Draft') + top + ctl + seg + body;
   };
+  // The board: a column for each team in draft order, a row for each round; the pick on the clock is outlined. Every
+  // cell shows its pick number; a pick shows the player, his position and NFL team (with its logo), and his bye week.
+  // The TV board adds his picture, and each team's draft grade in its column heading.
+  const POSCLS = { QB: 'pos-qb', RB: 'pos-rb', WR: 'pos-wr', TE: 'pos-te', K: 'pos-k', DST: 'pos-d' };
+  // the TV board's cells are narrow: the last name ("St. Brown", "Walker III"), or the team for a defense
+  const lastName = (pl) => APP.isDef(pl) ? APP.short(pl.n, 'DST') : String(pl.n || '').split(' ').slice(1).join(' ') || pl.n;
+  const pickNo = (d, n) => Math.floor(n / d.order.length) + 1 + '.' + String(n % d.order.length + 1).padStart(2, '0');
+  const boardGrid = (d, cur, me, tv) => {
+    const k = d.order.length, grades = tv ? APP.draftGrades(d) : {};
+    // which overall pick a team has in a round
+    const spot = (t, r) => { for (let x = (r - 1) * k; x < r * k; x++) if (DR.teamAt(d, x).team === t) return x; return -1; };
+    let grid = '<div class="board' + (tv ? ' tvb' : '') + '" style="grid-template-columns:repeat(' + k + ',minmax(' + (tv ? 0 : 104) + 'px,1fr));--rows:' + d.rounds + ';--k:' + k + '">' +
+      d.order.map(t => '<div class="cell hd' + (t === me ? ' me' : '') + '">' + APP.logo(t, 'xs') + '<span>' + esc(APP.team(t).name) + '</span>' + (grades[t] ? '<i class="grade g' + grades[t].charAt(0) + '" title="Draft grade">' + grades[t] + '</i>' : '') + '</div>').join('');
+    for (let r = 1; r <= d.rounds; r++) d.order.forEach(t => {
+      const n = spot(t, r), p = d.picks.filter(x => x.n === n)[0], now = cur && cur.n === n && d.status !== 'done', pl = p && p.player ? Object.assign({ id: p.player }, info(p.player)) : null;
+      // the top line: the pick number (and Keeper), and the bye week; then the picture (TV), the name, and the position and team
+      const top = '<div class="c-top"><span class="c-n">' + pickNo(d, n) + '</span>' + (p && p.keeper ? '<span class="c-bye"><em>Keeper</em></span>' : pl && pl.bye ? '<span class="c-bye">Bye ' + esc(pl.bye) + '</span>' : '') + '</div>';
+      grid += '<div class="cell' + (now ? ' now' : '') + (pl ? ' ' + (POSCLS[pl.pos] || '') : '') + (tv && pl ? ' cph' : '') + '">' + top + (tv && pl ? APP.photo(pl, 'c-ph') : '') +
+        (pl ? '<b>' + esc(tv ? lastName(pl) : APP.short(pl.n, pl.pos)) + '</b><span class="c-m">' + esc(APP.pos(pl.pos) + (pl.tm ? ', ' + pl.tm : '')) + APP.nflLogo(pl.tm) + '</span>' : '') + '</div>';
+    });
+    return grid + '</div>';
+  };
+  // Draft grades, A+ to F, keepers included: each pick is worth more the higher the player is ranked, compared with
+  // what that spot in the draft is usually worth; each team's total is graded against the other teams'
+  APP.draftGrades = (d) => {
+    const ranked = st.dranked || [], rank = {}, tot = {};
+    if (!ranked.length || !d.picks.some(p => p.player)) return {};
+    ranked.forEach((id, i) => { rank[id] = i + 1; });
+    const val = (r) => 100 * Math.exp(-(r - 1) / 60);
+    d.order.forEach(t => { tot[t] = 0; });
+    d.picks.forEach(p => { if (p.player && p.team in tot) tot[p.team] += val(rank[p.player] || ranked.length + 1) - val(p.n + 1); });
+    const v = d.order.map(t => tot[t]), mean = v.reduce((a, b) => a + b, 0) / v.length;
+    // (at least 8 points, so early in a draft a one-spot reach doesn't swing a team from A+ to F)
+    const sd = Math.max(8, Math.sqrt(v.reduce((a, b) => a + (b - mean) * (b - mean), 0) / v.length));
+    const L = [[1.5, 'A+'], [1, 'A'], [0.5, 'A-'], [0.2, 'B+'], [-0.2, 'B'], [-0.5, 'B-'], [-0.8, 'C+'], [-1.1, 'C'], [-1.4, 'C-'], [-1.8, 'D']];
+    const out = {};
+    d.order.forEach(t => { const z = (tot[t] - mean) / sd; out[t] = (L.filter(x => z >= x[0])[0] || [0, 'F'])[1]; });
+    return out;
+  };
+
+  // A pick that just came in fills the TV for 10 seconds: the player's picture, name, position, NFL team and bye week,
+  // the pick, and the team that made it
+  const tvPop = (d) => {
+    const pp = st.tvPop;
+    if (!pp || Date.now() > pp.until) return '';
+    const p = d.picks.filter(x => x.n === pp.n && x.player === pp.player)[0];
+    if (!p) return '';
+    const pl = Object.assign({ id: p.player }, info(p.player)), r = DR.teamAt(d, p.n);
+    const rk = (st.dranked || []).indexOf(p.player);
+    return '<div class="tv-pop"><div class="tv-pop-in">' + APP.photo(pl, 'tvp-ph', 'xl') + '<div class="tvp-i">' +
+      '<div class="tvp-k">Round ' + r.round + ', Pick ' + r.slot + ' (' + ord(p.n + 1) + ' overall)</div>' +
+      '<div class="tvp-n">' + esc(pl.n) + '</div>' +
+      '<div class="tvp-m">' + esc(APP.pos(pl.pos)) + (pl.tm ? ', ' + esc(NFLN[pl.tm] || pl.tm) : '') + APP.nflLogo(pl.tm, 'tvp-nfl') + (pl.bye ? '<span class="tvp-bye">Bye Week ' + esc(pl.bye) + '</span>' : '') + '</div>' +
+      (rk > -1 ? '<div class="tvp-r">Ranked ' + ord(rk + 1) + '</div>' : '') +
+      '<div class="tvp-t">' + teamLine(p.team) + '</div></div></div></div>';
+  };
+  const NFLN = { ARI: 'Arizona Cardinals', ATL: 'Atlanta Falcons', BAL: 'Baltimore Ravens', BUF: 'Buffalo Bills', CAR: 'Carolina Panthers', CHI: 'Chicago Bears', CIN: 'Cincinnati Bengals',
+    CLE: 'Cleveland Browns', DAL: 'Dallas Cowboys', DEN: 'Denver Broncos', DET: 'Detroit Lions', GB: 'Green Bay Packers', HOU: 'Houston Texans', IND: 'Indianapolis Colts',
+    JAX: 'Jacksonville Jaguars', KC: 'Kansas City Chiefs', LAC: 'Los Angeles Chargers', LAR: 'Los Angeles Rams', LV: 'Las Vegas Raiders', MIA: 'Miami Dolphins',
+    MIN: 'Minnesota Vikings', NE: 'New England Patriots', NO: 'New Orleans Saints', NYG: 'New York Giants', NYJ: 'New York Jets', PHI: 'Philadelphia Eagles',
+    PIT: 'Pittsburgh Steelers', SEA: 'Seattle Seahawks', SF: 'San Francisco 49ers', TB: 'Tampa Bay Buccaneers', TEN: 'Tennessee Titans', WSH: 'Washington Commanders' };
+
+  // ---- The TV board: everything on one screen, big enough to read across the room, no sign-in
+  APP.views.board = () => {
+    if (st.draft === undefined) { load(true); return '<div class="tv"><div class="loading"><span class="spin"></span>Loading the draft…</div></div>'; }
+    if (!st.dplayers) loadPlayers();
+    const d = st.draft, b = APP.state.boot, name = b && b.settings ? b.settings.league.name : 'Draft';
+    if (!d) return '<div class="tv"><div class="tv-empty"><h1>' + esc(name) + ' Draft</h1><p>The board shows up here when the commissioner sets up the draft.</p></div></div>';
+    const cur = DR.current(d), last = d.picks.filter(p => p.player && !p.keeper).sort((x, y) => (y.at || 0) - (x.at || 0) || y.n - x.n)[0];
+    const next = cur ? DR.teamAt(d, cur.n + 1) : null, deck = next && next.n < DR.total(d) ? next : null;
+    const head = '<div class="tv-top"><div class="tv-name">' + esc(name) + ' Draft</div>' +
+      (cur && d.status !== 'done' ? '<div class="tv-now"><span class="tv-lbl">' + (d.status === 'paused' ? 'Paused' : d.status === 'setup' ? 'Starting Soon' : 'On the Clock') + '</span>' + teamLine(cur.team) + '<span class="tv-rp">Round ' + cur.round + ', Pick ' + cur.slot + '</span>' + (deck ? '<span class="tv-deck">On deck: ' + esc(APP.team(deck.team).name) + '</span>' : '') + '</div>' +
+        '<div class="clock tv-clock" data-clock>' + clock(d).text + '</div>' : '<div class="tv-now"><span class="tv-lbl">The draft is done</span></div>') + '</div>' +
+      (last ? '<div class="tv-last">Last pick: <b>' + esc(info(last.player).n) + '</b> (' + esc(APP.pos(info(last.player).pos) + (info(last.player).tm ? ', ' + info(last.player).tm : '')) + ') to ' + esc(APP.team(last.team).name) + '<span class="conn" data-conn hidden>Reconnecting…</span></div>' : '');
+    return '<div class="tv">' + head + boardGrid(d, cur, '', true) + tvPop(d) + '</div>';
+  };
+
   APP.forms.dsearch = (f) => { st.dfilter.q = f.q.value.trim(); APP.render(); };
+  APP.actions.dClear = () => { st.dfilter.q = ''; APP.render(); };
   APP.actions.dPos = (el) => { st.dfilter.pos = el.getAttribute('data-v'); APP.render(); };
-  const act = (a, body, ok) => APP.api(a, body).then(r => { if (r.draft) st.draft = r.draft; if (ok) APP.toast(ok); APP.render(); }).catch(e => APP.toast(e.message));
-  APP.actions.dPick = (el) => { const id = Number(el.getAttribute('data-id')), p = (st.dplayers || []).filter(x => x.id === id)[0], cur = DR.current(st.draft);
-    APP.confirm('Draft ' + p.n + '?', 'For ' + U.esc(APP.team(cur.team).name) + ', round ' + cur.round + '.', 'Draft Him').then(y => { if (y) act('draftPick', { team: cur.team, player: id, asCommish: cur.team !== APP.myTeam() }, 'Drafted ' + p.n + '.'); }); };
-  APP.actions.dQueue = (el) => { const team = APP.myTeam(), q = ((st.draft.queues || {})[team] || []).slice(); const id = Number(el.getAttribute('data-id')); if (q.indexOf(id) < 0) q.push(id); act('draftQueue', { team, ids: q }, 'Added to your queue.'); };
-  APP.actions.dUnqueue = (el) => { const team = APP.myTeam(); act('draftQueue', { team, ids: ((st.draft.queues || {})[team] || []).filter(x => x !== Number(el.getAttribute('data-id'))) }); };
+  const act = (a, body, ok, btn) => {
+    if (btn) { btn.disabled = true; }
+    return APP.api(a, body).then(r => { if (r.draft !== undefined) { st.draft = r.draft; st.draftV = r.v; } if (ok) APP.toast(ok); APP.render(); })
+      .catch(e => { APP.toast(e.message); load(true); }).finally(() => { if (btn && document.body.contains(btn)) btn.disabled = false; });
+  };
+  APP.actions.dPick = (el) => {
+    const id = Number(el.getAttribute('data-id')), p = info(id), cur = DR.current(st.draft), me = cur && cur.team === APP.myTeam();
+    APP.confirm('Draft ' + p.n + '?', me ? 'Round ' + cur.round + ', pick ' + cur.slot + '.' : 'For ' + esc(APP.team(cur.team).name) + ', round ' + cur.round + '.', 'Draft Him')
+      .then(y => { if (y) act('draftPick', { team: cur.team, player: id, n: cur.n, asCommish: !me }, 'Drafted ' + p.n + '.'); });
+  };
+  APP.actions.dQueue = (el) => { const team = APP.myTeam(), q = ((st.draft.queues || {})[team] || []).slice(); const id = Number(el.getAttribute('data-id')); if (q.indexOf(id) < 0) q.push(id); act('draftQueue', { team, ids: q }, 'Added to your queue.', el); };
+  APP.actions.dUnqueue = (el) => { const team = APP.myTeam(); act('draftQueue', { team, ids: ((st.draft.queues || {})[team] || []).filter(x => x !== Number(el.getAttribute('data-id'))) }, '', el); };
+  APP.actions.dAway = (el) => act('draftAway', { team: APP.myTeam(), on: el.getAttribute('data-v') === '1' }, el.getAttribute('data-v') === '1' ? 'You’re on autopick.' : 'Welcome back. Autopick is off.', el);
+  APP.actions.dAwayBox = (el) => act('draftAway', { team: APP.myTeam(), on: el.checked }, el.checked ? 'You’re on autopick.' : 'Autopick is off.');
   APP.actions.dNom = (el) => { const id = Number(el.getAttribute('data-id')); const amt = prompt('Starting bid (dollars):', '1'); if (amt) act('draftNominate', { team: APP.myTeam(), player: id, bid: Number(amt), asCommish: DR.nominator(st.draft) !== APP.myTeam() }); };
-  APP.actions.dBid = (el) => act('draftBid', { team: APP.myTeam(), amount: Number(el.getAttribute('data-v')) });
+  APP.actions.dBid = (el) => act('draftBid', { team: APP.myTeam(), amount: Number(el.getAttribute('data-v')) }, '', el);
   APP.actions.dBidAsk = () => { const amt = prompt('Your bid (dollars):', String((st.draft.auction.bid || 0) + 1)); if (amt) act('draftBid', { team: APP.myTeam(), amount: Number(amt) }); };
-  APP.actions.dCtl = (el) => act('draftControl', { action: el.getAttribute('data-v') }, { start: 'The draft has started.', pause: 'Paused.', resume: 'Back on.', undo: 'The last pick was undone.' }[el.getAttribute('data-v')]);
+  APP.actions.dCtl = (el) => {
+    const v = el.getAttribute('data-v'), msg = { start: 'The draft has started.', pause: 'Paused.', resume: 'Back on.', undo: 'The last pick was undone.', more: '30 more seconds.' }[v];
+    const go = () => act('draftControl', { action: v, seconds: 30 }, msg, el);
+    if (v === 'undo') APP.confirm('Undo the Last Pick?', 'The player goes back on the board and that team is on the clock again.', 'Undo It', true).then(y => { if (y) go(); }); else go();
+  };
+  // The commissioner turns autopick on or off for any team (someone left, or they're back)
+  APP.actions.dAwayPick = () => {
+    const d = st.draft, away = d.away || {};
+    APP.dialog('Autopick a Team', '<p class="muted">A team on autopick gets its picks made for it a few seconds into its turn: its queue first, then the best player left.</p><div class="card list">' +
+      d.order.map(t => '<label class="item two"><div class="tw">' + APP.logo(t, 'sm') + '<div class="tn">' + esc(APP.team(t).name) + '</div></div><input type="checkbox" data-change="dAwayTeam" data-team="' + esc(t) + '"' + (away[t] ? ' checked' : '') + '></label>').join('') + '</div>', { noFocus: true });
+  };
+  APP.actions.dAwayTeam = (el) => act('draftControl', { action: 'away', team: el.getAttribute('data-team'), on: el.checked }, (el.checked ? 'Autopick is on for ' : 'Autopick is off for ') + APP.team(el.getAttribute('data-team')).name + '.');
+  // The commissioner fixes a pick: the same spot, another player
+  APP.actions.dFix = (el) => {
+    const n = Number(el.getAttribute('data-n')), pk = st.draft.picks.filter(p => p.n === n)[0], taken = DR.taken(st.draft);
+    const opts = (st.dplayers || []).filter(p => !taken[p.id]).slice(0, 300);
+    APP.dialog('Change a Pick', '<p class="muted">Round ' + pk.round + ': ' + esc(APP.team(pk.team).name) + ' took ' + esc(info(pk.player).n) + '. Pick the player it should have been.</p><form data-form="dFixSave"><input type="hidden" name="n" value="' + n + '"><select class="input" name="player" required><option value="">Pick a player</option>' +
+      opts.map(p => '<option value="' + p.id + '">' + esc(p.n + ', ' + APP.pos(p.pos) + ', ' + (p.tm || 'FA')) + '</option>').join('') + '</select><div class="btns"><button class="btn gold" type="submit">Change the Pick</button></div></form>');
+  };
+  APP.forms.dFixSave = (f) => { APP.closeDialog(); act('draftControl', { action: 'fix', n: Number(f.n.value), player: Number(f.player.value) }, 'The pick was changed.'); };
+  // The board for the TV: a link that opens it full screen, no sign-in needed
+  APP.actions.dTv = () => {
+    const url = location.href.split('#')[0] + '#board';
+    APP.dialog('TV Board Link', '<p class="muted">Open this on the TV (or any computer connected to it). It shows the whole board, who’s on the clock, and the countdown, and it keeps itself up to date. Nobody needs to sign in.</p><input class="input" readonly value="' + esc(url) + '" onclick="this.select()"><div class="btns"><button class="btn gold" data-act="dTvCopy" data-url="' + esc(url) + '">Copy the Link</button><a class="btn" href="#board" target="_blank" rel="noopener">Open It</a></div>', { noFocus: true });
+  };
+  APP.actions.dTvCopy = (el) => { const u = el.getAttribute('data-url'); (navigator.clipboard ? navigator.clipboard.writeText(u) : Promise.reject()).then(() => APP.toast('Copied.'), () => APP.toast('Select the link and copy it.')); };
   // Setting up: the order (drag-free: move teams up), then start
   APP.actions.draftSetup = () => {
     const b = APP.state.boot, order = (st.draft && st.draft.order) || b.teams.map(t => t.id);
     st.dorder = order.slice();
     const draw = () => APP.dialog('Set Up the Draft', '<p class="muted">The pick order for round 1. Use the arrows to move a team up. The draft type, clock, and keepers are in Commissioner Tools, Draft & Keepers.</p><div class="rows">' +
-      st.dorder.map((t, i) => '<div class="row"><b style="width:22px">' + (i + 1) + '</b><div class="grow">' + U.esc(APP.team(t).name) + '</div>' + (i ? '<button class="iconbtn" data-act="dOrderUp" data-i="' + i + '" aria-label="Move up">' + APP.icon('up') + '</button>' : '') + '</div>').join('') +
+      st.dorder.map((t, i) => '<div class="row"><b style="width:22px">' + (i + 1) + '</b><div class="grow">' + esc(APP.team(t).name) + '</div>' + (i ? '<button class="iconbtn" data-act="dOrderUp" data-i="' + i + '" aria-label="Move up">' + APP.icon('up') + '</button>' : '') + '</div>').join('') +
       '</div><div class="btns"><button class="btn" data-act="dShuffle">Shuffle</button><button class="btn gold" data-act="dSave">Save the Order</button></div>', { noFocus: true });
     APP.actions.dOrderUp = (el) => { const i = Number(el.getAttribute('data-i')); st.dorder.splice(i - 1, 0, st.dorder.splice(i, 1)[0]); draw(); };
     APP.actions.dShuffle = () => { st.dorder = U.shuffle(st.dorder); draw(); };
@@ -2987,7 +3714,7 @@ window.LH_CONFIG = {"api":"","product":{"id":"leaguehub","name":"League Hub","sh
   const del = (m) => canDelete(m) ? '<button class="link small" data-act="msgDelete" data-id="' + esc(m.id) + '">Delete</button>' : '';
   // Who wrote it: the same row as everywhere else (logo, the name over the team and when), with Delete at the right
   const head = (m, isNew) => '<div class="post-h">' + face(m.team) + '<div class="who"><div class="tn">' + esc(m.who.name) + (isNew ? ' <span class="unread" aria-label="New"></span>' : '') + '</div>' +
-    '<div class="mg">' + esc([m.who.team === 'c' ? 'Commissioner' : m.who.team ? APP.team(m.who.team).name : '', APP.ago(m.at)].filter(Boolean).join(', ')) + '</div></div>' + del(m) + '</div>';
+    '<div class="mg">' + esc(APP.joinLine([m.who.team === 'c' ? 'Commissioner' : m.who.team ? APP.team(m.who.team).name : '', APP.ago(m.at)])) + '</div></div>' + del(m) + '</div>';
   // links in messages are clickable; everything else is plain text
   const text = (t) => esc(t).replace(/(https?:\/\/[^\s<]+)/g, '<a href="$1" target="_blank" rel="noopener">$1</a>');
   const compose = (form, placeholder, extra) => '<form class="compose" data-form="' + form + '">' + (extra || '') + '<textarea class="input" name="text" rows="2" maxlength="2000" placeholder="' + esc(placeholder) + '" aria-label="' + esc(placeholder) + '" required></textarea>' +

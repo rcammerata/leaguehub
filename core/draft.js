@@ -12,15 +12,20 @@
 
   D.create = (s, teams, order) => {
     const ids = order && order.length ? order.slice() : teams.map(t => t.id);
-    return { status: 'setup', type: s.draft.type, order: ids, rounds: S.rosterSize(s), picks: [], queues: {}, keepers: [], clock: s.draft.clock,
+    // kr: the keeper round (when every keeper goes in one set round); skipKr: the snake picks up after it as if it
+    // weren't there, so the team that picks last in the round before it doesn't pick last again in the round after it
+    const kr = s.keepers.max > 0 && s.keepers.cost === 'fixed' ? Number(s.keepers.round) || 0 : 0;
+    return { status: 'setup', type: s.draft.type, order: ids, rounds: S.rosterSize(s), picks: [], queues: {}, keepers: [], clock: s.draft.clock, kr, skipKr: !!kr && s.draft.keeperSnake !== 'snake',
       auction: s.draft.type === 'auction' ? { budgets: ids.reduce((o, t) => { o[t] = s.draft.budget; return o; }, {}), nominator: 0, player: null, bid: 0, bidder: '', deadline: 0 } : null };
   };
   // Who picks n-th overall (0-based)
   D.teamAt = (d, n) => {
     const k = d.order.length, round = Math.floor(n / k) + 1, i = n % k;
+    // after a keeper round that doesn't count in the snake, the order goes on as if that round weren't there
+    const rr = d.skipKr && d.kr && round > d.kr ? round - 1 : round;
     let rev = false;
-    if (d.type === 'snake') rev = round % 2 === 0;
-    else if (d.type === '3rr') rev = round === 2 || round === 3 || (round > 3 && round % 2 === 1);
+    if (d.type === 'snake') rev = rr % 2 === 0;
+    else if (d.type === '3rr') rev = rr === 2 || rr === 3 || (rr > 3 && rr % 2 === 1);
     return { n, round, slot: i + 1, team: d.order[rev ? k - 1 - i : i] };
   };
   D.total = (d) => d.order.length * d.rounds;
@@ -55,6 +60,7 @@
       case 'earlier': return Math.max(1, r - 1);
       case 'first': return 1;
       case 'last': return null;   // filled in as the team's last pick by placeKeepers' caller
+      case 'fixed': return Number(s.keepers.round) || s.keepers.undraftedRound;
       case 'none': return null;
       default: return keptLastYear ? 1 : r;
     }
@@ -62,8 +68,34 @@
 
   D.start = (d, now) => { if (d.status === 'done') fail('The draft is over.'); d.status = 'live'; d.startedAt = d.startedAt || now; D.resetClock(d, now); return d; };
   D.pause = (d, now) => { if (d.status !== 'live') fail('The draft isn’t running.'); d.status = 'paused'; d.left = d.deadline ? Math.max(0, d.deadline - now) : 0; d.deadline = 0; return d; };
-  D.resume = (d, now) => { if (d.status !== 'paused') fail('The draft isn’t paused.'); d.status = 'live'; d.deadline = d.left ? now + d.left : (d.clock ? now + d.clock * 1000 : 0); return d; };
-  D.resetClock = (d, now) => { d.deadline = d.clock ? now + d.clock * 1000 : 0; };
+  D.resume = (d, now) => { if (d.status !== 'paused') fail('The draft isn’t paused.'); d.status = 'live'; d.deadline = d.left ? now + d.left : (d.clock ? now + d.clock * 1000 : 0); d.turnAt = now; return d; };
+  D.resetClock = (d, now) => { d.deadline = d.clock ? now + d.clock * 1000 : 0; d.turnAt = now; };
+  // More time on the clock (the commissioner's "Add 30 Seconds"), running or paused
+  D.addTime = (d, secs, now) => {
+    const ms = Math.max(0, Math.min(600, Number(secs) || 0)) * 1000;
+    if (d.status === 'live' && d.deadline) d.deadline = Math.max(d.deadline, now) + ms;
+    else if (d.status === 'paused') d.left = (d.left || 0) + ms;
+    else fail('The clock isn’t running.');
+    return d;
+  };
+  // A team that misses a pick goes on autopick: its picks are made after a few seconds until its manager is back.
+  // A manager can turn it on (leaving early) or off (back), and so can the commissioner for any team.
+  D.AWAY_MS = 8000;
+  D.setAway = (d, team, on, now) => {
+    d.away = d.away || {};
+    if (on) d.away[team] = true; else delete d.away[team];
+    const cur = D.current(d);
+    if (cur && cur.team === team) d.turnAt = now;   // the few seconds start now
+    return d;
+  };
+  // When the next pick is due on its own (the clock runs out, or an away team's few seconds are up); 0 = not yet
+  D.due = (d) => {
+    if (!d || d.status !== 'live' || d.type === 'auction') return d && d.status === 'live' && d.auction && d.auction.deadline ? d.auction.deadline : 0;
+    const cur = D.current(d); if (!cur) return 0;
+    const away = d.away && d.away[cur.team] ? (d.turnAt || 0) + D.AWAY_MS : 0;
+    const times = [d.deadline, away].filter(Boolean);
+    return times.length ? Math.min.apply(null, times) : 0;
+  };
 
   // Can this team still add a player at this position? (position limits, and room for every starting spot)
   D.fitsRoster = (s, d, team, pos, info) => {
@@ -77,12 +109,22 @@
     if (d.status !== 'live') fail(d.status === 'paused' ? 'The draft is paused.' : 'The draft isn’t running.');
     const cur = D.current(d);
     if (!cur) fail('Every pick has been made.');
+    // a pick made for a certain spot (the app sends it) only counts there: if the clock ran out first, it doesn't
+    // slide onto the next pick
+    if (ctx.n != null && ctx.n !== '' && Number(ctx.n) !== cur.n) {
+      // someone else made that pick first (the commissioner, or the manager himself on another phone), or the clock ran out
+      const made = d.picks.filter(p => p.n === Number(ctx.n) && p.player)[0];
+      const again = cur.team === team ? ' You’re on the clock again now.' : '';
+      if (made && !made.auto) fail('That pick was just made: ' + ((ctx.info(made.player) || {}).n || 'another player') + '.' + again);
+      fail('The clock ran out, so that pick was made for you.' + again);
+    }
     if (cur.team !== team && !ctx.commish) fail('It isn’t your pick.');
     player = Number(player);
     if (D.taken(d)[player]) fail((ctx.info(player) || {}).n + ' is already taken.');
     if (!ctx.info(player)) fail('That player isn’t in the player list.');
     if (!D.fitsRoster(s, d, cur.team, ctx.info(player).pos, ctx.info)) fail('That team already has the most allowed at that position.');
     d.picks.push({ n: cur.n, round: cur.round, team: cur.team, player, at: ctx.now, by: ctx.by || '', auto: !!ctx.auto });
+    if (!ctx.auto && !ctx.commish && d.away && d.away[cur.team]) delete d.away[cur.team];   // picking yourself means you're back
     d.picks.sort((a, b) => a.n - b.n);
     Object.keys(d.queues).forEach(t => { d.queues[t] = (d.queues[t] || []).filter(p => Number(p) !== player); });
     if (!D.current(d)) { d.status = 'done'; d.doneAt = ctx.now; d.deadline = 0; } else D.resetClock(d, ctx.now);
@@ -117,17 +159,36 @@
     const any = ranked.filter(ok)[0] || ranked.filter(id => !taken[id] && info(id))[0];
     return any ? Number(any) : null;
   };
-  // Called whenever anyone looks at the draft: makes the pick when the clock has run out
+  // Called whenever anyone looks at the draft: makes the pick when the clock has run out (the team then stays on
+  // autopick until its manager is back), or when an away team's few seconds are up. Each pick is dated when it was
+  // due, so a late look still gives every team after it its full clock.
   D.tick = (d, s, ctx, ranked) => {
     const made = [];
     if (d.type === 'auction') { if (d.status === 'live' && d.auction.player && d.auction.deadline && ctx.now >= d.auction.deadline) made.push(D.sell(d, s, ctx)); return made; }
-    for (let guard = 0; guard < 400 && d.status === 'live' && d.deadline && ctx.now >= d.deadline; guard++) {
+    for (let guard = 0; guard < 400 && d.status === 'live'; guard++) {
       const cur = D.current(d); if (!cur) break;
+      const awayAt = d.away && d.away[cur.team] ? (d.turnAt || 0) + D.AWAY_MS : 0;
+      const timeUp = !!d.deadline && ctx.now >= d.deadline, awayUp = !!awayAt && ctx.now >= awayAt;
+      if (!timeUp && !awayUp) break;
+      const when = awayUp && (!timeUp || awayAt <= d.deadline) ? awayAt : d.deadline;
       const p = D.choose(d, s, cur.team, ranked, ctx.info);
       if (p == null) break;
-      made.push(D.pick(d, s, cur.team, p, Object.assign({}, ctx, { commish: true, auto: true, now: d.deadline })));
+      if (!awayUp) { d.away = d.away || {}; d.away[cur.team] = true; }
+      made.push(D.pick(d, s, cur.team, p, Object.assign({}, ctx, { commish: true, auto: true, now: when, n: null })));
     }
     return made;
+  };
+  // The commissioner fixes an earlier pick (the wrong player was clicked): same spot, another player
+  D.fix = (d, s, n, player, ctx) => {
+    const pk = d.picks.filter(p => p.n === Number(n))[0];
+    if (!pk || !pk.player) fail('That pick hasn’t been made yet.');
+    if (pk.keeper) fail('That’s a keeper. Change keepers before the draft starts.');
+    player = Number(player);
+    if (!ctx.info(player)) fail('That player isn’t in the player list.');
+    if (D.taken(d)[player]) fail((ctx.info(player) || {}).n + ' is already taken.');
+    pk.was = pk.was || pk.player; pk.player = player; pk.fixed = ctx.now;
+    Object.keys(d.queues).forEach(t => { d.queues[t] = (d.queues[t] || []).filter(p => Number(p) !== player); });
+    return pk;
   };
   D.undo = (d, ctx) => {
     const last = d.picks.filter(p => !p.keeper && p.player).sort((a, b) => b.n - a.n)[0];

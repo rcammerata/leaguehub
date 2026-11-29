@@ -39,7 +39,17 @@
     };
     return { info, now: clk.now, week: wk, by: by || '',
       locked: (id) => { const p = info(id); return !!p && W.locked(s, clk.nfl, clk.cal, wk, p.tm, clk.now); },
+      // why a locked player can't move: 'week' (lineups lock for the whole week), 'over' (his game is over), or 'started'
+      lockWhy: (id) => { const p = info(id); if (!p) return ''; if (s.lineup.lock === 'week') return 'week'; const l = (D.live.cached || {})[p.tm]; return l && l.s === 'post' ? 'over' : 'started'; },
       byeWeek: (id) => { const p = info(id); return p ? clk.nfl.byes[p.tm] : null; },
+      // the best projected player at a position who passes ok(id) (a bye-week swap's "best one left")
+      bestFree: (pos, ok) => {
+        const ids = Object.keys(uni).filter(id => uni[id][1] === pos && ok(Number(id)));
+        if (!ids.length) return null;
+        const r = D.lookup(s.league.season, wk, ids, []), pts = (id) => LH.scoring.points((r[id] || {}).p, s.scoring.items) || 0;
+        ids.sort((a, b) => (pts(b) - pts(a)) || (uni[b][3] - uni[a][3]));
+        return Number(ids[0]);
+      },
       weekEnds: clk.now };
   };
 
@@ -208,6 +218,7 @@
       players, rosters: st.rosters, scores, games, standings, bracket,
       results: sd.results || {}, finals: sd.final || {},
       waivers: Object.keys(st.waivers || {}).reduce((o, k) => { o[k] = st.waivers[k].until; return o; }, {}),
+      held: Object.keys(st.held || {}).reduce((o, k) => { o[k] = st.held[k].team; return o; }, {}),
       order: st.order, faab: s.waivers.type === 'faab' ? st.faab : null,
       tx: (st.tx || []).slice(-60).reverse(),
       trades: (st.trades || []).filter(t => ['review', 'waiting'].indexOf(t.status) > -1).map(t => ({ id: t.id, from: t.from, to: t.to, give: t.give, get: t.get, status: t.status, reviewUntil: t.reviewUntil || 0, votes: Object.keys(t.votes || {}).length })),

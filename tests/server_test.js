@@ -62,8 +62,14 @@ check('draft: set up, start, every pick made, rosters created', () => {
   assert.strictEqual(st.rosters.t1.length, size);
   const uni = LH.data.universe(2026).p;
   ['QB', 'K', 'DST'].forEach(pos => assert.ok(Object.keys(st.rosters).every(t => st.rosters[t].some(e => uni[e.id][1] === pos)), 'every team drafted a ' + pos));
-  // starters were set (players whose game already started this week stay where they are, like on ESPN)
-  assert.ok(Object.keys(st.rosters).every(t => st.rosters[t].filter(e => e.slot !== 'BN').length >= 3));
+  // starters were set: setting every lineup again changes nothing. Before games every team has 3 or more starters;
+  // during games, players whose game already started stay where they are (like on ESPN), and players on a bye or out
+  // are never started, so a team can have fewer then (this test runs at any hour, Sunday afternoons included)
+  const lg = LH.league.load(), clk = LH.league.clock(lg, Date.now()), c = LH.league.ctx(lg, st, clk, 'test');
+  const anyLocked = Object.keys(st.rosters).some(t => st.rosters[t].some(e => c.locked(e.id)));
+  if (!anyLocked) assert.ok(Object.keys(st.rosters).every(t => st.rosters[t].filter(e => e.slot !== 'BN').length >= 3), 'every team has starters');
+  const again = JSON.parse(JSON.stringify(st)); again.auto = {}; Object.keys(again.rosters).forEach(t => { again.auto[t] = true; });
+  assert.strictEqual(LH.league.autoLineups(lg, again, clk), 0, 'setting the lineups again changes nothing');
 });
 let st0;
 check('lineup: a manager moves a bench player in (or gets a plain reason why not)', () => {
@@ -71,7 +77,7 @@ check('lineup: a manager moves a bench player in (or gets a plain reason why not
   const r = st0.rosters.t2.map(e => ({ id: e.id, slot: e.slot }));
   const bench = r.filter(e => e.slot === 'BN')[0], starter = r.filter(e => e.slot !== 'BN')[0];
   const res = tryCall('lineup', { t: M2, team: 't2', roster: r.map(e => e === bench ? Object.assign({}, e, { slot: 'K' }) : e) });
-  assert.ok(res.ok || /can.t play|game has started|only have/.test(res.error), res.error);
+  assert.ok(res.ok || /can.t play|game has started|game is over|Lineups locked|only have/.test(res.error), res.error);
 });
 check('lineup: setting someone else’s team is refused', () => assert.match(tryCall('lineup', { t: M2, team: 't3', roster: [] }).error, /isn.t your team/));
 check('best lineup and automatic lineups', () => { call('bestLineup', { t: M2, team: 't2' }); call('autoLineup', { t: M2, team: 't2', on: true }); assert.ok(call('me', { t: M2 }).me.auto.t2); });
@@ -181,6 +187,15 @@ check('history: the edition’s past seasons are added once, and the commissione
   assert.match(tryCall('historySave', { t: M2, season: { season: 2002, champion: [{ team: 'x' }] } }).error, /Only the commissioner/);
   call('historyDelete', { t: T, year: 2001 }); assert.ok(!LH.league.load().history.some(x => x.season === 2001));
   const b = JSON.parse(LH.api.doGet({ parameter: { a: 'boot' } }).getContent()); assert.strictEqual(b.history.length, n);
+});
+check('one-time rule changes: an edition’s change is made once, so the commissioner can change it back', () => {
+  const was = LH.PRODUCT.oneTime, before = LH.league.load().settings.waivers.byeSwap, clk = LH.league.clock(LH.league.load(), Date.now());
+  LH.PRODUCT.oneTime = [{ key: 'LH_TEST_ONETIME_1', set: { 'waivers.byeSwap': !before } }];
+  try {
+    LH.extras.historyJob(clk); assert.strictEqual(LH.league.load().settings.waivers.byeSwap, !before);
+    call('settings', { t: T, changes: { 'waivers.byeSwap': before } });
+    LH.extras.historyJob(clk); assert.strictEqual(LH.league.load().settings.waivers.byeSwap, before, 'only once');
+  } finally { LH.PRODUCT.oneTime = was; }
 });
 // ---- Keepers
 check('keepers: costs from this season’s draft, picking waits for the season to end, the commissioner can set one', () => {

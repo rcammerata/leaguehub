@@ -167,6 +167,15 @@
     pu.trades = (st.trades || []).filter(t => teams.indexOf(t.from) > -1 || teams.indexOf(t.to) > -1 || (t.status === 'review' && league.settings.trades.review === 'vote'))
       .filter(t => ['offered', 'review', 'waiting'].indexOf(t.status) > -1 || Date.now() - (t.doneAt || t.at) < 7 * U.DAY);
     pu.auto = (u.teams || []).reduce((o, t) => { o[t] = !!(st.auto || {})[t]; return o; }, {});
+    pu.swaps = (st.swaps || []).filter(w => teams.indexOf(w.team) > -1);
+    // names for the players in those claims and swaps (one claimed off waivers may be on no roster yet)
+    pu.players = {};
+    try {
+      const uni = D.universe(league.settings.league.season).p || {};
+      const add = (id) => { const x = id && uni[id]; if (x && !pu.players[id]) pu.players[id] = { n: x[0], pos: x[1], tm: x[2] || '' }; };
+      pu.claims.forEach(c => { add(c.add); add(c.drop); });
+      pu.swaps.forEach(w => { add(w.original); add(w.temp); (w.choices || []).forEach(add); });
+    } catch (e) { pu.players = {}; }
     pu.myTeams = u.teams || [];
     pu.pushTopic = (u.prefs && u.prefs.push && u.prefs.push.topic) || '';
     return pu;
@@ -237,7 +246,7 @@
       if (S.bestBallWeek(s, clk.current)) fail('Lineups set themselves this week: your best possible lineup counts.');
       const ctx = G.ctx(league, st, clk, u.id);
       const next = (req.roster || []).map(e => ({ id: Number(e.id), slot: String(e.slot) }));
-      L.check(s, st.rosters[team], next, ctx.info, ctx.locked);
+      L.check(s, st.rosters[team], next, ctx.info, ctx.locked, ctx.lockWhy);
       const old = U.byKey(st.rosters[team], 'id');
       st.rosters[team] = next.map(e => Object.assign({}, old[e.id], { slot: e.slot }));
       return {};
@@ -262,14 +271,18 @@
       const uni = D.universe(s.league.season).p, ctx = G.ctx(league, st, clk, '');
       const q = String(req.q || '').trim().toLowerCase(), pos = String(req.pos || '');
       let ids = Object.keys(uni).filter(id => (!pos || uni[id][1] === pos) && (!q || uni[id][0].toLowerCase().indexOf(q) > -1));
-      if (req.show !== 'all') ids = ids.filter(id => !M.owner(st, id));
+      if (req.show !== 'all') ids = ids.filter(id => !M.owner(st, id) && M.status(st, s, id, ctx) !== 'held');
+      // best projected first: the 250 most-owned players (anyone who could matter), then sorted by this week's projection
       ids.sort((a, b) => uni[b][3] - uni[a][3]);
-      ids = ids.slice(0, Math.min(80, Number(req.limit) || 50));
+      ids = ids.slice(0, 250);
       const rows = D.lookup(s.league.season, clk.current || s.schedule.startWeek, ids, G.keepStats(s));
+      const proj = (id) => LH.scoring.points((rows[id] || {}).p, s.scoring.items) || 0;
+      ids.sort((a, b) => (proj(b) - proj(a)) || (uni[b][3] - uni[a][3]));
+      ids = ids.slice(0, Math.min(80, Number(req.limit) || 50));
       const list = ids.map(id => {
         const r = rows[id] || {}, tm = r.tm || uni[id][2], status = M.status(st, s, id, ctx);
         return { id: Number(id), n: r.n || uni[id][0], pos: uni[id][1], tm, inj: r.inj || '', j: r.j || '', own: uni[id][3], status, until: status === 'waivers' ? M.waiverUntil(st, s, id, ctx) : 0,
-          proj: LH.scoring.points(r.p, s.scoring.items), pts: LH.scoring.points(r.a, s.scoring.items), bye: clk.nfl.byes[tm] || null, game: ((clk.nfl.weeks || {})[clk.current] || {})[tm] || null };
+          proj: proj(id), pts: LH.scoring.points(r.a, s.scoring.items), sa: r.a || null, bye: clk.nfl.byes[tm] || null, game: ((clk.nfl.weeks || {})[clk.current] || {})[tm] || null };
       });
       return { players: list, week: clk.current };
     },
@@ -277,6 +290,10 @@
     drop: (req) => change((league, st, sd, clk) => { const u = me(req), team = myTeam(u, req.team, league); return { tx: M.drop(st, league.settings, team, Number(req.drop), G.ctx(league, st, clk, u.id)) }; }),
     claim: (req) => change((league, st, sd, clk) => { const u = me(req), team = myTeam(u, req.team, league); return { claim: M.claim(st, league.settings, team, Number(req.add), req.drop ? Number(req.drop) : null, req.bid, G.ctx(league, st, clk, u.id)) }; }),
     cancelClaim: (req) => change((league, st) => { const u = me(req), team = myTeam(u, req.team, league); M.cancelClaim(st, team, req.id); return {}; }),
+    editClaim: (req) => change((league, st, sd, clk) => { const u = me(req), team = myTeam(u, req.team, league); return { claim: M.editClaim(st, league.settings, team, req.id, req.drop, req.bid, G.ctx(league, st, clk, u.id)) }; }),
+    // The kicker and defense bye-week swap
+    byeSwap: (req) => change((league, st, sd, clk) => { const u = me(req), team = myTeam(u, req.team, league); return { swap: M.byeSwap(st, league.settings, team, String(req.pos || ''), Number(req.original), req.choices || [], !!req.best, G.ctx(league, st, clk, u.id)) }; }),
+    cancelSwap: (req) => change((league, st) => { const u = me(req), team = myTeam(u, req.team, league); return { swap: M.cancelSwap(st, team, req.id) }; }),
     rankClaims: (req) => change((league, st) => { const u = me(req), team = myTeam(u, req.team, league); M.rankClaims(st, team, req.ids || []); return {}; }),
 
     // ---- Trades
@@ -286,13 +303,12 @@
     tradeVote: (req) => change((league, st, sd, clk) => { const u = me(req), team = myTeam(u, req.team, league); return { trade: M.vote(st, league.settings, team, req.id, !!req.veto, G.ctx(league, st, clk, u.id)) }; }),
 
     // ---- Draft
-    draft: (req) => {
-      const d = ST.get('draft');
-      if (!d) return { draft: null };
-      if (d.status === 'live' && ((d.deadline && Date.now() >= d.deadline) || (d.auction && d.auction.deadline && Date.now() >= d.auction.deadline))) LH.drafting.tick();
-      return { draft: ST.get('draft'), now: Date.now() };
-    },
-    draftPick: (req) => LH.drafting.act(req, (d, s, ctx, u) => { const team = myTeam(u, req.team, G.load()); DR.pick(d, s, team, Number(req.player), Object.assign(ctx, { commish: u.role === 'commish' && req.asCommish })); }),
+    // The draft (anyone may look, like the rest of the league's public data: the TV board uses this too). With the
+    // version it already has, the answer is just { same: true } until something changes.
+    draft: (req) => LH.drafting.poll(req),
+    draftPick: (req) => LH.drafting.act(req, (d, s, ctx, u) => { const team = myTeam(u, req.team, G.load()); DR.pick(d, s, team, Number(req.player), Object.assign(ctx, { commish: u.role === 'commish' && req.asCommish, n: req.n })); }),
+    // Autopick for my team (I'm leaving, or I'm back)
+    draftAway: (req) => LH.drafting.act(req, (d, s, ctx, u) => { const team = myTeam(u, req.team, G.load()); DR.setAway(d, team, !!req.on, ctx.now); }),
     draftQueue: (req) => LH.drafting.act(req, (d, s, ctx, u) => { const team = myTeam(u, req.team, G.load()); d.queues[team] = (req.ids || []).map(Number).slice(0, 100); }),
     draftNominate: (req) => LH.drafting.act(req, (d, s, ctx, u) => { const team = myTeam(u, req.team, G.load()); DR.nominate(d, s, team, Number(req.player), req.bid, Object.assign(ctx, { commish: u.role === 'commish' && req.asCommish })); }),
     draftBid: (req) => LH.drafting.act(req, (d, s, ctx, u) => { const team = myTeam(u, req.team, G.load()); DR.bid(d, s, team, req.amount, ctx); }),

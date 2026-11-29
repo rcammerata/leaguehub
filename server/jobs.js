@@ -36,7 +36,7 @@
         let dirty = false;
         if (G.rollover(lg, st, sd, clk).length) { dirty = true; done.push('new week ' + clk.current); }
         if (G.recheck(lg, st, sd, clk)) { dirty = true; done.push('stat corrections'); }
-        if ((st.claims || []).some(c => c.status === 'pending')) {
+        if ((st.claims || []).some(c => c.status === 'pending') || (st.swaps || []).some(w => w.status === 'pending' || (w.status === 'active' && clk.current > w.week))) {
           const res = M.processWaivers(st, s, G.ctx(lg, st, clk, 'waivers'));
           if (res.length) { dirty = true; done.push('waivers: ' + res.length); N.waiverNews(lg, res); }
         }

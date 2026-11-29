@@ -134,6 +134,85 @@ check('FAAB: highest bid wins and pays', () => {
 check('a free agent whose game started is on waivers', () => {
   const st = fresh(); assert.strictEqual(LH.moves.status(st, ws, 5, ctx({ locked: id => id === 5 })), 'waivers');
 });
+// ---- Claims in a chain: the first that can go through does; a later one that drops the same player is skipped
+pl[6] = { n: 'Spare', pos: 'WR', tm: 'MIA' }; pl[7] = { n: 'Second RB', pos: 'RB', tm: 'LV' };
+check('claims: lose your first choice to a team ahead of you, get your second (same drop)', () => {
+  const st = fresh(); st.order = ['t2', 't1', 't3'];
+  st.rosters.t3.push({ id: 2, slot: 'BN' }, { id: 7, slot: 'BN' }); LH.moves.drop(st, ws, 't3', 2, ctx()); LH.moves.drop(st, ws, 't3', 7, ctx());
+  st.rosters.t1.push({ id: 6, slot: 'BN' });
+  LH.moves.claim(st, ws, 't1', 2, 6, 0, ctx()); LH.moves.claim(st, ws, 't1', 7, 6, 0, ctx());
+  LH.moves.claim(st, ws, 't2', 2, null, 0, ctx());
+  const res = LH.moves.processWaivers(st, ws, ctx({ now: now0 + 3 * U.DAY }));
+  assert.strictEqual(LH.moves.owner(st, 2), 't2'); assert.strictEqual(LH.moves.owner(st, 7), 't1'); assert.ok(!LH.moves.owner(st, 6));
+  assert.ok(res.some(c => c.team === 't1' && c.add === 2 && c.status === 'lost'));
+});
+check('claims: when the first goes through, a later claim dropping the same player is skipped', () => {
+  const st = fresh(); st.order = ['t1', 't2', 't3'];
+  st.rosters.t3.push({ id: 2, slot: 'BN' }, { id: 7, slot: 'BN' }); LH.moves.drop(st, ws, 't3', 2, ctx()); LH.moves.drop(st, ws, 't3', 7, ctx());
+  st.rosters.t1.push({ id: 6, slot: 'BN' });
+  LH.moves.claim(st, ws, 't1', 2, 6, 0, ctx()); const second = LH.moves.claim(st, ws, 't1', 7, 6, 0, ctx());
+  LH.moves.processWaivers(st, ws, ctx({ now: now0 + 3 * U.DAY }));
+  assert.strictEqual(LH.moves.owner(st, 2), 't1'); assert.ok(!LH.moves.owner(st, 7));
+  assert.strictEqual(second.status, 'lost'); assert.ok(/no longer on your team/.test(second.note));
+});
+check('claims: the order can be changed, and a claim’s drop changed', () => {
+  const st = fresh(); st.rosters.t3.push({ id: 2, slot: 'BN' }, { id: 7, slot: 'BN' }); LH.moves.drop(st, ws, 't3', 2, ctx()); LH.moves.drop(st, ws, 't3', 7, ctx());
+  st.rosters.t1.push({ id: 6, slot: 'BN' }, { id: 3, slot: 'BN' });
+  const a = LH.moves.claim(st, ws, 't1', 2, 6, 0, ctx()), b = LH.moves.claim(st, ws, 't1', 7, 6, 0, ctx());
+  LH.moves.rankClaims(st, 't1', [b.id, a.id]); assert.strictEqual(b.rank, 1); assert.strictEqual(a.rank, 2);
+  LH.moves.editClaim(st, ws, 't1', a.id, 3, undefined, ctx()); assert.strictEqual(a.drop, 3);
+  LH.moves.processWaivers(st, ws, ctx({ now: now0 + 3 * U.DAY }));
+  assert.strictEqual(LH.moves.owner(st, 7), 't1'); assert.strictEqual(LH.moves.owner(st, 2), 't1'); assert.ok(!LH.moves.owner(st, 6)); assert.ok(!LH.moves.owner(st, 3));
+});
+
+// ---- The kicker and defense bye-week swap (Kicker is on DEN, whose bye is week 13)
+const sw = S.apply(ws, { 'waivers.byeSwap': true, 'waivers.byeDrop': false });
+pl[8] = { n: 'Thursday K', pos: 'K', tm: 'DAL' }; pl[9] = { n: 'Best K', pos: 'K', tm: 'SEA' };
+const swCtx = (extra) => ctx(Object.assign({ bestFree: (pos, ok) => [9, 4, 8].filter(id => pl[id].pos === pos && ok(id))[0] || null }, extra || {}));
+const swapTeam = () => { const st = LH.moves.init({}, sw, teams.slice(0, 3)); st.rosters.t1.push({ id: 1, slot: 'K' }); st.order = ['t2', 't3', 't1']; return st; };
+check('bye swap: a free agent fills in right away, in the same spot, free, and the team keeps its waiver place', () => {
+  const st = swapTeam();
+  const w = LH.moves.byeSwap(st, sw, 't1', 'K', 1, [4], false, swCtx());
+  assert.strictEqual(w.status, 'active'); assert.strictEqual(w.temp, 4);
+  assert.deepStrictEqual(st.rosters.t1.map(e => [e.id, e.slot]), [[4, 'K']]);
+  assert.strictEqual(LH.moves.status(st, sw, 1, swCtx()), 'held');
+  assert.throws(() => LH.moves.addFree(st, sw, 't2', 1, null, swCtx()));
+  const tx = st.tx[st.tx.length - 1]; assert.strictEqual(tx.type, 'swap'); assert.strictEqual(tx.fee, 0);
+  assert.deepStrictEqual(st.order, ['t2', 't3', 't1']);
+});
+check('bye swap: once a season per position, and only while he’s on his bye', () => {
+  const st = swapTeam();
+  LH.moves.byeSwap(st, sw, 't1', 'K', 1, [4], false, swCtx());
+  assert.throws(() => LH.moves.byeSwap(st, sw, 't1', 'K', 4, [9], false, swCtx()), /isn’t on a bye|already used/);
+  const st2 = swapTeam(); st2.rosters.t1 = [{ id: 4, slot: 'K' }];
+  assert.throws(() => LH.moves.byeSwap(st2, sw, 't1', 'K', 4, [9], false, swCtx()), /isn’t on a bye/);
+  const off = S.apply(sw, { 'waivers.byeSwap': false });
+  assert.throws(() => LH.moves.byeSwap(swapTeam(), off, 't1', 'K', 1, [4], false, swCtx()), /doesn’t use/);
+});
+check('bye swap: a stand-in whose game has started is refused, and skipped by "the best one left"', () => {
+  const st = swapTeam();
+  assert.throws(() => LH.moves.byeSwap(st, sw, 't1', 'K', 1, [8], false, swCtx({ locked: id => id === 8 })), /game has already started/);
+  const w = LH.moves.byeSwap(st, sw, 't1', 'K', 1, [], true, swCtx({ locked: id => id === 9 }));
+  assert.strictEqual(w.temp, 4);
+});
+check('bye swap: a choice on waivers waits for the run; another team ahead of you can take him, then your next choice', () => {
+  const st = swapTeam(); st.rosters.t3.push({ id: 4, slot: 'BN' }); LH.moves.drop(st, sw, 't3', 4, swCtx());
+  const w = LH.moves.byeSwap(st, sw, 't1', 'K', 1, [4, 9], false, swCtx());
+  assert.strictEqual(w.status, 'pending');   // 4 is on waivers, so nothing happens until the run (9 waits behind him)
+  LH.moves.claim(st, sw, 't2', 4, null, 0, swCtx());
+  LH.moves.processWaivers(st, sw, swCtx({ now: now0 + 3 * U.DAY }));
+  assert.strictEqual(LH.moves.owner(st, 4), 't2'); assert.strictEqual(w.status, 'active'); assert.strictEqual(w.temp, 9);
+  assert.ok(!st.claims.some(c => c.swap));   // the swap's stand-in claims were only for that run
+});
+check('bye swap: at the first waiver run after the week the kicker comes back and the stand-in goes on waivers', () => {
+  const st = swapTeam(); LH.moves.byeSwap(st, sw, 't1', 'K', 1, [4], false, swCtx());
+  const res = LH.moves.processWaivers(st, sw, swCtx({ week: 14, now: now0 + 5 * U.DAY }));
+  assert.deepStrictEqual(st.rosters.t1.map(e => [e.id, e.slot]), [[1, 'K']]);
+  assert.strictEqual(LH.moves.status(st, sw, 4, swCtx({ week: 14, now: now0 + 5 * U.DAY })), 'waivers');
+  assert.ok(!(st.held || {})[1]); assert.ok(res.some(r => r.swapBack));
+  assert.strictEqual(st.swaps[0].status, 'done');
+  assert.ok(st.tx.filter(t => t.type === 'swap').every(t => t.fee === 0));
+});
 check('roster limit: adding without a drop when full is refused in plain words', () => {
   const small = S.apply(ws, { 'roster.slots': { QB: 1, RB: 0, RBWR: 0, WR: 0, WRTE: 0, TE: 0, FLEX: 0, OP: 0, DST: 0, K: 0, BN: 0, IR: 0 } });
   const st = LH.moves.init({}, small, teams.slice(0, 2)); st.rosters.t1.push({ id: 2, slot: 'BN' });
@@ -193,6 +272,20 @@ check('draft: keepers fill their round’s pick', () => {
   const d = LH.draft.create(ks, teams.slice(0, 2));
   LH.draft.placeKeepers(d, ks, [{ team: 't2', player: 5, round: 2 }]);
   assert.strictEqual(d.picks[0].round, 2); assert.strictEqual(d.picks[0].team, 't2'); assert.strictEqual(LH.draft.taken(d)[5], 't2');
+});
+check('draft: a set keeper round; the snake can skip it so nobody picks last on both sides of it', () => {
+  const twelve = Array.from({ length: 12 }, (_, i) => ({ id: 't' + (i + 1), name: 'Team ' + (i + 1) }));
+  const first = (d, round) => LH.draft.teamAt(d, (round - 1) * 12).team, last = (d, round) => LH.draft.teamAt(d, round * 12 - 1).team;
+  const skip = S.apply(s, { 'keepers.max': 1, 'keepers.cost': 'fixed', 'keepers.round': 8, 'draft.keeperSnake': 'skip' });
+  const d = LH.draft.create(skip, twelve);
+  assert.strictEqual(last(d, 7), 't12'); assert.strictEqual(first(d, 9), 't12', 'round 9 starts where round 7 ended');
+  assert.strictEqual(last(d, 9), 't1'); assert.strictEqual(first(d, 10), 't1');
+  LH.draft.placeKeepers(d, skip, [{ team: 't3', player: 5, round: LH.draft.keeperRound(skip, 2, false) }]);
+  assert.strictEqual(d.picks[0].round, 8); assert.strictEqual(d.picks[0].team, 't3');
+  const plain = S.apply(skip, { 'draft.keeperSnake': 'snake' }), d2 = LH.draft.create(plain, twelve);
+  assert.strictEqual(last(d2, 7), 't12'); assert.strictEqual(last(d2, 9), 't12', 'like any other round: last in 7 and 9');
+  const none = LH.draft.create(S.apply(s, { 'keepers.max': 1, 'keepers.cost': 'round' }), twelve);
+  assert.strictEqual(first(none, 9), 't1', 'without a keeper round, nothing changes');
 });
 check('auction: nominate, bid, sold to the high bidder', () => {
   const as = S.apply(s, { 'draft.type': 'auction', 'draft.budget': 200 });

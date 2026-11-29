@@ -14,14 +14,19 @@
   L.isStarter = (slotKey) => !!S.SLOT[slotKey] && !S.SLOT[slotKey].bench && !S.SLOT[slotKey].ir;
 
   // Checks a lineup change. `next` is the whole roster with new slots. Throws a plain-language message.
-  L.check = (s, prev, next, info, locked) => {
+  // why(id), when given, says why a player can't move: 'over' (his game is over), 'week' (lineups locked for the week)
+  L.check = (s, prev, next, info, locked, why) => {
     const prevSlot = U.byKey(prev, 'id');
     const counts = {};
     if (prev.length !== next.length || next.some(e => !prevSlot[e.id])) throw new Error('Your roster changed. Refresh and try again.');
     next.forEach(e => {
       const p = info(e.id) || {}, sl = S.SLOT[e.slot], was = prevSlot[e.id].slot;
       if (!sl) throw new Error('That isn’t a lineup spot.');
-      if (e.slot !== was && locked(e.id)) throw new Error((p.n || 'That player') + '’s game has started, so he can’t be moved until next week.');
+      if (e.slot !== was && locked(e.id)) {
+        const nm = p.n || 'That player', w = why ? why(e.id) : '';
+        throw new Error(w === 'week' ? 'Lineups locked when this week’s first game started, so ' + nm + ' stays in his spot until next week.'
+          : w === 'over' ? nm + '’s game is over, so he stays in his spot until next week.' : nm + '’s game has started, so he stays in his spot until next week.');
+      }
       if (!L.fits(p.pos, e.slot)) throw new Error((p.n || 'That player') + ' can’t play ' + S.slotLabel(s, e.slot) + '.');
       if (sl.ir && e.slot !== was && !L.irOk(s, p.inj)) throw new Error((p.n || 'That player') + ' can only go on IR when he’s ' + (s.roster.irWho === 'ir' ? 'on IR' : 'out, on IR, or suspended') + '.');
       counts[e.slot] = (counts[e.slot] || 0) + 1;

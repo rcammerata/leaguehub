@@ -25,7 +25,19 @@
     if (!sh && create) { sh = ss.insertSheet(title); try { sh.hideSheet(); } catch (e) {} }
     return sh;
   };
-  const index = (name) => { try { return JSON.parse(PropertiesService.getScriptProperties().getProperty('LH_DOC_' + name) || 'null'); } catch (e) { return null; } };
+  // Where a document is (its number of pieces and its version). Script Properties keep it for good, but a personal
+  // Google account may only read or write them 50,000 times a day, so every request reads the copy in the script
+  // cache instead, and only a missing copy (at most every 6 hours) costs a Script Property read.
+  const IX = 'LHI_';
+  const index = (name) => {
+    let cache = null;
+    try { cache = CacheService.getScriptCache(); const hit = cache.get(IX + name); if (hit != null) return JSON.parse(hit); } catch (e) {}
+    let ix = null;
+    try { ix = JSON.parse(PropertiesService.getScriptProperties().getProperty('LH_DOC_' + name) || 'null'); } catch (e) { ix = null; }
+    try { if (cache) cache.put(IX + name, JSON.stringify(ix), CACHE_SECS); } catch (e) {}
+    return ix;
+  };
+  const indexPut = (name, ix) => { try { const c = CacheService.getScriptCache(); if (ix) c.put(IX + name, JSON.stringify(ix), CACHE_SECS); else c.remove(IX + name); } catch (e) {} };
 
   ST.get = (name, dflt) => {
     if (memo[name] !== undefined) return memo[name] == null ? (dflt === undefined ? null : dflt) : memo[name];
@@ -68,6 +80,7 @@
     const next = { n: parts.length, v: (ix.v || 0) + 1, at: Date.now() };
     PropertiesService.getScriptProperties().setProperty('LH_DOC_' + name, JSON.stringify(next));
     ST._cachePut('LHD_' + name + '_' + next.v + '_', text);
+    indexPut(name, next);
     memo[name] = obj;
     return obj;
   };
@@ -75,6 +88,7 @@
     const sh = tab(name, false);
     if (sh) ST.book().deleteSheet(sh);
     PropertiesService.getScriptProperties().deleteProperty('LH_DOC_' + name);
+    indexPut(name, null);
     memo[name] = null;
   };
   ST.version = (name) => { const ix = index(name); return ix ? ix.v : 0; };

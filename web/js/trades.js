@@ -4,7 +4,7 @@
  */
 (function () {
   const LH = window.LH, U = LH.util, APP = window.APP;
-  const names = (ids) => ids.map(id => APP.player(id).n).join(', ') || 'nothing';
+  const names = (ids) => APP.joinLine(ids.map(id => APP.player(id).n)) || 'nothing';
   const STATUS = { offered: 'Waiting for an answer', review: 'Accepted, waiting for review', waiting: 'Accepted, goes through when this week’s games are over', done: 'Done', rejected: 'Declined', cancelled: 'Canceled', vetoed: 'Vetoed', failed: 'Couldn’t go through' };
 
   APP.views.trades = (mode, other) => {

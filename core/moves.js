@@ -26,6 +26,7 @@
   M.status = (st, s, pid, ctx) => {
     const team = M.owner(st, pid);
     if (team) return team;
+    if (st.held && st.held[pid]) return 'held';   // a kicker or defense on a bye-week swap: held for his team
     const w = st.waivers[pid];
     if (w && w.until > ctx.now) return 'waivers';
     if (s.waivers.gameLock && ctx.locked(pid)) return 'waivers';   // his game started: no picking him up after he scored
@@ -116,8 +117,123 @@
     st.claims.push(c);
     return c;
   };
+  // Change a pending claim: who you'd drop, or your bid
+  M.editClaim = (st, s, team, id, drop, bid, ctx) => {
+    const c = st.claims.filter(x => x.id === id && x.team === team && x.status === 'pending')[0];
+    if (!c) fail('That claim already went through or was canceled.');
+    if (drop !== undefined) { drop = drop ? Number(drop) : null; if (drop) checkDrop(st, team, drop, ctx); c.drop = drop; }
+    if (bid !== undefined && s.waivers.type === 'faab') {
+      bid = U.round(Number(bid) || 0, 0);
+      if (bid < (s.waivers.zeroBids ? 0 : 1)) fail('Bids start at ' + U.money(s.waivers.zeroBids ? 0 : 1) + '.');
+      if (bid > U.num(st.faab[team])) fail('You only have ' + U.money(U.num(st.faab[team])) + ' left to bid.');
+      c.bid = bid;
+    }
+    return c;
+  };
+  // A claim that already went through somewhere else (the trial run copying ESPN, whose waivers ran first): put in as
+  // the team's claim and decided at once under this app's rules (the drop, pickup limits, the roster, the fee and the
+  // waiver order). If this app would have said no, the claim is marked lost and the plain reason is thrown.
+  M.claimNow = (st, s, team, add, drop, ctx, why) => {
+    const bid = s.waivers.type === 'faab' ? (s.waivers.zeroBids ? 0 : 1) : 0;
+    const c = M.claim(st, s, team, add, drop, bid, ctx);
+    try {
+      checkLimits(st, s, team, ctx);
+      M.checkRoster(s, st.rosters[team].filter(e => String(e.id) !== String(c.drop)).concat([{ id: c.add, slot: 'BN' }]), ctx);
+    } catch (e) { c.status = 'lost'; c.note = e.message; c.doneAt = ctx.now; throw e; }
+    const fee = M.moveFee(st, s, team);
+    if (c.drop) release(st, s, team, c.drop, ctx);
+    take(st, team, c.add, 'claim', ctx);
+    if (s.waivers.type === 'faab') st.faab[team] = U.round(U.num(st.faab[team]) - bid, 2);
+    else st.order = st.order.filter(t => t !== team).concat([team]);
+    c.status = 'won'; c.note = why || ''; c.doneAt = ctx.now;
+    st.claims.forEach(o => { if (o !== c && o.status === 'pending' && String(o.add) === String(c.add)) { o.status = 'lost'; o.note = 'Another team got him.'; o.wonBy = team; } });
+    return log(st, ctx, { type: 'claim', team, adds: [c.add], drops: c.drop ? [c.drop] : [], fee, bid, by: c.by });
+  };
   M.cancelClaim = (st, team, id) => { const c = st.claims.filter(x => x.id === id && x.team === team && x.status === 'pending')[0]; if (!c) fail('That claim already went through or was canceled.'); c.status = 'cancelled'; return c; };
   M.rankClaims = (st, team, ids) => { ids.forEach((id, i) => { const c = st.claims.filter(x => x.id === id && x.team === team)[0]; if (c) c.rank = i + 1; }); };
+
+  // ---- Kicker and defense bye-week swap. Once a season for each, a team whose kicker (or defense) is on a bye that
+  // week picks a free stand-in: its own player is held for it (nobody else can take him), and at the first waiver run
+  // after the week he comes back and the stand-in goes on waivers. It costs nothing, doesn't count as a pickup, and
+  // doesn't move the team in the waiver order. Choices are tried in order (up to 3), then, if the manager said so,
+  // the best one left. A choice who's a free agent now is taken right away; one on waivers waits for the waiver run.
+  M.SWAP_POS = ['K', 'DST'];
+  const swapLabel = (s, pos) => pos === 'K' ? 'kicker' : 'defense';
+  M.swapUsed = (st, team, pos) => (st.swaps || []).filter(w => w.team === team && w.pos === pos && ['pending', 'active', 'done'].indexOf(w.status) > -1)[0] || null;
+  const doSwap = (st, s, w, add, ctx) => {
+    const r = st.rosters[w.team], mine = r.filter(e => String(e.id) === String(w.original))[0];
+    if (!mine) { w.status = 'failed'; w.note = 'Your ' + swapLabel(s, w.pos) + ' is no longer on your team.'; return null; }
+    st.rosters[w.team] = r.filter(e => e !== mine).concat([{ id: Number(add), slot: mine.slot, at: ctx.now, how: 'swap' }]);
+    st.held = st.held || {}; st.held[w.original] = { team: w.team, swap: w.id, week: w.week };
+    delete st.waivers[add];
+    w.temp = Number(add); w.status = 'active'; w.doneAt = ctx.now;
+    st.claims.forEach(o => { if (o.status === 'pending' && String(o.add) === String(add) && o.team !== w.team) { o.status = 'lost'; o.note = 'Another team got him.'; o.wonBy = w.team; } });
+    return log(st, ctx, { type: 'swap', team: w.team, adds: [Number(add)], drops: [Number(w.original)], fee: 0, note: 'Bye-week swap' });
+  };
+  // A stand-in has to have his game still ahead of him this week
+  const playsLater = (ctx, id) => !(ctx.locked && ctx.locked(id));
+  // The first choice that can be taken right now (a free agent), or null; choices already on a team (or whose game has
+  // started) are skipped
+  const swapNow = (st, s, w, ctx) => {
+    for (let i = 0; i < w.choices.length; i++) {
+      if (!playsLater(ctx, w.choices[i])) continue;
+      const st8 = M.status(st, s, w.choices[i], ctx);
+      if (st8 === 'free') return w.choices[i];
+      if (st8 === 'waivers') return null;   // the first one still possible is on waivers: wait for the run
+    }
+    if (w.best && ctx.bestFree) return ctx.bestFree(w.pos, (id) => M.status(st, s, id, ctx) === 'free' && playsLater(ctx, id)) || null;
+    return null;
+  };
+  M.byeSwap = (st, s, team, pos, original, choices, best, ctx) => {
+    if (!s.waivers.byeSwap) fail('This league doesn’t use bye-week swaps.');
+    if (M.SWAP_POS.indexOf(pos) < 0) fail('Bye-week swaps are for kickers and defenses.');
+    const o = ctx.info(original) || {};
+    if (M.owner(st, original) !== team || o.pos !== pos) fail('Pick your own ' + swapLabel(s, pos) + '.');
+    if (!ctx.byeWeek || ctx.byeWeek(original) !== ctx.week) fail(o.n + ' isn’t on a bye this week.');
+    const used = M.swapUsed(st, team, pos);
+    if (used) fail(used.status === 'pending' ? 'Your ' + swapLabel(s, pos) + ' swap is already in.' : 'You’ve already used your ' + swapLabel(s, pos) + ' swap this season.');
+    choices = U.uniq((choices || []).map(Number).filter(Boolean)).slice(0, 3);
+    choices.forEach(c => {
+      const p = ctx.info(c) || {};
+      if (p.pos !== pos) fail((p.n || 'That player') + ' isn’t a ' + swapLabel(s, pos) + '.');
+      if (M.owner(st, c)) fail(p.n + ' is already on a team.');
+      if (!playsLater(ctx, c)) fail(p.n + '’s game has already started. Pick a ' + swapLabel(s, pos) + ' whose game is still to come.');
+    });
+    if (!choices.length && !best) fail('Pick at least one ' + swapLabel(s, pos) + ', or let the app take the best one left.');
+    st.swaps = st.swaps || [];
+    const w = { id: U.id('w'), team, pos, week: ctx.week, original: Number(original), choices, best: !!best, status: 'pending', at: ctx.now, by: ctx.by || '' };
+    st.swaps.push(w);
+    const add = swapNow(st, s, w, ctx);
+    if (add) doSwap(st, s, w, add, ctx);
+    return w;
+  };
+  // The trial run copying ESPN: a manager dropped his kicker (or defense) on its bye and picked up another there. Here
+  // that's the bye-week swap, put through at once (ESPN's waivers already ran). Throws if the swap isn't allowed.
+  M.byeSwapNow = (st, s, team, pos, original, add, ctx) => {
+    const w = M.byeSwap(st, s, team, pos, original, [add], false, ctx);
+    if (w.status === 'pending') {
+      if (M.owner(st, add)) { w.status = 'cancelled'; fail(name(ctx, add) + ' is already on a team.'); }
+      doSwap(st, s, w, add, ctx);
+    }
+    return w;
+  };
+  M.cancelSwap = (st, team, id) => { const w = (st.swaps || []).filter(x => x.id === id && x.team === team && x.status === 'pending')[0]; if (!w) fail('That swap already went through.'); w.status = 'cancelled'; return w; };
+  // At each waiver run: swaps whose week is over come back first; then pending swaps are tried (see processWaivers)
+  M.swapBacks = (st, s, ctx) => {
+    const out = [];
+    (st.swaps || []).filter(w => w.status === 'active' && ctx.week > w.week).forEach(w => {
+      const r = st.rosters[w.team] || [], temp = r.filter(e => String(e.id) === String(w.temp))[0];
+      const slot = temp ? temp.slot : 'BN';
+      if (temp) release(st, s, w.team, w.temp, ctx);
+      if (st.held) delete st.held[w.original];
+      if (!M.owner(st, w.original)) st.rosters[w.team].push({ id: Number(w.original), slot, at: ctx.now, how: 'swap' });
+      w.status = 'done'; w.backAt = ctx.now;
+      out.push(log(st, ctx, { type: 'swap', team: w.team, adds: [Number(w.original)], drops: temp ? [Number(w.temp)] : [], fee: 0, note: 'Bye-week swap: back from the bye' }));
+    });
+    // a swap still waiting when its week is over didn't happen
+    (st.swaps || []).filter(w => w.status === 'pending' && ctx.week > w.week).forEach(w => { w.status = 'failed'; w.note = 'None of your choices could be picked up before the week was over.'; });
+    return out;
+  };
 
   // Waiver priority for the 'reverse' type: each week it resets to the reverse of the standings
   M.newWeek = (st, s, standings) => {
@@ -126,6 +242,14 @@
 
   // Processes every claim on players whose waiver time is up. Returns what happened, for notifications.
   M.processWaivers = (st, s, ctx) => {
+    const swapsBack = M.swapBacks(st, s, ctx);
+    // pending bye-week swaps take part as claims (each choice in order, ahead of the team's own claims)
+    const swapClaims = [];
+    (st.swaps || []).filter(w => w.status === 'pending' && w.week === ctx.week).forEach(w => w.choices.forEach((pid, i) => {
+      if (M.owner(st, pid)) return;
+      const c = { id: 'swap-' + w.id + '-' + i, team: w.team, add: Number(pid), drop: w.original, bid: 0, rank: -10 + i, at: w.at, status: 'pending', swap: w.id };
+      st.claims.push(c); swapClaims.push(c);
+    }));
     const due = {};
     st.claims.filter(c => c.status === 'pending').forEach(c => {
       const w = st.waivers[c.add];
@@ -136,15 +260,25 @@
     const order = () => st.order.slice();
     const valid = (c) => {
       if (c.status !== 'pending' || !due[c.add] || M.owner(st, c.add)) return false;
+      if (c.swap && !playsLater(ctx, c.add)) { c.status = 'lost'; c.note = 'His game had already started.'; return false; }
       if (c.drop && M.owner(st, c.drop) !== c.team) { c.status = 'lost'; c.note = 'The player you were dropping is no longer on your team.'; results.push(c); return false; }
       if (s.waivers.type === 'faab' && c.bid > U.num(st.faab[c.team])) { c.status = 'lost'; c.note = 'You no longer have enough left to bid that much.'; results.push(c); return false; }
       try {
-        checkLimits(st, s, c.team, ctx);
+        if (!c.swap) checkLimits(st, s, c.team, ctx);
         M.checkRoster(s, st.rosters[c.team].filter(e => String(e.id) !== String(c.drop)).concat([{ id: c.add, slot: 'BN' }]), ctx);
       } catch (e) { c.status = 'lost'; c.note = e.message; results.push(c); return false; }
       return true;
     };
     const award = (c, why) => {
+      if (c.swap) {
+        // a bye-week swap: free, not a pickup, and the team keeps its place in the waiver order
+        const w = st.swaps.filter(x => x.id === c.swap)[0];
+        doSwap(st, s, w, c.add, ctx);
+        c.status = 'won'; c.doneAt = ctx.now;
+        st.claims.forEach(o => { if (o !== c && o.status === 'pending' && o.swap === c.swap) { o.status = 'lost'; o.note = 'An earlier choice went through.'; } });
+        results.push(c);
+        return;
+      }
       const fee = M.moveFee(st, s, c.team);
       if (c.drop) release(st, s, c.team, c.drop, ctx);
       take(st, c.team, c.add, 'claim', ctx);
@@ -180,7 +314,16 @@
       award(pick);
     }
     Object.keys(due).forEach(pid => { if (st.waivers[pid] && st.waivers[pid].until <= ctx.now) delete st.waivers[pid]; });
-    return results;
+    // swaps whose choices are all gone: the best one left, if the manager said so
+    (st.swaps || []).filter(w => w.status === 'pending' && w.week === ctx.week).forEach(w => {
+      if (w.choices.some(pid => !M.owner(st, pid) && M.status(st, s, pid, ctx) === 'waivers')) return;   // one is still coming off waivers
+      const add = w.best && ctx.bestFree ? ctx.bestFree(w.pos, (id) => M.status(st, s, id, ctx) === 'free' && playsLater(ctx, id)) : null;
+      if (add) doSwap(st, s, w, add, ctx);
+      else { w.status = 'failed'; w.note = w.best ? 'No ' + swapLabel(s, w.pos) + ' was left to pick up.' : 'Other teams got all of your choices.'; }
+    });
+    // the swap's stand-in claims were only for this run
+    st.claims = st.claims.filter(c => swapClaims.indexOf(c) < 0);
+    return results.concat(swapsBack.map(tx => ({ swapBack: tx })));
   };
 
   // ---- Trades

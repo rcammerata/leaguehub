@@ -31,16 +31,23 @@
     if (isDone(A) && isDone(B)) { const ra = A.actual > B.actual ? 'win' : A.actual < B.actual ? 'lose' : 'tie'; return [ra, ra === 'win' ? 'lose' : ra === 'lose' ? 'win' : 'tie', true]; }
     return [A.proj > B.proj ? 'fav' : '', B.proj > A.proj ? 'fav' : '', false];
   };
-  const noteFor = (sc, r) => r === 'win' ? 'Win' : r === 'lose' ? 'Loss' : r === 'tie' ? 'Tie' : isDone(sc) ? 'Final' : 'Projected ' + APP.pts(sc.proj);
+  // A green up arrow (or red down arrow) beside a team's projection when its starters, as played so far, are 10 or
+  // more points above (or below) the projections they started the week with. Lineup changes don't move it: each
+  // starter is compared with his own original projection.
+  const liveOf = (p) => { const g = APP.nflGame(p.tm); if (g && g !== 'BYE' ? g.s === 'post' : p.started && Number(p.r) === 0) return U.num(p.a); return (g && g !== 'BYE' ? g.s === 'in' : p.started && Number(p.r) > 0) ? V.player(p) : U.num(p.p); };
+  APP.trendOf = (sc) => (sc && sc.starters || []).filter(p => p && p.id).reduce((t, p) => t + liveOf(p) - U.num(p.p), 0);
+  APP.trend = (sc) => { const d = APP.trendOf(sc); return d >= 10 ? '<span class="trend up" title="' + APP.pts(d) + ' above the starters’ projections">▲</span>' : d <= -10 ? '<span class="trend down" title="' + APP.pts(-d) + ' below the starters’ projections">▼</span>' : ''; };
+  const noteFor = (sc, r) => r === 'win' ? 'Win' : r === 'lose' ? 'Loss' : r === 'tie' ? 'Tie' : isDone(sc) ? 'Final' : 'Proj. ' + APP.pts(sc.proj);
+  const noteHtml = (sc, r) => esc(noteFor(sc, r)) + (/^(win|lose|tie)$/.test(r) || isDone(sc) ? '' : APP.trend(sc));
   const gameLabel = (g) => g.kind && g.kind !== 'regular' ? (g.kind === 'bracket' && g.round ? g.round : KIND[g.kind] || g.round || '') : '';
   const colorOf = (g) => COLORS[Math.max(0, ordered().indexOf(g)) % COLORS.length];
 
   // ---- This Week
-  // One team's line in a matchup: its logo, its name over the manager, and its score over Projected (or the result)
+  // One team's line in a matchup: its logo, its name over the manager, and its score over its projection (or the result)
   const sideRow = (id, sc, res) => {
     const t = APP.team(id);
     return '<div class="side ' + res + '">' + APP.logo(id) + '<div class="who"><div class="tn">' + esc(t.name) + '</div><div class="mg">' + (esc(t.manager) || NBSP) + '</div></div>' +
-      '<div class="pts"><div class="score">' + APP.pts(sc.actual) + '</div><div class="note">' + esc(noteFor(sc, res)) + '</div></div></div>';
+      '<div class="pts"><div class="score">' + APP.pts(sc.actual) + '</div><div class="note">' + noteHtml(sc, res) + '</div></div></div>';
   };
   const matchCard = (g) => {
     const A = score(g.a), B = score(g.b), r = results(A, B), k = gameLabel(g);
@@ -96,7 +103,7 @@
     const order = ids.slice().sort((x, y) => all ? score(y).actual - score(x).actual : score(y).proj - score(x).proj);
     const copy = (hidden) => order.map((id, i) => '<a class="tk" draggable="false" href="#m/' + esc(id) + '"' + (hidden ? ' tabindex="-1" aria-hidden="true"' : '') + '>' +
       '<span class="tk-r">' + (i + 1) + '.</span><span class="tk-n">' + APP.logo(id, 'xs') + esc(APP.team(id).name) + '</span><span class="tk-s"><b>' + APP.pts(score(id).actual) + '</b>' +
-      (isDone(score(id)) ? '' : ' (Projected: ' + APP.pts(score(id).proj) + ')') + '</span></a>').join('');
+      (isDone(score(id)) ? '' : ' (Proj: ' + APP.pts(score(id).proj) + APP.trend(score(id)) + ')') + '</span></a>').join('');
     APP.onScreen(APP.tickerStart);
     return APP.section('Top Scores', all ? 'Sorted by score' : 'Sorted by projection') + '<div class="card ticker" id="ticker"><div class="tk-track">' + copy(false) + copy(true) + '</div></div>';
   };
@@ -190,12 +197,12 @@
     if (!p || !p.id) return { who: '<div class="pl none ' + sideCls + '"><div class="pn">Empty</div><div class="pg">' + NBSP + '</div><div class="ps">' + NBSP + '</div></div>',
       pts: '<div class="pp ' + sideCls + '"><b class="dash">–</b><small>' + NBSP + '</small></div>' };
     const g = gameOf(p), line = APP.gameLine(g), stats = p.started ? APP.statLine(p.pos, p.sa) : '';
-    const meta = [APP.pos(p.pos), p.tm].filter(Boolean).join(', ');
     const cls = sideCls + (doneOf(p, g) ? ' done' : '');
     const i = APP.PCARDS.push({ id: p.id, p, team }) - 1;
+    // the name, then his NFL team's logo, then any injury tag; the position is already in the middle column
     return {
-      who: '<div class="pl ' + cls + '" data-pc="' + i + '" role="button" tabindex="0" aria-label="' + esc(p.n) + ': player details"><div class="pn">' + esc(APP.short(p.n, p.pos)) + (p.inj ? '<span class="inj">' + esc(p.inj) + '</span>' : '') + '</div>' +
-        '<div class="pg' + (g && g.s === 'in' ? ' on' : '') + '">' + ((esc(meta) + (line ? (meta ? ' ' : '') + line : '')) || NBSP) + '</div><div class="ps">' + (stats || '–') + '</div></div>',
+      who: '<div class="pl ' + cls + '" data-pc="' + i + '" role="button" tabindex="0" aria-label="' + esc(p.n) + ': player details"><div class="pn"><span class="pnn">' + esc(APP.short(p.n, p.pos)) + '</span>' + APP.nflLogo(p.tm) + APP.injTag(p.inj) + '</div>' +
+        '<div class="pg' + (g && g.s === 'in' ? ' on' : '') + '">' + (line || NBSP) + '</div><div class="ps">' + (stats || '–') + '</div></div>',
       pts: '<div class="pp ' + cls + '" data-pc="' + i + '">' + (p.started ? '<b>' + APP.pts(p.a) + '</b>' : '<b class="dash">–</b>') + '<small>' + APP.pts(projOf(p, g)) + '</small></div>'
     };
   };
@@ -228,12 +235,11 @@
     APP.state.title = APP.team(g.a).name + ' vs ' + APP.team(g.b).name;
     APP.PCARDS = [];
     const head = (id, sc, res, cls) => '<div class="mh-side ' + cls + ' ' + res + '"><div class="mh-top">' + APP.logo(id) + '<div class="mh-score">' + APP.pts(sc.actual) + '</div></div>' +
-      '<div class="tn">' + esc(APP.team(id).name) + '</div><div class="mg">' + (esc([APP.team(id).manager, record(id)].filter(Boolean).join(' ')) || NBSP) + '</div><div class="note">' + esc(noteFor(sc, res)) + '</div></div>';
+      '<div class="tn">' + esc(APP.team(id).name) + '</div><div class="mg">' + (esc([APP.team(id).manager, record(id)].filter(Boolean).join(' ')) || NBSP) + '</div><div class="note">' + noteHtml(sc, res) + '</div></div>';
     let html = APP.back('#home', 'This Week') + '<div class="card mh" style="--mc:' + colorOf(g) + '">' + (gameLabel(g) ? '<div class="mh-k">' + esc(gameLabel(g)) + ' (Week ' + wk + ')</div>' : '') + '<div class="mh-grid">' + head(g.a, A, r[0], 'L') + head(g.b, B, r[1], 'R') + '</div>';
     if (APP.settings().display.winProb && (A.starters.length || B.starters.length)) {
       const pa = V.shownPct(APP.winProb(A, B), r[2]), fa = pa > 50 ? ' class="fav"' : '', fb = pa < 50 ? ' class="fav"' : '';
-      html += '<div class="wp"><b' + fa + '>' + pa + '%</b><div class="wpbar" role="img" aria-label="Win probability ' + pa + ' to ' + (100 - pa) + ' percent"><i' + fa + ' style="width:' + pa + '%"></i><i' + fb + ' style="width:' + (100 - pa) + '%"></i></div><b' + fb + '>' + (100 - pa) + '%</b></div>' +
-        '<div class="wpl">Win Probability</div>';
+      html += '<div class="wpl">Win Probability</div><div class="wp"><b' + fa + '>' + pa + '%</b><div class="wpbar" role="img" aria-label="Win probability ' + pa + ' to ' + (100 - pa) + ' percent"><i' + fa + ' style="width:' + pa + '%"></i><i' + fb + ' style="width:' + (100 - pa) + '%"></i></div><b' + fb + '>' + (100 - pa) + '%</b></div>';
     }
     html += '</div>';
     if (A.bestBall) html += '<div class="notice" style="margin-top:12px">Your bench counts this week. Players move between starter and bench by their projection, and at the end the best possible lineup counts.</div>';
@@ -246,10 +252,6 @@
   };
 
   // ---- Player card (click a player anywhere)
-  const photoUrl = (p) => {
-    const img = APP.isDef(p) ? (p.tm ? 'teamlogos/nfl/500/' + String(p.tm).toLowerCase() + '.png&w=152&h=152' : '') : Number(p.id) > 0 ? 'headshots/nfl/players/full/' + Number(p.id) + '.png&w=208&h=152' : '';
-    return img ? 'https://a.espncdn.com/combiner/i?img=/i/' + img : '';
-  };
   const plain = (n) => { n = Math.round(U.num(n) * 100) / 100; return (n < 0 ? '−' : '') + Math.abs(n).toLocaleString('en-US', { maximumFractionDigits: 2 }); };
   APP.findPlayer = (id) => {
     const b = APP.state.boot;
@@ -264,9 +266,12 @@
     const b = APP.state.boot, s = APP.settings(), g = gameOf(p), def = APP.isDef(p), wk = b.week.shown || b.week.current || '';
     const meta = [p.j ? '#' + p.j : '', APP.pos(p.pos), NFL[p.tm] || p.tm].filter(Boolean).join(', ');
     const team = p.team ? APP.team(p.team).name + (p.bench ? ', Bench' : '') : (b.waivers || {})[p.id] ? 'On waivers until ' + U.when(b.waivers[p.id]) : 'Free agent';
+    // one row of small tiles: this week, the projection, the bye week, and the season so far (from ESPN)
+    const sea = (APP.state.pseason || {})[p.id], bye = ((b.nfl || {}).byes || {})[p.tm];
     const tiles = [['Week ' + wk, p.started ? APP.pts(p.a) : '–'], ['Projected', APP.pts(projOf(p, g))]];
-    const bye = ((b.nfl || {}).byes || {})[p.tm]; if (bye) tiles.push(['Bye Week', esc(bye)]);
-    const game = g === 'BYE' ? 'Bye Week' : APP.gameLine(g), stats = p.started ? APP.statLine(p.pos, p.sa) : '', photo = photoUrl(p);
+    if (bye) tiles.push(['Bye Week', esc(bye)]);
+    tiles.push([esc(s.league.season) + ' Points', sea ? APP.pts(sea.sp) : '–'], ['Average', sea && sea.sa != null ? APP.pts(sea.sa) : '–']);
+    const game = g === 'BYE' ? 'Bye Week' : APP.gameLine(g), stats = p.started ? APP.statLine(p.pos, p.sa) : '', photo = APP.photoUrl(p, true);
     const list = LH.scoring.breakdown(p.sa, s.scoring.items) || [];
     const trs = list.map(r => '<tr><td>' + esc(LH.scoring.label(r[0])) + '</td><td class="num">' + (r[1] ? plain(r[2] / r[1]) : '–') + '</td><td class="num">' + plain(r[1]) + '</td>' +
       '<td class="num' + (r[2] < 0 ? ' neg' : '') + '">' + (r[2] < 0 ? '−' + APP.pts(-r[2]) : APP.pts(r[2])) + '</td></tr>').join('');
@@ -278,11 +283,31 @@
     return '<div class="pc-bg" data-pc-close></div><div class="pc" role="dialog" aria-modal="true" aria-labelledby="pc-name" tabindex="-1">' +
       '<button type="button" class="pc-x" data-pc-close aria-label="Close">' + APP.icon('close') + '</button>' +
       '<div class="pc-hd">' + (photo ? '<img src="' + esc(photo) + '" alt="" referrerpolicy="no-referrer" onerror="this.remove()">' : '') +
-      '<div class="pc-hi"><div class="pc-n" id="pc-name">' + esc(def ? APP.short(p.n, 'DST') : p.n) + '</div><div class="pc-m">' + esc(meta) + '</div><div class="pc-t">' + esc(team) + '</div>' +
-      (p.inj ? '<span class="pc-inj">' + esc(APP.injName(p.inj)) + '</span>' : '') + '</div></div>' +
-      '<div class="pc-tiles">' + tiles.map(t => '<div class="pc-tile" style="grid-column:span ' + (6 / tiles.length) + '"><b>' + t[1] + '</b><small>' + t[0] + '</small></div>').join('') + '</div>' +
+      '<div class="pc-hi"><div class="pc-n" id="pc-name">' + cardName(def ? APP.short(p.n, 'DST') : p.n, p) + '</div><div class="pc-m">' + esc(meta) + '</div><div class="pc-t">' + esc(team) + '</div>' +
+      '</div></div>' +
+      '<div class="pc-tiles" style="--n:' + tiles.length + '">' + tiles.map(t => '<div class="pc-tile"><b>' + t[1] + '</b><small>' + t[0] + '</small></div>').join('') + '</div>' + (p.inj && !def ? injReport(p) : '') +
       (game ? '<div class="pc-game"><span class="k">Week ' + esc(wk) + '</span>' + game + (stats ? '<div class="ps2">' + stats + '</div>' : '') + '</div>' : '') + acts +
       '<h3>Score Details</h3>' + details + '</div>';
+  };
+  // The card's name line: the name, then his NFL team's logo and any injury tag, which stay with the last word
+  const cardName = (n, p) => {
+    const w = String(n || '').split(' '), last = w.pop();
+    const tag = p.inj ? '<span class="pc-inj" title="' + esc(APP.injName(p.inj)) + '">' + esc(APP.injShort(p.inj)) + '</span>' : '';
+    return (w.length ? esc(w.join(' ')) + ' ' : '') + '<span class="nw">' + esc(last) + APP.nflLogo(p.tm, 'pc-nfl') + tag + '</span>';
+  };
+  // Under the tiles for an injured player: "Injury Report: Out (Ankle), estimated return Sun, Dec 6" (from ESPN)
+  const injReport = (p) => {
+    const r = (APP.state.pinj || {})[p.id] || {}, back = r.back ? new Date(r.back) : null;
+    const when = back && !isNaN(back) ? back.toLocaleDateString('en-US', { weekday: 'short', month: 'short', day: 'numeric', timeZone: 'UTC' }) : '';
+    return '<div class="pc-injr"><b>Injury Report:</b> <span class="iw">' + esc(r.status || APP.injName(p.inj)) + '</span>' + (r.type ? ' (' + esc(r.type) + ')' : '') + (when ? ', estimated return <span class="nw">' + esc(when) + '</span>' : '') + '</div>';
+  };
+  // The season so far and the injury report come from ESPN when a card opens (once per player)
+  const cardExtras = (p) => {
+    const id = Number(p.id), st = APP.state, asks = [];
+    st.pseason = st.pseason || {}; st.pinj = st.pinj || {};
+    if (!(id in st.pseason)) asks.push(APP.seasonLine(id).then(v => { st.pseason[id] = v; }));
+    if (p.inj && !APP.isDef(p) && !(id in st.pinj)) asks.push(APP.injuryReport(id).then(v => { st.pinj[id] = v; }));
+    if (asks.length) Promise.all(asks).then(() => { if (pcOpen && pcOpen.id === id) APP.refreshCard(); });
   };
   let pcOpen = null;
   APP.openCard = (id, from) => {
@@ -291,6 +316,7 @@
     let el = document.getElementById('pcard');
     if (!el) { el = document.createElement('div'); el.id = 'pcard'; document.body.appendChild(el); }
     el.innerHTML = cardHtml(p);
+    cardExtras(p);
     document.body.style.overflow = 'hidden';
     const box = el.querySelector('.pc'); if (box) box.focus({ preventScroll: true });
   };
@@ -301,7 +327,7 @@
     pcOpen = null;
   };
   // After new scores: the open card shows the same player's new numbers
-  APP.refreshCard = () => { if (pcOpen) { const el = document.getElementById('pcard'); if (el && el.innerHTML) el.innerHTML = cardHtml(APP.findPlayer(pcOpen.id)); } };
+  APP.refreshCard = () => { if (pcOpen) { const el = document.getElementById('pcard'); if (el && el.innerHTML) { const box = el.querySelector('.pc'), y = box ? box.scrollTop : 0; el.innerHTML = cardHtml(APP.findPlayer(pcOpen.id)); const nb = el.querySelector('.pc'); if (nb) nb.scrollTop = y; } } };
   document.addEventListener('click', (e) => {
     if (e.target.closest('[data-pc-close]')) { APP.closeCard(); return; }
     const c = e.target.closest('[data-pc]');
@@ -325,8 +351,8 @@
         '<div class="val"><b>' + (p.started ? APP.pts(p.a) : '–') + '</b><small>' + APP.projLine(p) + '</small></div></div>';
     };
     const r = (b.standings || []).filter(x => x.id === id)[0];
-    return APP.back('#standings', 'Standings') + APP.head(APP.logo(id, 'md'), t.name, [t.manager, r ? record(id) + ', ' + APP.ordinal(r.rank) : ''].filter(Boolean).join(', ')) +
-      (b.week.shown ? '<div class="tiles"><div class="tile"><b>' + APP.pts(sc.actual) + '</b><small>Week ' + b.week.shown + ' Points</small></div><div class="tile"><b>' + APP.pts(sc.proj) + '</b><small>Projected</small></div></div>' : '') +
+    return APP.back('#standings', 'Standings') + APP.head(APP.logo(id, 'md'), t.name, APP.joinLine([t.manager, r ? record(id) + ', ' + APP.ordinal(r.rank) : ''])) +
+      (b.week.shown ? '<div class="tiles"><div class="tile"><b>' + APP.pts(sc.actual) + '</b><small>Week ' + b.week.shown + ' Points</small></div><div class="tile"><b>' + APP.pts(sc.proj) + '</b><small>Proj.' + APP.trend(sc) + '</small></div></div>' : '') +
       APP.section('Starters') + '<div class="card list">' + (sc.starters.map(row).join('') || '<div class="item two"><div class="faint">No lineup yet.</div><div></div></div>') + '</div>' +
       (sc.bench.length ? APP.section('Bench') + '<div class="card list">' + sc.bench.map(row).join('') + '</div>' : '') +
       (APP.myTeam() && APP.myTeam() !== id && !APP.onEspn() ? '<div class="btns"><button class="btn" data-go="#trades/new/' + esc(id) + '">Propose a Trade</button><button class="btn" data-go="#messages/dm/' + esc(id) + '">Send a Message</button></div>' : APP.myTeam() && APP.myTeam() !== id ? '<div class="btns"><button class="btn" data-go="#messages/dm/' + esc(id) + '">Send a Message</button></div>' : '');

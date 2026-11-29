@@ -78,9 +78,9 @@
   // Team logos kept in the league: fetched once per change and saved on this device
   APP.logos = () => {
     const b = APP.state.boot, have = APP.load('logos') || {};
-    if (have.v) APP.state.logos = have.logos;
+    if (have.v) { APP.state.logos = have.logos; APP.fixLogos(); }
     if (!b || !b.logoV || have.v === b.logoV) return Promise.resolve();
-    return APP.api('logos').then(r => { APP.state.logos = r.logos; APP.save('logos', { v: r.v, logos: r.logos }); }).catch(() => {});
+    return APP.api('logos').then(r => { APP.state.logos = r.logos; APP.save('logos', { v: r.v, logos: r.logos }); APP.fixLogos(); }).catch(() => {});
   };
   // On the commissioner's device: logos that are links to pictures become small icons kept in the league (so ESPN's own
   // pictures, and sites that block other sites, show for everyone). Runs quietly in the background.
@@ -135,6 +135,7 @@
     const s = b && b.settings ? b.settings : { brand: { color: (C.product || {}).color || '#ffb612', theme: 'auto', textSize: 'normal' } };
     const theme = p.theme || s.brand.theme || 'auto';
     if (theme === 'auto') root.removeAttribute('data-theme'); else root.setAttribute('data-theme', theme);
+    if (APP.swapLogos) APP.swapLogos();
     root.setAttribute('data-size', p.textSize || s.brand.textSize || 'normal');
     const dark = theme === 'dark' || (theme === 'auto' && !(window.matchMedia && matchMedia('(prefers-color-scheme: light)').matches));
     const color = s.brand.color || '#ffb612', bg = dark ? '#161c23' : '#eef1f4';
@@ -182,12 +183,19 @@
   // Phones: a tab bar at the bottom. Computers: the same pages in the header (no bottom bar), like the league site.
   const TABS = [['home', 'This Week', 'week'], ['team', 'My Team', 'team'], ['players', 'Players', 'players'], ['standings', 'Standings', 'standings'], ['more', 'More', 'more']];
   const DESK = [['home', 'This Week'], ['team', 'My Team'], ['players', 'Players'], ['standings', 'Standings'], ['messages', 'Messages'], ['more', 'More']];
-  const OPEN = { login: 1, join: 1, forgot: 1, setup: 1, connect: 1, install: 1 };
+  const OPEN = { login: 1, join: 1, forgot: 1, setup: 1, connect: 1, install: 1, board: 1 };
   APP.MORE = ['more', 'trades', 'draft', 'activity', 'money', 'settings', 'commish', 'install', 'history', 'rules', 'keepers', 'league'];
-  const SECTION = { m: 'home', teamview: 'standings', points: 'standings', playoffs: 'standings' };
+  const SECTION = { m: 'home', teamview: 'standings', points: 'standings', playoffs: 'standings', claims: 'team' };
   APP.route = () => { const h = location.hash.replace(/^#/, ''); const parts = h.split('/'); return { name: parts[0] || 'home', args: parts.slice(1).map(decodeURIComponent) }; };
   APP.go = (hash) => { if (location.hash === hash) APP.render(); else location.hash = hash; };
-  window.addEventListener('hashchange', () => { APP.closeDialog && APP.closeDialog(); APP.closeCard && APP.closeCard(); APP.render(); window.scrollTo(0, 0); });
+  // A new page starts at the top; switching between the standings' divisions stays where you are
+  let lastPage = APP.route().name;
+  window.addEventListener('hashchange', () => {
+    APP.closeDialog && APP.closeDialog(); APP.closeCard && APP.closeCard(); APP.render();
+    const page = APP.route().name;
+    if (!(page === 'standings' && lastPage === 'standings')) window.scrollTo(0, 0);
+    lastPage = page;
+  });
   // Things a page does once it's on screen (the Top Scores strip starts moving, long lines get fitted…)
   APP.after = [];
   APP.onScreen = (fn) => { APP.after.push(fn); };
@@ -196,11 +204,19 @@
     const b = APP.state.boot, r = APP.route();
     APP.applyLook();
     const el = document.getElementById('app');
-    const show = (html, tab) => { APP.after = APP.after || []; el.innerHTML = APP.frame(html, tab); const list = APP.after; APP.after = []; list.forEach(f => { try { f(); } catch (e) { console.error(e); } }); if (APP.fitAll) APP.fitAll(); };
+    // what's being typed survives a redraw (a pick arriving while someone searches, a score update…)
+    const typing = (() => { const a = document.activeElement; if (!a || !/^(INPUT|TEXTAREA)$/.test(a.tagName) || !a.name || /checkbox|radio/.test(a.type)) return null; const f = a.form && a.form.getAttribute('data-form'); return { f, name: a.name, value: a.value, s: a.selectionStart, e: a.selectionEnd }; })();
+    const show = (html, tab) => {
+      APP.after = APP.after || []; el.innerHTML = APP.frame(html, tab); const list = APP.after; APP.after = []; list.forEach(f => { try { f(); } catch (e) { console.error(e); } }); if (APP.fitAll) APP.fitAll();
+      if (typing) { const box = el.querySelector((typing.f ? 'form[data-form="' + typing.f + '"] ' : '') + '[name="' + typing.name + '"]'); if (box) { box.value = typing.value; try { box.focus({ preventScroll: true }); box.setSelectionRange(typing.s, typing.e); } catch (e) {} } }
+    };
     const qsSetup = APP.param('setup');
     if (qsSetup && r.name !== 'setup') { location.hash = '#setup/' + qsSetup; return; }
     APP.after = [];
     if (!APP.apiUrl() && r.name !== 'setup') return show(APP.views.connect());
+    // the draft's TV board: the whole screen, no header or tabs, nobody signed in
+    if (r.name === 'board') { document.body.classList.add('tv-on'); el.innerHTML = b ? APP.views.board() : '<div class="tv"><div class="loading"><span class="spin"></span>Loading the league…</div></div>'; if (APP.fitAll) APP.fitAll(); return; }
+    document.body.classList.remove('tv-on');
     if (!b && !OPEN[r.name]) return show(APP.state.err ? '<div class="err">' + U.esc(APP.state.err) + '</div><button class="btn gold" data-act="reload">Try Again</button>' : '<div class="loading"><span class="spin"></span>Loading the league…</div>');
     if (b && b.setup && r.name !== 'setup') return show(APP.title('Almost Ready') + '<p class="sub intro">This league hasn’t been created yet. In the spreadsheet, click League, then Set Up, to create it.</p>');
     if (!APP.state.token && !OPEN[r.name]) return show(APP.views.login());

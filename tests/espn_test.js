@@ -110,6 +110,43 @@ check('mirror: copies moves and lineups, and logs them', () => {
   assert.ok(r.log.length >= 2, 'logged');
   assert.ok(st0.rosters.t2.some(e => e.id === dropped));
 });
+// The trial run makes moves the way a manager would here. (Games may be under way while this runs, so nobody's locked.)
+const unlocked = (more) => { const real = LH.league.ctx; LH.league.ctx = function () { const c = real.apply(null, arguments); return Object.assign(c, { locked: () => false }, more ? more(c) : {}); }; return () => { LH.league.ctx = real; }; };
+check('mirror: a pickup of a player still on waivers here goes in as the manager’s claim, decided at once', () => {
+  const done = unlocked();
+  try {
+    const t9 = teams[8].roster.entries, dropped = t9[9].playerId; t9[9] = { playerId: byPos.RB.shift(), lineupSlotId: 20 };
+    call('mirror', { t: T, run: true });
+    assert.ok(LH.league.state().waivers[dropped], 'the dropped player is on waivers here');
+    const t8 = teams[7].roster.entries, old8 = t8[9].playerId; t8[9] = { playerId: dropped, lineupSlotId: 20 };
+    const order0 = LH.league.state().order.slice();
+    const r = call('mirror', { t: T, run: true });
+    const st = LH.league.state();
+    assert.ok(st.rosters.t8.some(e => e.id === dropped) && !st.rosters.t8.some(e => e.id === old8), 'claimed');
+    assert.ok(st.claims.some(c => c.team === 't8' && c.add === dropped && c.status === 'won' && /ESPN/.test(c.note)), 'a won claim');
+    assert.ok(st.tx.some(x => x.type === 'claim' && x.team === 't8' && x.adds[0] === dropped), 'logged as a claim');
+    assert.strictEqual(st.order[st.order.length - 1], 't8', 'the team moved to the back of the waiver order');
+    assert.ok(order0.indexOf('t8') < order0.length - 1 || order0.length === 0);
+    assert.ok(r.log.some(x => /Claimed/.test(x.text)));
+  } finally { done(); }
+});
+check('mirror: a kicker dropped on his bye for another one is the bye-week swap here (free, once a season)', () => {
+  call('settings', { t: T, changes: { 'waivers.byeSwap': true, 'waivers.byeDrop': false } });
+  const t10 = teams[9].roster.entries, k = t10.filter(e => e.lineupSlotId === 17)[0], kOut = k.playerId, kIn = byPos.K.shift();
+  const done = unlocked((c) => ({ byeWeek: (id) => (Number(id) === kOut ? c.week : 0) }));
+  try {
+    k.playerId = kIn;
+    const r = call('mirror', { t: T, run: true });
+    const st = LH.league.state(), w = (st.swaps || []).filter(x => x.team === 't10')[0];
+    assert.ok(w && w.status === 'active' && w.temp === kIn && w.original === kOut, JSON.stringify(w));
+    assert.ok(st.rosters.t10.some(e => e.id === kIn && e.slot === 'K'), 'the stand-in kicks');
+    assert.ok(st.held && st.held[kOut], 'his own kicker is held for him');
+    assert.ok(!st.tx.some(x => x.team === 't10' && (x.type === 'add' || x.type === 'claim') && x.adds.indexOf(kIn) > -1), 'not a pickup');
+    assert.ok(r.log.some(x => /Bye-week swap/.test(x.text)));
+    call('mirror', { t: T, run: true });
+    assert.strictEqual(LH.league.state().swaps.filter(x => x.team === 't10')[0].status, 'active', 'the next copy leaves it alone');
+  } finally { done(); call('settings', { t: T, changes: { 'waivers.byeSwap': false } }); }
+});
 check('a league that plays on ESPN: copied exactly, and managers are sent to ESPN for changes', () => {
   call('settings', { t: T, changes: { 'league.mode': 'espn' } });
   const t6 = teams[5].roster.entries, t7 = teams[6].roster.entries;

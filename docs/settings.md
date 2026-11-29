@@ -88,6 +88,7 @@ Waiver order, bidding, and pickup limits.
 | Days a dropped player stays on waivers |  | 2 |
 | Waivers are processed at | Eastern time. | 3:00 AM |
 | Free agents go on waivers once their game starts | So nobody can pick up a player after he’s already scored. | on |
+| Kicker and defense bye-week swap | Once a season each, a team whose kicker or defense is on a bye picks up a stand-in for free. Its own player is held for it (nobody else can take him) and comes back automatically at the first waiver run after that week. It doesn’t count as a pickup, costs nothing, and doesn’t change the waiver order. | off |
 | Bye-week drop protection for K and D/ST | If you drop your kicker or defense during their bye week, you get first priority to pick them back up for the following week. | off |
 | Most pickups per week | 0 means no limit. | 0 |
 | Most pickups per season | 0 means no limit. | 0 |
@@ -117,7 +118,9 @@ Draft type, order, clock, and keepers.
 | Auction budget |  | $200 |
 | Draft order | Choices: Random; Set by the commissioner; Reverse of last season’s standings; Reverse of last season’s total points. | Random |
 | Keepers per team | 0 means no keepers. | 0 |
-| A keeper uses the team’s pick in | Choices: The round he was drafted in last year; One round earlier than last year; The first round; The last round; No pick: keepers are extra. | The round he was drafted in last year |
+| A keeper uses the team’s pick in | Choices: The round he was drafted in last year; One round earlier than last year; The first round; The last round; One set round for every keeper; No pick: keepers are extra. | The round he was drafted in last year |
+| Keeper round |  | 8 |
+| The keeper round in the snake | Choices: Skipped: the snake picks up after it (So the team that picks last before it doesn’t pick last again after it); Snakes like any other round. | Skipped: the snake picks up after it |
 | Undrafted keepers count as round |  | 10 |
 | A team can’t keep the same player two years in a row | Another team can still keep him (as if he went in round 1). | off |
 

@@ -110,7 +110,12 @@
     if (msgs) N.send(msgs[0], { kind: 'trades', title: msgs[1], body: msgs[2], path: '#trades' });
   };
   N.waiverNews = (league, results) => {
-    (results || []).forEach(c => N.send(N.teamUsers(c.team), { kind: 'waivers', title: c.status === 'won' ? 'Waiver claim won' : 'Waiver claim didn’t go through',
-      body: (c.status === 'won' ? 'You got ' : 'You didn’t get ') + pname(c.add) + '.' + (c.note ? ' ' + c.note : ''), path: '#team' }));
+    (results || []).forEach(c => {
+      if (c.swapBack) { const tx = c.swapBack; N.send(N.teamUsers(tx.team), { kind: 'waivers', title: 'Back from his bye', body: pname(tx.adds[0]) + ' is back on your team' + (tx.drops.length ? ', and ' + pname(tx.drops[0]) + ' went on waivers' : '') + '.', path: '#team' }); return; }
+      if (c.swap) { if (c.status === 'won') N.send(N.teamUsers(c.team), { kind: 'waivers', title: 'Bye-week swap done', body: 'You got ' + pname(c.add) + ' for the week.', path: '#team' }); return; }
+      if (!c.add) return;
+      N.send(N.teamUsers(c.team), { kind: 'waivers', title: c.status === 'won' ? 'Waiver claim won' : 'Waiver claim didn’t go through',
+        body: (c.status === 'won' ? 'You got ' : 'You didn’t get ') + pname(c.add) + '.' + (c.note ? ' ' + c.note : ''), path: '#claims' });
+    });
   };
 })(typeof globalThis !== 'undefined' ? globalThis : this);

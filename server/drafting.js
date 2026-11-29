@@ -16,6 +16,32 @@
   X.ranked = (league) => X.playerList(league).map(p => p.id);
   const info = (league) => { const uni = D.universe(league.settings.league.season).p; return (id) => uni[id] ? { n: uni[id][0], pos: uni[id][1], tm: uni[id][2] } : null; };
 
+  // Everyone's screen checks the draft every 2 seconds while it's live. So that check costs almost nothing, it reads
+  // a small "beacon" from the script cache (the draft's version and when the next pick is due); only when the
+  // version changed does it send the whole draft, and only when a pick is due does it take the lock to make it.
+  const BEACON = 'LH_DRAFT_BEACON';
+  X.save = (d) => {
+    ST.put('draft', d);
+    try { CacheService.getScriptCache().put(BEACON, JSON.stringify({ v: ST.version('draft'), due: DR.due(d), status: d.status }), 21600); } catch (e) {}
+    LH.api.changed();
+  };
+  X.beacon = () => {
+    let b = null;
+    try { b = JSON.parse(CacheService.getScriptCache().get(BEACON) || 'null'); } catch (e) { b = null; }
+    if (b) return b;
+    const d = ST.get('draft');
+    b = { v: ST.version('draft'), due: d ? DR.due(d) : 0, status: d ? d.status : '' };
+    try { CacheService.getScriptCache().put(BEACON, JSON.stringify(b), 21600); } catch (e) {}
+    return b;
+  };
+  X.poll = (req) => {
+    let b = X.beacon();
+    const now = Date.now();
+    if (b.due && now >= b.due) { X.tick(true); ST.forget(); b = X.beacon(); }
+    if (req && req.v != null && Number(req.v) === Number(b.v)) return { same: true, v: b.v, now };
+    return { draft: ST.get('draft'), v: b.v, now: Date.now() };
+  };
+
   X.setup = (req, u) => ST.locked(() => {
     const league = G.load(), s = league.settings, old = ST.get('draft');
     if (old && old.status === 'live') fail('Pause the draft before changing it.');
@@ -28,8 +54,8 @@
       DR.placeKeepers(d, s, keepers.map(k => Object.assign({}, k, { round: s.keepers.cost === 'last' ? d.rounds : DR.keeperRound(s, k.lastRound, k.kept) })));
       sd.keepers = keepers; ST.put('season', sd);
     }
-    ST.put('draft', d); LH.api.changed();
-    return { draft: d };
+    X.save(d);
+    return { draft: d, v: ST.version('draft') };
   });
   X.control = (req, u) => ST.locked(() => {
     const league = G.load(), s = league.settings, d = ST.get('draft'), now = Date.now();
@@ -40,11 +66,14 @@
     else if (req.action === 'resume') DR.resume(d, now);
     else if (req.action === 'undo') DR.undo(d, ctx);
     else if (req.action === 'clock') { d.clock = U.clamp(Number(req.seconds) || 0, 0, 600); DR.resetClock(d, now); }
+    else if (req.action === 'more') DR.addTime(d, Number(req.seconds) || 30, now);
+    else if (req.action === 'away') { if (!d.order.some(t => t === req.team)) fail('That team isn’t in the draft.'); DR.setAway(d, req.team, !!req.on, now); }
+    else if (req.action === 'fix') DR.fix(d, s, req.n, req.player, ctx);
     else if (req.action === 'finish') X.finish(league, d, now);
-    else if (req.action === 'reset') { ST.del('draft'); LH.api.changed(); return { draft: null }; }
+    else if (req.action === 'reset') { ST.del('draft'); try { CacheService.getScriptCache().remove(BEACON); } catch (e) {} LH.api.changed(); return { draft: null }; }
     else fail('Unknown draft action.');
-    ST.put('draft', d); LH.api.changed();
-    return { draft: d };
+    X.save(d);
+    return { draft: d, v: ST.version('draft') };
   });
   // Every pick goes through here: the clock is checked first, then the change, then everyone's screens update
   X.act = (req, fn) => ST.locked(() => {
@@ -52,24 +81,33 @@
     const league = G.load(), s = league.settings, d = ST.get('draft');
     if (!d) fail('The draft hasn’t been set up yet.');
     const ctx = { now: Date.now(), by: u.id, info: info(league) };
-    DR.tick(d, s, ctx, X.ranked(league));
+    if (DR.due(d) && ctx.now >= DR.due(d)) DR.tick(d, s, Object.assign({}, ctx, { n: null }), X.ranked(league));
     fn(d, s, ctx, u);
     if (d.status === 'done' && !d.applied) X.finish(league, d, ctx.now);
-    ST.put('draft', d); LH.api.changed();
-    return { draft: d, now: ctx.now };
+    X.save(d);
+    return { draft: d, v: ST.version('draft'), now: ctx.now };
   });
-  X.tick = () => ST.locked(() => {
-    const league = G.load(), s = league.settings, d = ST.get('draft');
-    if (!d || d.status !== 'live') return 0;
-    const made = DR.tick(d, s, { now: Date.now(), by: 'clock', info: info(league) }, X.ranked(league));
-    if (made.length) {
-      if (d.status === 'done' && !d.applied) X.finish(league, d, Date.now());
-      ST.put('draft', d); LH.api.changed();
-      const next = DR.current(d);
-      if (next) LH.notify.send(LH.notify.teamUsers(next.team), { kind: 'draft', title: 'You’re on the clock', body: 'Round ' + next.round + ', pick ' + next.slot + '.', path: '#draft', priority: 4 });
-    }
+  // Makes the picks that are due. From a screen's 2-second check (quick = true) it doesn't wait for the lock: if
+  // someone else holds it, they're already making the pick, and the next check shows it.
+  X.tick = (quick) => {
+    const lock = LockService.getScriptLock();
+    if (!lock.tryLock(quick ? 200 : 25000)) return 0;
+    let made = [], next = null;
+    try {
+      ST.forget();
+      const league = G.load(), s = league.settings, d = ST.get('draft');
+      if (!d || d.status !== 'live') return 0;
+      made = DR.tick(d, s, { now: Date.now(), by: 'clock', info: info(league) }, X.ranked(league));
+      if (made.length) {
+        if (d.status === 'done' && !d.applied) X.finish(league, d, Date.now());
+        X.save(d);
+        next = DR.current(d);
+      }
+    } finally { lock.releaseLock(); }
+    // the "you're on the clock" notice goes out after the lock is free, so nobody waits on it
+    if (next) try { LH.notify.send(LH.notify.teamUsers(next.team), { kind: 'draft', title: 'You’re on the clock', body: 'Round ' + next.round + ', pick ' + next.slot + '.', path: '#draft', priority: 4 }); } catch (e) {}
     return made.length;
-  });
+  };
   // The draft becomes everyone's roster, and the app sets each team's best lineup
   X.finish = (league, d, now) => {
     const s = league.settings, st = G.state() || {};

@@ -1,28 +1,47 @@
 /*
- * The app, part 5: Players. Search by name or position, see who's available, and add a free agent or put in a
- * waiver claim (choosing who to drop when your roster is full, and a bid if the league uses bidding).
+ * The app, part 5: Players. Search by name and filter by position, see who's available (or everyone), best
+ * projected first, and add a free agent ("Add (Now)"), put in a waiver claim ("Claim (Wed)"), offer a trade for
+ * another team's player, or drop one of your own. Each row: position, picture, the name with his NFL team's logo,
+ * his game, his stats so far, then his projection and score.
  */
 (function () {
-  const LH = window.LH, U = LH.util, APP = window.APP, S = LH.settings;
+  const LH = window.LH, U = LH.util, APP = window.APP, S = LH.settings, esc = U.esc;
   const st = APP.state;
+  // The day a waiver claim goes through, like "Wed" (league time)
+  const day = (ms) => { try { return new Date(ms).toLocaleDateString('en-US', { weekday: 'short', timeZone: 'America/New_York' }); } catch (e) { return ''; } };
+  // One player row, the same on the Players page and anywhere else a list of players needs one
+  APP.playerRow = (p, button) => {
+    const g = APP.nflGame(p.tm), started = g && g !== 'BYE' && g.s !== 'pre';
+    const stats = started ? APP.statLine(p.pos, p.sa) : '';
+    return '<div class="prow" data-act="pcard" data-id="' + p.id + '" role="button" tabindex="0" aria-label="' + esc(p.n) + ': player details">' +
+      '<span class="ppos">' + esc(APP.pos(p.pos)) + '</span>' + APP.photo(p) +
+      '<div class="tn"><span class="pnn">' + esc(APP.short(p.n, p.pos)) + '</span>' + APP.nflLogo(p.tm) + APP.injTag(p.inj) + '</div>' +
+      '<div class="pnum">' + (p.proj != null ? APP.pts(p.proj) : '–') + '</div><div class="pnum b">' + (started ? APP.pts(p.pts || 0) : '–') + '</div>' +
+      '<div class="pact">' + (button || '') + '</div>' +
+      '<div class="t2' + (g && g !== 'BYE' && g.s === 'in' ? ' on' : '') + '">' + (APP.gameLine(g === undefined ? null : g) || '–') + '</div><div class="t3">' + (stats || '–') + '</div></div>';
+  };
 
   APP.views.players = () => {
-    const f = st.pf || (st.pf = { pos: '', q: '', show: 'available' }), esc = U.esc;
-    const list = st.plist;
+    const f = st.pf || (st.pf = { pos: '', q: '', show: 'available' });
+    const list = st.plist, my = APP.myTeam(), espn = APP.onEspn();
     if (!list && !st.ploading) APP.actions.playersLoad();
-    const chips = [['', 'All']].concat(S.POSITIONS.map(p => [p, APP.pos(p)])).map(c => '<button class="chip" type="button" aria-pressed="' + (f.pos === c[0]) + '" data-act="pfPos" data-v="' + c[0] + '">' + esc(c[1]) + '</button>').join('');
-    const rows = (list || []).map(p => {
-      const owner = p.status !== 'free' && p.status !== 'waivers' ? APP.team(p.status).name : '';
-      const status = APP.onEspn() ? '<span class="small muted">' + esc(owner || (p.status === 'waivers' ? 'Waivers' : 'Free agent')) + '</span>' : p.status === 'free' ? '<button class="btn sm gold" data-act="addStart" data-id="' + p.id + '">Add</button>' :
-        p.status === 'waivers' ? '<button class="btn sm" data-act="addStart" data-id="' + p.id + '">Claim</button>' : '<span class="small muted">' + esc(owner) + '</span>';
-      const g = p.game ? (p.game.home ? 'vs ' : '@') + p.game.opp + ' ' + U.when(p.game.at) : 'Bye';
-      return '<div class="item two"><div class="tap" data-act="pcard" data-id="' + p.id + '" style="cursor:pointer;min-width:0"><div class="tn">' + esc(p.n) + APP.injTag(p.inj) + '</div>' +
-        '<div class="t2">' + esc(APP.pos(p.pos) + ', ' + p.tm + ' ' + g) + '</div><div class="t3">Projected ' + APP.pts(p.proj) + ', ' + p.own + '% rostered' + (p.status === 'waivers' && p.until ? ', on waivers until ' + esc(U.when(p.until)) : '') + '</div></div>' + status + '</div>';
-    }).join('');
-    return APP.title('Players', APP.onEspn() ? '' : 'Add free agents now, and claim players on waivers') + (APP.onEspn() ? APP.espnNote('add and drop players') : '') +
-      '<form data-form="psearch" class="search"><input class="input" name="q" type="search" placeholder="Search by name" aria-label="Search by name" value="' + esc(f.q) + '" autocomplete="off" enterkeyhint="search"></form>' +
-      '<div class="chips">' + chips + '</div><div class="segs"><div class="seg"><button type="button" aria-pressed="' + (f.show === 'available') + '" data-act="pfShow" data-v="available">Available</button><button type="button" aria-pressed="' + (f.show === 'all') + '" data-act="pfShow" data-v="all">Everyone</button></div></div>' +
-      (st.ploading ? '<div class="loading"><span class="spin"></span>Looking up players…</div>' : '<div class="card list">' + (rows || '<div class="item two"><div class="faint">No players found.</div><div></div></div>') + '</div>');
+    const btn = (p) => {
+      if (espn) return '';
+      if (p.status === 'free') return '<button class="btn sm add" data-act="addStart" data-id="' + p.id + '">Add (Now)</button>';
+      if (p.status === 'waivers') return '<button class="btn sm claim" data-act="addStart" data-id="' + p.id + '">Claim' + (p.until ? ' (' + esc(day(p.until)) + ')' : '') + '</button>';
+      if (p.status === my) return '<button class="btn sm drop" data-act="dropOne" data-id="' + p.id + '">Drop</button>';
+      if (p.status && p.status !== 'held' && APP.state.boot.teams.some(t => t.id === p.status)) return '<button class="btn sm trade" data-go="#trades/new/' + esc(p.status) + '/' + p.id + '">Trade</button>';
+      return '';
+    };
+    const rows = (list || []).map(p => APP.playerRow(p, btn(p))).join('');
+    const pos = '<div class="seg" role="group" aria-label="Position">' + [['', 'All']].concat(S.POSITIONS.map(p => [p, APP.pos(p)])).map(c => '<button type="button" aria-pressed="' + (f.pos === c[0]) + '" data-act="pfPos" data-v="' + c[0] + '">' + esc(c[1]) + '</button>').join('') + '</div>';
+    const show = '<div class="seg" role="group" aria-label="Which players"><button type="button" aria-pressed="' + (f.show === 'available') + '" data-act="pfShow" data-v="available">Available</button><button type="button" aria-pressed="' + (f.show === 'all') + '" data-act="pfShow" data-v="all">All</button></div>';
+    return APP.title('Players', espn ? '' : 'Best projected first') + (espn ? APP.espnNote('add and drop players') : '') +
+      '<form data-form="psearch" class="search"><input class="input" name="q" type="search" placeholder="Search" aria-label="Search" value="' + esc(f.q) + '" autocomplete="off" enterkeyhint="search">' +
+      (f.q ? '<button type="button" class="clr" data-act="pfClear" aria-label="Clear the search">' + APP.icon('clear') + '</button>' : '') + '</form>' +
+      '<div class="segs">' + show + pos + '</div>' +
+      (st.ploading ? '<div class="loading"><span class="spin"></span>Looking up players…</div>' :
+        '<div class="card list prow-list"><div class="prow-h"><span>Pos</span><span></span><span>Player</span><span class="pnum">Proj.</span><span class="pnum">Score</span><span></span></div>' + (rows || '<div class="item two"><div class="faint">No players found.</div><div></div></div>') + '</div>');
   };
   APP.actions.playersLoad = () => {
     st.ploading = true;
@@ -30,8 +49,17 @@
   };
   APP.actions.pfPos = (el) => { st.pf.pos = el.getAttribute('data-v'); st.plist = null; APP.render(); };
   APP.actions.pfShow = (el) => { st.pf.show = el.getAttribute('data-v'); st.plist = null; APP.render(); };
+  APP.actions.pfClear = () => { st.pf.q = ''; st.plist = null; APP.render(); };
   APP.forms.psearch = (f) => { st.pf.q = f.q.value.trim(); st.plist = null; APP.render(); };
-  APP.actions.pcard = (el) => APP.actions.card(el);
+  APP.actions.pcard = (el, e) => { if (e && e.target && e.target.closest('button, a')) return; APP.openCard(Number(el.getAttribute('data-id')), el); };
+  // Drop one of your own players (from the All list)
+  APP.actions.dropOne = (el) => {
+    const id = Number(el.getAttribute('data-id')), p = (st.plist || []).filter(x => x.id === id)[0] || APP.player(id), team = APP.myTeam();
+    APP.closeDialog();
+    APP.confirm('Drop ' + p.n + '?', 'He goes on waivers, and any team can claim him.', 'Drop Him', true).then(y => {
+      if (y) APP.run(null, 'drop', { team, drop: id }, 'Dropped ' + p.n + '.').then(() => { st.plist = null; APP.render(); }).catch(() => {});
+    });
+  };
 
   // Adding a player: choose who to drop if the roster is full, a bid if the league bids, then confirm in plain words
   APP.actions.addStart = (el) => {
@@ -41,18 +69,20 @@
     const full = roster.length >= S.rosterSize(s);
     const claim = p.status === 'waivers';
     const dropList = roster.map(e => Object.assign({ id: Number(e.id) }, APP.player(e.id))).filter(x => !APP.lockedPlayer(x));
+    const pending = ((APP.state.me || {}).claims || []).filter(c => c.team === team && c.status === 'pending').length;
     APP.dialog((claim ? 'Claim ' : 'Add ') + p.n,
       '<form data-form="addGo"><input type="hidden" name="add" value="' + id + '"><input type="hidden" name="claim" value="' + (claim ? 1 : 0) + '">' +
-      (claim ? '<p class="muted">' + U.esc(p.n) + ' is on waivers until ' + U.esc(U.when(p.until, { date: true })) + '. If more than one team claims him, ' + ({ faab: 'the highest bid wins', rolling: 'the team highest in the waiver order gets him', reverse: 'the team highest in this week’s waiver order gets him' }[s.waivers.type]) + '.</p>' : '') +
+      (claim ? '<p class="muted">' + esc(p.n) + ' is on waivers until ' + esc(U.when(p.until, { date: true })) + '. If more than one team claims him, ' + ({ faab: 'the highest bid wins', rolling: 'the team highest in the waiver order gets him', reverse: 'the team highest in this week’s waiver order gets him' }[s.waivers.type]) + '.' +
+        (pending ? ' This will be claim ' + (pending + 1) + ' on your Claims page, where you can change the order.' : '') + '</p>' : '') +
       '<label class="field"><span>' + (full ? 'Who do you want to drop?' : 'Drop someone? (optional)') + '</span><select class="input" name="drop"' + (full ? ' required' : '') + '>' + (full ? '<option value="">Pick a player</option>' : '<option value="">Nobody</option>') +
-      dropList.map(x => '<option value="' + x.id + '">' + U.esc(x.n + ' (' + APP.pos(x.pos) + ', ' + x.tm + ')') + '</option>').join('') + '</select>' + (full ? '<small>Your roster is full, so someone has to go.</small>' : '') + '</label>' +
+      dropList.map(x => '<option value="' + x.id + '">' + esc(x.n + ' (' + APP.pos(x.pos) + ', ' + x.tm + ')') + '</option>').join('') + '</select>' + (full ? '<small>Your roster is full, so someone has to go.</small>' : '') + '</label>' +
       (claim && b.faab ? '<label class="field"><span>Your bid</span><input class="input" name="bid" type="number" inputmode="numeric" min="' + (s.waivers.zeroBids ? 0 : 1) + '" max="' + b.faab[team] + '" value="' + (s.waivers.zeroBids ? 0 : 1) + '"><small>You have ' + U.money(b.faab[team]) + ' left.</small></label>' : '') +
-      '<button class="btn gold block" type="submit">' + (claim ? 'Put In My Claim' : 'Add ' + U.esc(p.n)) + '</button></form>');
+      '<button class="btn ' + (claim ? 'claim' : 'add') + ' block" type="submit">' + (claim ? 'Put In My Claim' : 'Add ' + esc(p.n)) + '</button></form>');
   };
   APP.forms.addGo = (f) => {
     const d = APP.formData(f), team = APP.myTeam(), btn = f.querySelector('button[type=submit]');
     const body = { team, add: Number(d.add), drop: d.drop ? Number(d.drop) : null, bid: d.bid };
-    APP.run(btn, d.claim === '1' ? 'claim' : 'add', body, d.claim === '1' ? 'Claim saved. You’ll find out when waivers run.' : 'Added. He’s on your bench.')
+    APP.run(btn, d.claim === '1' ? 'claim' : 'add', body, d.claim === '1' ? 'Claim saved. It’s on your Claims page, where you can change the order.' : 'Added. He’s on your bench.')
       .then(() => { APP.closeDialog(); st.plist = null; if (APP.route().name === 'players') APP.render(); }).catch(() => {});
   };
 })();
