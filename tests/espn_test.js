@@ -169,5 +169,18 @@ check('mirror: without a schedule, Thursday noon to Monday', () => {
   g.PropertiesService.getScriptProperties().setProperty('LH_MIRROR_AT', String(at('2026-12-02T15:00:00Z')));   // Wed 10 AM ET
   assert.strictEqual(LH.mirror.due(at('2026-12-02T15:10:00Z')), false); assert.strictEqual(LH.mirror.due(at('2026-12-02T16:00:00Z')), true);
 });
+check('one time: teams left without a division (an older screen could do that) take their ESPN division again', () => {
+  // as it happened: "West" got a new id and its six teams were left with none
+  LH.store.locked(() => { const lg = LH.league.load(); lg.divisions = [{ id: 'd0', name: 'East' }, { id: 'd2', name: 'West' }]; lg.teams.forEach(t => { if (t.division !== 'd0') t.division = ''; }); LH.store.put('league', lg); });
+  g.PropertiesService.getScriptProperties().deleteProperty('LH_FIX_DIVISIONS_1');
+  const r = call('mirror', { t: T, run: true });
+  let lg = LH.league.load();
+  assert.strictEqual(lg.teams.filter(t => t.division === 'd0').length, 6); assert.strictEqual(lg.teams.filter(t => t.division === 'd2').length, 6);
+  assert.ok(r.log.some(x => /Back in the West division/.test(x.text)));
+  // only once: a team the commissioner takes out of its division afterward stays out
+  LH.store.locked(() => { const l2 = LH.league.load(); l2.teams[11].division = ''; LH.store.put('league', l2); });
+  call('mirror', { t: T, run: true });
+  assert.strictEqual(LH.league.load().teams[11].division, '');
+});
 console.log(failed ? '\n' + failed + ' check(s) failed' : '\nall checks passed');
 process.exit(failed ? 1 : 0);

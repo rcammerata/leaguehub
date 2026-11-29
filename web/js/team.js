@@ -29,13 +29,13 @@
     const byId = U.byKey(roster, 'id');
     const bestBall = b.week.bestBall && b.week.shown === b.week.current, espn = APP.onEspn();
     const row = (p, slotKey) => {
-      if (!p) return '<div class="item' + (sel ? ' tap target' : '') + '"' + (sel ? ' data-act="moveTo" data-slot="' + slotKey + '"' : '') + '><span class="slot">' + esc(APP.slot(slotKey)) + '</span><div class="faint">' + (sel ? 'Tap to move here' : 'Empty') + '</div><div></div></div>';
+      if (!p) return '<div class="item' + (sel ? ' tap target' : '') + '"' + (sel ? ' data-act="moveTo" data-slot="' + slotKey + '"' : '') + '><span class="slot">' + esc(APP.slot(slotKey)) + '</span><div><div class="tn faint" style="font-weight:500">' + (sel ? 'Tap to move here' : 'Empty') + '</div><div class="t2">\u00a0</div><div class="t3">\u00a0</div></div><div></div></div>';
       const lk = locked(p), isSel = sel === p.id, g = APP.nflGame(p.tm);
       const target = sel && sel !== p.id && !lk && byId[sel] && LH.lineup.fits(byId[sel].pos, p.slot) && LH.lineup.fits(p.pos, byId[sel].slot);
       const stats = p.started ? APP.statLine(p.pos, p.sa) : '';
       return '<div class="item tap' + (isSel ? ' sel' : target ? ' target' : '') + '"' + (espn ? ' data-act="card"' : ' data-act="' + (sel ? (isSel ? 'moveCancel' : 'moveTo') : 'moveStart') + '"') + ' data-id="' + p.id + '" data-slot="' + p.slot + '">' +
         '<span class="slot">' + esc(APP.slot(slotKey || p.slot)) + '</span><div><div class="tn">' + esc(p.n) + APP.injTag(p.inj) + (lk ? APP.icon('lock', 'lock') : '') + '</div>' +
-        '<div class="t2">' + esc([APP.pos(p.pos), p.tm || 'FA'].join(', ')) + (g ? ', ' + APP.gameLine(g) : '') + '</div>' + (stats ? '<div class="t3">' + stats + '</div>' : '') + '</div>' +
+        '<div class="t2">' + esc([APP.pos(p.pos), p.tm || 'FA'].join(', ')) + (g ? ' ' + APP.gameLine(g) : '') + '</div><div class="t3">' + (stats || '–') + '</div></div>' +
         '<div class="val"><b>' + (p.started ? APP.pts(p.a) : '–') + '</b><small>' + APP.projLine(p) + '</small></div></div>';
     };
     const st = starters.map(x => row(x.id ? byId[x.id] : null, x.slot)).join('');
@@ -46,8 +46,8 @@
     const sc = (b.scores || {})[team] || {}, prio = (b.order || []).indexOf(team) + 1, r = (b.standings || []).filter(x => x.id === team)[0];
     const t = APP.team(team);
     const info = [t.manager, r && r.w + r.l + r.t ? r.w + '-' + r.l + (r.t ? '-' + r.t : '') + ', ' + APP.ordinal(r.rank) : ''].filter(Boolean).join(', ');
-    return '<div class="tw th">' + APP.logo(team, 'md') + '<div><h1>' + esc(t.name) + '</h1>' + (info ? '<p class="lede" style="margin:2px 0 0">' + esc(info) + '</p>' : '') + '</div></div>' + switcher +
-      '<div class="tiles" style="margin-top:12px">' + (b.week.shown ? '<div class="tile"><b>' + APP.pts(sc.actual) + '</b><small>Week ' + b.week.shown + ' Points</small></div><div class="tile"><b>' + APP.pts(sc.proj) + '</b><small>Projected</small></div>' : '') +
+    return APP.head(APP.logo(team, 'md'), t.name, info) + switcher +
+      '<div class="tiles">' + (b.week.shown ? '<div class="tile"><b>' + APP.pts(sc.actual) + '</b><small>Week ' + b.week.shown + ' Points</small></div><div class="tile"><b>' + APP.pts(sc.proj) + '</b><small>Projected</small></div>' : '') +
       (b.faab ? '<div class="tile"><b>' + U.money(b.faab[team]) + '</b><small>Bidding Budget Left</small></div>' : '<div class="tile"><b>' + (prio || '–') + '</b><small>Waiver Priority</small></div>') + '</div>' +
       (espn ? APP.espnNote('set your lineup') : bestBall ? '<div class="notice">Your bench counts this week, so there’s no lineup to set: your best possible lineup is what counts.</div>' :
         '<div class="notice">' + (sel ? 'Now tap where <b>' + esc((byId[sel] || {}).n) + '</b> should go (or tap him again to cancel).' : 'To change your lineup, tap a player, then tap where he should go. A ' + APP.icon('lock', 'lock') + ' means his game has started.') + '</div>' +

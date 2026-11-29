@@ -302,14 +302,34 @@
     settings: (req) => change((league) => { commish(req); league.settings = S.apply(league.settings, req.changes || {}); ST.put('league', league); return { settings: league.settings }; }),
     teams: (req) => change((league) => {
       commish(req);
-      if (req.divisions) league.divisions = (req.divisions || []).map((d, i) => ({ id: d.id || 'd' + (i + 1), name: String(d.name || '').trim().slice(0, 30) || 'Division ' + (i + 1) }));
+      const moved = {};
+      if (req.divisions) {
+        // A division keeps its id, and so its teams, when its name is the same (capitals and spaces at the ends don't
+        // count); a renamed one keeps it by its id or its place in the list. Only a new division gets a new id.
+        const norm = (x) => String(x == null ? '' : x).trim().toLowerCase(), old = league.divisions || [], used = {};
+        const list = (req.divisions || []).map(d => ({ id: String((d && d.id) || ''), name: String((d && d.name) || '').trim().slice(0, 30) })).filter(d => d.name);
+        const stays = (o) => list.some(x => norm(x.name) === norm(o.name));
+        league.divisions = list.map((d, i) => {
+          let hit = old.filter(o => !used[o.id] && norm(o.name) === norm(d.name))[0];
+          if (!hit) hit = old.filter(o => !used[o.id] && o.id === d.id && !stays(o))[0];
+          if (!hit && list.length === old.length && old[i] && !used[old[i].id] && !stays(old[i])) hit = old[i];
+          let id = hit ? hit.id : '';
+          for (let k = 1; !id; k++) if (!used['d' + k] && !old.some(o => o.id === 'd' + k)) id = 'd' + k;
+          used[id] = 1; if (d.id && d.id !== id) moved[d.id] = id;
+          return { id, name: d.name };
+        });
+      }
+      const ok = {}; (league.divisions || []).forEach(d => { ok[d.id] = 1; });
       (req.teams || []).forEach(x => {
         const t = league.teams.filter(y => y.id === x.id)[0]; if (!t) return;
         if (x.name != null) { const n = String(x.name).trim(); if (!n) fail('Every team needs a name.'); t.name = n.slice(0, 40); }
         if (x.abbrev != null) t.abbrev = String(x.abbrev).replace(/[^A-Za-z0-9]/g, '').slice(0, 4).toUpperCase();
-        if (x.division !== undefined) t.division = x.division || '';
+        // (a division that isn't in the league is ignored, so a team never ends up in one that doesn't exist)
+        if (x.division !== undefined) { const d = String(x.division || ''), to = moved[d] || d; if (!to || ok[to]) t.division = to; }
         if (x.logo !== undefined) t.logo = x.logo ? LH.brand.cleanImage(x.logo) : null;
       });
+      // teams in a division that was removed have none
+      league.teams.forEach(t => { if (t.division && !ok[t.division]) t.division = ''; });
       ST.put('league', league); return {};
     }),
     users: (req) => { commish(req); const doc = A.doc(); return { users: Object.keys(doc.users).map(k => A.publicUser(Object.assign({ id: k }, doc.users[k]))), invites: Object.keys(doc.invites).map(c => ({ code: c, team: doc.invites[c].team, exp: doc.invites[c].exp })) }; },

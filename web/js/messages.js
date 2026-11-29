@@ -8,10 +8,12 @@
   const st = APP.state;
   const tabs = (cur) => '<div class="segs"><div class="seg" role="group" aria-label="Messages"><button type="button" data-go="#messages" aria-pressed="' + (cur === 'board') + '">Message Board</button>' +
     '<button type="button" data-go="#messages/dm" aria-pressed="' + (cur === 'dm') + '">Direct Messages' + (((st.me || {}).unread || {}).dms ? '<span class="dot">' + st.me.unread.dms + '</span>' : '') + '</button></div></div>';
-  const who = (w) => esc(w.name) + (w.team && w.team !== 'c' ? ' <span class="muted">' + esc(APP.team(w.team).name) + '</span>' : w.team === 'c' ? ' <span class="muted">Commissioner</span>' : '');
   const face = (team) => team && team !== 'c' ? APP.logo(team, 'sm') : '<span class="tl sm tlx" aria-hidden="true">C</span>';
   const canDelete = (m) => m.by === (st.me || {}).id || APP.isCommish();
-  const del = (m) => canDelete(m) ? ' <button class="link small" data-act="msgDelete" data-id="' + esc(m.id) + '">Delete</button>' : '';
+  const del = (m) => canDelete(m) ? '<button class="link small" data-act="msgDelete" data-id="' + esc(m.id) + '">Delete</button>' : '';
+  // Who wrote it: the same row as everywhere else (logo, the name over the team and when), with Delete at the right
+  const head = (m, isNew) => '<div class="post-h">' + face(m.team) + '<div class="who"><div class="tn">' + esc(m.who.name) + (isNew ? ' <span class="unread" aria-label="New"></span>' : '') + '</div>' +
+    '<div class="mg">' + esc([m.who.team === 'c' ? 'Commissioner' : m.who.team ? APP.team(m.who.team).name : '', APP.ago(m.at)].filter(Boolean).join(', ')) + '</div></div>' + del(m) + '</div>';
   // links in messages are clickable; everything else is plain text
   const text = (t) => esc(t).replace(/(https?:\/\/[^\s<]+)/g, '<a href="$1" target="_blank" rel="noopener">$1</a>');
   const compose = (form, placeholder, extra) => '<form class="compose" data-form="' + form + '">' + (extra || '') + '<textarea class="input" name="text" rows="2" maxlength="2000" placeholder="' + esc(placeholder) + '" aria-label="' + esc(placeholder) + '" required></textarea>' +
@@ -38,10 +40,9 @@
     const open = st.replyTo || '';
     html += '<div class="card" style="margin-top:12px">' + m.board.map(p => {
       const isNew = p.at > (m.boardRead || 0) && p.by !== st.me.id;
-      return '<div class="post"><div class="who">' + face(p.team) + '<div><b>' + who(p.who) + '</b><br>' + esc(APP.ago(p.at)) + (isNew ? ' <span class="unread" aria-label="New"></span>' : '') + del(p) + '</div></div>' +
-        '<p class="txt">' + text(p.text) + '</p>' +
-        ((p.replies || []).length ? '<div class="replies">' + p.replies.map(x => '<div class="reply"><div class="who">' + face(x.team) + '<div><b>' + who(x.who) + '</b> ' + esc(APP.ago(x.at)) + del(x) + '</div></div><p class="txt">' + text(x.text) + '</p></div>').join('') + '</div>' : '') +
-        (open === p.id ? compose('postReply', 'Reply', '<input type="hidden" name="reply" value="' + esc(p.id) + '">') : '<div style="margin-top:8px"><button class="link small" data-act="replyTo" data-id="' + esc(p.id) + '">Reply</button></div>') + '</div>';
+      return '<div class="post">' + head(p, isNew) + '<p class="txt">' + text(p.text) + '</p>' +
+        ((p.replies || []).length ? '<div class="replies">' + p.replies.map(x => '<div class="reply">' + head(x) + '<p class="txt">' + text(x.text) + '</p></div>').join('') + '</div>' : '') +
+        (open === p.id ? compose('postReply', 'Reply', '<input type="hidden" name="reply" value="' + esc(p.id) + '">') : '<div class="post-r"><button class="link small" data-act="replyTo" data-id="' + esc(p.id) + '">Reply</button></div>') + '</div>';
     }).join('') + '</div>';
     return html;
   };
@@ -60,7 +61,7 @@
   APP.views.dmThread = (other) => {
     const list = (st.dms || {})[other], name = other === 'c' ? 'The Commissioner' : APP.team(other).name;
     APP.state.title = name;
-    let html = APP.back('#messages/dm', 'Direct Messages') + '<div class="tw" style="gap:12px;margin-bottom:14px">' + face(other) + '<div><h1 style="font-size:28px">' + esc(name) + '</h1>' + (other !== 'c' && APP.team(other).manager ? '<p class="lede" style="margin:2px 0 0">' + esc(APP.team(other).manager) + '</p>' : '') + '</div></div>';
+    let html = APP.back('#messages/dm', 'Direct Messages') + APP.head(other !== 'c' ? APP.logo(other, 'md') : '<span class="tl md tlx" aria-hidden="true">C</span>', name, other !== 'c' ? APP.team(other).manager : '');
     html += '<div class="card">';
     if (!list) html += '<div class="loading" style="padding:20px 16px"><span class="spin"></span>Loading…</div>';
     else if (!list.length) html += '<div class="empty"><p class="sub">No messages yet.</p></div>';

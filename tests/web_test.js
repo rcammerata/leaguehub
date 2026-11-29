@@ -66,7 +66,7 @@ const check = async (label, fn) => { try { await fn(); console.log('ok  ' + labe
   await page.reload(); await settle(page);
   await check('a matchup page opens from This Week', async () => {
     await visit(page, '#home', '10-home');
-    await page.click('#main a.mc'); await settle(page);
+    await page.click('#main a.match'); await settle(page);
     const h = await page.evaluate(() => location.hash); assert.match(h, /^#m\//);
     await visit(page, h, '11-matchup');
   });
@@ -75,7 +75,7 @@ const check = async (label, fn) => { try { await fn(); console.log('ok  ' + labe
   // ---- Buttons
   await check('player card opens from a matchup', async () => {
     await visit(page, '#home', 'home');
-    await page.click('#main a.mc'); await settle(page);
+    await page.click('#main a.match'); await settle(page);
     await page.click('#main .lr .pl[data-pc]'); await page.waitForSelector('#pcard .pc', { timeout: 5000 });
     await shot(page, '20-card'); await page.keyboard.press('Escape');
     assert.ok(!(await page.$('#pcard .pc')), 'Escape closes the card');
@@ -175,7 +175,7 @@ const check = async (label, fn) => { try { await fn(); console.log('ok  ' + labe
     await p4.route('https://selfhost.test/**', r => r.fulfill({ status: 200, contentType: 'text/html', body: html }));
     await p4.goto('https://selfhost.test/exec'); await p4.waitForSelector('form[data-form="login"]', { timeout: 20000 });
     await p4.fill('[name=login]', 'mgr2'); await p4.fill('[name=password]', 'newpass2'); await p4.click('form[data-form="login"] button');
-    await p4.waitForSelector('#main a.mc', { timeout: 30000 }); await shot(p4, '50-selfhost');
+    await p4.waitForSelector('#main a.match', { timeout: 30000 }); await shot(p4, '50-selfhost');
     assert.ok(await p4.evaluate(() => window.APP.selfHosted), 'it knows it runs inside the Google web app');
     await ctx4.close();
   });

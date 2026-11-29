@@ -17,28 +17,30 @@
     let html = APP.title('Keepers', s.keepers.max ? (s.keepers.max === 1 ? 'Each team keeps 1 player' : 'Each team keeps up to ' + s.keepers.max + ' players') : 'This league doesn’t have keepers');
     if (!k) return html + '<div class="loading"><span class="spin"></span>Loading keepers…</div>';
     if (k.error) return html + '<div class="err">' + esc(k.error) + '</div>';
-    const row = (team, p) => '<tr><td><div class="tw">' + APP.logo(team, 'sm') + '<div><div class="tn">' + esc(APP.team(team).name) + '</div>' + APP.mgr(team) + '</div></div></td><td class="kp">' + (p ? esc(p.n) + ' (' + esc(tag(p)) + ')' : 'None') + '</td><td class="num big">' + (p ? feeText(p) : '–') + '</td></tr>';
-    const table = (rows) => '<div class="card tbl-wrap"><table class="tbl"><thead><tr><th>Team</th><th>Keeper</th><th class="num">' + (s.money.enabled ? 'Fee' : 'Round') + '</th></tr></thead><tbody>' + rows + '</tbody></table></div>';
+    // One row design for every list on this page: the name over a smaller line, and what it costs at the right
+    const fee = (p) => s.money.enabled ? (p.fee ? 'Fee <b>' + APP.money(p.fee) + '</b>' : '<b>Free</b>') : '<b>' + (p.round ? 'Round ' + p.round : 'No Pick') + '</b>';
+    const teamRow = (team, p) => '<div class="kr">' + APP.logo(team, 'sm') + '<div class="who"><div class="tn">' + esc(APP.team(team).name) + '</div>' + (APP.mgr(team) || '<div class="mg">\u00a0</div>') + '</div>' +
+      '<div class="kr-v"><div class="kp">' + (p ? esc(APP.short(p.n, p.pos)) + ' (' + esc(tag(p)) + ')' : 'None') + '</div><div class="kf">' + (p ? fee(p) : '\u00a0') + '</div></div></div>';
+    const list = (rows) => '<div class="card klist">' + rows + '</div>';
     const teams = b.teams.slice().sort((x, y) => x.name.localeCompare(y.name));
-    // Next season's picks
+    // Next season: what each of my players would cost, and my pick once picking is open
     const my = APP.myTeam(), mine = (k.mine || {})[my] || [], picked = ((k.picks || {})[my] || []).map(p => p.id);
     html += APP.section(k.next + ' Keepers', k.open ? 'Pick yours (you can change it until picking closes)' : k.locked ? 'Picking is closed' : 'Picking opens when the ' + k.season + ' season ends');
     if (!k.haveRounds) html += '<div class="notice">This season’s draft rounds aren’t in the app yet, so every player shows as undrafted for now.</div>';
     if (my && mine.length) {
-      html += '<div class="card list">' + mine.map(p => {
+      html += list(mine.map(p => {
         const blocked = s.keepers.noRepeat && p.keptBy === my, on = picked.indexOf(p.id) > -1;
-        return '<label class="item' + (k.open && !blocked ? ' tap' : '') + (on ? ' sel' : '') + '"><span class="slot">' + esc(tag(p)) + '</span><div><div class="tn">' + esc(p.n) + '</div><div class="t2">' + esc([APP.pos(p.pos), p.tm].filter(Boolean).join(', ')) + (blocked ? ', you kept him this season' : '') + '</div></div>' +
-          '<div class="val"><b>' + feeText(p) + '</b>' + (k.open ? '<small><input type="checkbox" data-change="keepPick" data-id="' + p.id + '"' + (on ? ' checked' : '') + (blocked ? ' disabled' : '') + ' aria-label="Keep ' + esc(p.n) + '" style="width:20px;height:20px;accent-color:var(--gold)"></small>' : '') + '</div></label>';
-      }).join('') + '</div><p class="sub">' + esc(tagHelp(s)) + '</p>';
+        return '<label class="kr np' + (k.open ? ' pick' : '') + (on ? ' on' : '') + '"><div class="who"><div class="tn">' + esc(p.n) + ' (' + esc(tag(p)) + ')</div><div class="mg">' + esc([APP.pos(p.pos), p.tm].filter(Boolean).join(', ')) + (blocked ? ', you kept him this season' : '') + '</div></div>' +
+          '<div class="kr-v"><div class="kf">' + fee(p) + '</div></div>' + (k.open ? '<input type="checkbox" data-change="keepPick" data-id="' + p.id + '"' + (on ? ' checked' : '') + (blocked ? ' disabled' : '') + ' aria-label="Keep ' + esc(p.n) + '">' : '') + '</label>';
+      }).join('')) + '<p class="sub" style="margin:8px 0 0">' + esc(tagHelp(s)) + '</p>';
     } else if (my) html += '<div class="card empty"><p class="sub">Nobody on your roster right now.</p></div>';
-    if (!k.hidden && Object.keys(k.picks || {}).length) html += APP.section('Everyone’s ' + k.next + ' Keepers', '', 'h3') + table(teams.map(t => { const list = (k.picks || {})[t.id] || []; return list.length ? list.map(p => row(t.id, p)).join('') : row(t.id, null); }).join(''));
-    else if (k.hidden && k.open) html += '<p class="sub">Everyone’s keepers show here once picking closes.</p>';
+    if (!k.hidden && Object.keys(k.picks || {}).length) html += APP.section('Everyone’s ' + k.next + ' Keepers', '', 'h3') + list(teams.map(t => { const got = (k.picks || {})[t.id] || []; return got.length ? got.map(p => teamRow(t.id, p)).join('') : teamRow(t.id, null); }).join(''));
+    else if (k.hidden && k.open) html += '<p class="sub" style="margin:8px 0 0">Everyone’s keepers show here once picking closes.</p>';
     if (APP.isCommish()) html += '<div class="btns">' + (k.locked ? '<button class="btn" data-act="keepLock" data-v="0">Open Keeper Picks Again</button>' : '<button class="btn" data-act="keepLock" data-v="1">Close Keeper Picks</button>') + '<button class="btn" data-act="keepSet">Set a Team’s Keeper</button></div>';
     // This season's keepers (from the draft)
     if ((k.current || []).length || k.haveRounds) {
-      html += APP.section(k.season + ' Keepers', 'From this season’s draft');
       const byTeam = {}; (k.current || []).forEach(x => { (byTeam[x.team] = byTeam[x.team] || []).push(x.player); });
-      html += table(teams.map(t => (byTeam[t.id] || [null]).map(p => row(t.id, p)).join('')).join(''));
+      html += APP.section(k.season + ' Keepers', 'From this season’s draft') + list(teams.map(t => (byTeam[t.id] || [null]).map(p => teamRow(t.id, p)).join('')).join(''));
     }
     return html;
   };

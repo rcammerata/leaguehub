@@ -15,12 +15,12 @@
     if (sec && APP.views['c_' + sec]) return APP.views['c_' + sec]();
     const item = (go, title, sub) => '<a class="item two" href="' + (go.charAt(0) === '#' ? go : '#commish/' + go) + '"><div><div class="tn">' + U.esc(title) + '</div><div class="t2">' + U.esc(sub) + '</div></div>' + APP.icon('chev', 'go') + '</a>';
     return APP.title('Commissioner Tools', 'Everything about how ' + s.league.name + ' works') +
-      APP.section('League Settings') + '<div class="card list">' + S.SECTIONS.map(x => item(x.id, x.title, x.help || '')).join('') + '</div>' +
-      APP.section('People and Teams') + '<div class="card list">' + item('share', 'Share the App', 'Your league’s link, and a short one') + item('teams', 'Teams & Divisions', 'Names, logos, and divisions') + item('managers', 'Managers', 'Invite links, logins, and passwords') + '</div>' +
-      APP.section('Tools') + '<div class="card list">' + item('moves', 'Fix a Roster or Lineup', 'Add or drop for any team, change a lineup, or undo a move') + item('process', 'Waivers & Trades', 'Process claims now, or approve trades') +
+      APP.section('League Settings') + '<div class="card list says">' + S.SECTIONS.map(x => item(x.id, x.title, x.help || '')).join('') + '</div>' +
+      APP.section('People and Teams') + '<div class="card list says">' + item('share', 'Share the App', 'Your league’s link, and a short one') + item('teams', 'Teams & Divisions', 'Names, logos, and divisions') + item('managers', 'Managers', 'Invite links, logins, and passwords') + '</div>' +
+      APP.section('Tools') + '<div class="card list says">' + item('moves', 'Fix a Roster or Lineup', 'Add or drop for any team, change a lineup, or undo a move') + item('process', 'Waivers & Trades', 'Process claims now, or approve trades') +
       item('games', 'Schedule & Scores', 'Make a new schedule, or re-score a week') + (s.money.enabled ? item('payments', 'Payments', 'Record who has paid') : '') + item('announce', 'Message Everyone', 'Sends to each person’s email or phone, whichever they picked') +
       item('#history', 'League History', 'Add or fix past seasons') + (s.keepers.max ? item('#keepers', 'Keepers', 'See everyone’s picks, set a team’s keeper, or close picking') : '') + item('season', 'Start the Next Season', 'After the season ends, save it and get ready for the draft') + '</div>' +
-      APP.section('Data') + '<div class="card list">' + item('espn', 'ESPN', 'Import an ESPN league, or copy one for a trial run') + item('status', 'App Status', 'Last update, emails left today, and the app version') + '</div>';
+      APP.section('Data') + '<div class="card list says">' + item('espn', 'ESPN', 'Import an ESPN league, or copy one for a trial run') + item('status', 'App Status', 'Last update, emails left today, and the app version') + '</div>';
   };
 
   // ---- A settings section, drawn from the settings list
@@ -112,7 +112,10 @@
   };
   APP.forms.teams = (f) => {
     const b = APP.state.boot, names = String(f.divs.value).split(',').map(x => x.trim()).filter(Boolean);
-    const divs = names.map((n, i) => { const old = (b.divisions || []).filter(d => d.name === n)[0]; return { id: old ? old.id : 'd' + (i + 1), name: n }; });
+    // a division keeps its id (and its teams) by its name, whatever the capitals or spaces at the ends; the Google side
+    // works out the rest (a renamed division keeps its place, a new one gets a new id)
+    const norm = (x) => String(x || '').trim().toLowerCase();
+    const divs = names.map(n => { const old = (b.divisions || []).filter(d => norm(d.name) === norm(n))[0]; return old ? { id: old.id, name: n } : { name: n }; });
     const teams = b.teams.map(t => ({ id: t.id, name: f['name_' + t.id].value, abbrev: f['abbrev_' + t.id].value, division: f['div_' + t.id] ? f['div_' + t.id].value : t.division }));
     APP.run(f.querySelector('button[type=submit]'), 'teams', { divisions: divs, teams }, 'Saved.');
   };
@@ -122,7 +125,7 @@
   APP.views.c_managers = () => {
     if (!st.users) { APP.api('users').then(r => { st.users = r; APP.render(); }).catch(e => APP.toast(e.message)); return APP.back('#commish', 'Commissioner Tools') + APP.title('Managers') + '<div class="loading"><span class="spin"></span>Loading managers…</div>'; }
     const b = APP.state.boot, users = st.users.users;
-    return APP.back('#commish', 'Commissioner Tools') + APP.title('Managers', 'Send each manager an invite link, or make a login for them') + '<div class="card list">' +
+    return APP.back('#commish', 'Commissioner Tools') + APP.title('Managers', 'Send each manager an invite link, or make a login for them') + '<div class="card list cmg-list">' +
       b.teams.map(t => { const us = users.filter(u => u.teams.indexOf(t.id) > -1);
         return '<div class="cmg"><div class="cmg-t">' + APP.logo(t.id, 'sm') + '<b class="tn">' + U.esc(t.name) + '</b><span class="cmg-b"><button class="btn sm" data-act="cInvite" data-team="' + t.id + '">Invite Link</button><button class="btn sm" data-act="cAddUser" data-team="' + t.id + '">Make a Login</button></span></div>' +
           (us.length ? us.map(u => '<div class="cmg-u"><span class="tn">' + U.esc(u.name) + ' <span class="muted">(' + U.esc(u.username) + (u.role === 'commish' ? ', commissioner' : '') + ')</span></span><span class="cmg-b"><button class="btn sm" data-act="cTemp" data-id="' + u.id + '">Temporary Password</button>' + (u.role !== 'commish' ? '<button class="btn sm" data-act="cRemove" data-id="' + u.id + '">Remove</button>' : '') + '</span></div>').join('') : '<div class="cmg-u muted">No manager yet</div>') + '</div>'; }).join('') + '</div>';

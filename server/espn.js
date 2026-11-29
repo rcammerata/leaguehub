@@ -166,6 +166,35 @@
     if (changed) { league.logoV = Date.now(); LH.api.changed(); }
     return changed;
   };
+  // Teams left without a division take their ESPN division. Each ESPN division is matched to one of this league's
+  // through the teams that still have one; when one ESPN division and one division here are left over, they pair up.
+  // (Run once: an older Teams & Divisions screen could leave a whole division's teams without one.)
+  LH.mirror.divisions = (league, espnTeams, map, log, now) => {
+    const divs = league.divisions || [], valid = {}, votes = {}, lost = [];
+    divs.forEach(d => { valid[d.id] = 1; });
+    if (!divs.length) return false;
+    espnTeams.forEach(t => {
+      const cur = league.teams.filter(x => x.id === map[t.id])[0];
+      if (!cur || t.divisionId == null) return;
+      const e = String(t.divisionId);
+      if (cur.division && valid[cur.division]) { votes[e] = votes[e] || {}; votes[e][cur.division] = (votes[e][cur.division] || 0) + 1; }
+      else lost.push([cur, e]);
+    });
+    if (!lost.length) return false;
+    const to = {}, taken = {};
+    Object.keys(votes).forEach(e => { const best = Object.keys(votes[e]).sort((x, y) => votes[e][y] - votes[e][x])[0]; to[e] = best; taken[best] = 1; });
+    const espnLeft = lost.map(x => x[1]).filter((e, i, list) => to[e] == null && list.indexOf(e) === i), hereLeft = divs.filter(d => !taken[d.id]);
+    if (espnLeft.length === 1 && hereLeft.length === 1) to[espnLeft[0]] = hereLeft[0].id;
+    let changed = false;
+    lost.forEach(x => {
+      const id = to[x[1]] || (valid['d' + x[1]] && !taken['d' + x[1]] ? 'd' + x[1] : '');
+      if (!id) return;
+      x[0].division = id; changed = true;
+      log.push({ at: now, team: x[0].id, kind: 'team', text: 'Back in the ' + (divs.filter(d => d.id === id)[0] || {}).name + ' division (from ESPN)' });
+    });
+    if (changed) LH.api.changed();
+    return changed;
+  };
   LH.mirror.run = (force, clk) => {
     const now = Date.now();
     if (!force && !LH.mirror.due(now, clk)) return '';
@@ -177,7 +206,10 @@
       G.rollover(league, st, sd, clk);
       const map = (league.espn || {}).teams || {}, log = [], tname = (id) => (league.teams.filter(t => t.id === id)[0] || {}).name || id;
       // 0. Team names and logos follow ESPN (managers change them any time)
-      if (LH.mirror.teams(league, d.teams || [], map, log, clk.now)) ST.put('league', league);
+      let teamsChanged = LH.mirror.teams(league, d.teams || [], map, log, clk.now);
+      const props = PropertiesService.getScriptProperties();
+      if (!props.getProperty('LH_FIX_DIVISIONS_1')) { if (LH.mirror.divisions(league, d.teams || [], map, log, clk.now)) teamsChanged = true; props.setProperty('LH_FIX_DIVISIONS_1', '1'); }
+      if (teamsChanged) ST.put('league', league);
       const espnRoster = {};
       (d.teams || []).forEach(t => { espnRoster[map[t.id]] = ((t.roster || {}).entries || []).map(e => ({ id: Number(e.playerId), slot: (S.SLOT_BY_ESPN[e.lineupSlotId] || { key: 'BN' }).key })); });
       const ctx = (who) => G.ctx(league, st, clk, 'mirror:' + who);

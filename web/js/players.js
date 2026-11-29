@@ -17,7 +17,7 @@
         p.status === 'waivers' ? '<button class="btn sm" data-act="addStart" data-id="' + p.id + '">Claim</button>' : '<span class="small muted">' + esc(owner) + '</span>';
       const g = p.game ? (p.game.home ? 'vs ' : '@') + p.game.opp + ' ' + U.when(p.game.at) : 'Bye';
       return '<div class="item two"><div class="tap" data-act="pcard" data-id="' + p.id + '" style="cursor:pointer;min-width:0"><div class="tn">' + esc(p.n) + APP.injTag(p.inj) + '</div>' +
-        '<div class="t2">' + esc(APP.pos(p.pos) + ', ' + p.tm + ', ' + g) + '</div><div class="t3">Projected ' + APP.pts(p.proj) + ', ' + p.own + '% rostered' + (p.status === 'waivers' && p.until ? ', on waivers until ' + esc(U.when(p.until)) : '') + '</div></div>' + status + '</div>';
+        '<div class="t2">' + esc(APP.pos(p.pos) + ', ' + p.tm + ' ' + g) + '</div><div class="t3">Projected ' + APP.pts(p.proj) + ', ' + p.own + '% rostered' + (p.status === 'waivers' && p.until ? ', on waivers until ' + esc(U.when(p.until)) : '') + '</div></div>' + status + '</div>';
     }).join('');
     return APP.title('Players', APP.onEspn() ? '' : 'Add free agents now, and claim players on waivers') + (APP.onEspn() ? APP.espnNote('add and drop players') : '') +
       '<form data-form="psearch" class="search"><input class="input" name="q" type="search" placeholder="Search by name" aria-label="Search by name" value="' + esc(f.q) + '" autocomplete="off" enterkeyhint="search"></form>' +

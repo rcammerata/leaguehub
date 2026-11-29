@@ -241,19 +241,23 @@
     const w = document.querySelector('.wordmark'); if (!w || !w.firstChild) return;
     const full = w.getAttribute('data-full') || '', short = w.getAttribute('data-short') || full;
     w.firstChild.nodeValue = full; w.style.fontSize = ''; w.style.fontStretch = '';
-    const fits = () => w.scrollWidth <= w.clientWidth + 1;
+    // measured exactly: a name that's part of a pixel too wide already loses its last letters to "..."
+    const fits = () => { const r = document.createRange(); r.selectNodeContents(w.firstChild); return r.getBoundingClientRect().width <= w.getBoundingClientRect().width + 0.05; };
     if (fits()) return;
     let stretch = 125, size = parseFloat(getComputedStyle(w).fontSize);
-    while (!fits() && stretch > 88) { stretch -= 6; w.style.fontStretch = stretch + '%'; }
+    while (!fits() && stretch > 80) { stretch -= 3; w.style.fontStretch = stretch + '%'; }
     while (!fits() && size > 14) { size -= 0.5; w.style.fontSize = size + 'px'; }
     if (!fits() && short !== full) { w.firstChild.nodeValue = short; w.style.fontSize = ''; w.style.fontStretch = ''; }
   };
   window.addEventListener('resize', () => { clearTimeout(APP._fitB); APP._fitB = setTimeout(APP.fitBrand, 120); });
-  // A page's title with its note beside it, and a section heading with its note beside it
+  // A page's title with its note under it, and a section heading with its note under it (a list of notes is a line each)
   // A list in plain English, with the Oxford comma: "a", "a and b", "a, b, and c"
   APP.and = (list) => { const a = (list || []).filter(Boolean).map(String); return a.length < 3 ? a.join(' and ') : a.slice(0, -1).join(', ') + ', and ' + a[a.length - 1]; };
-  APP.title = (h, note) => '<div class="ph"><h1>' + U.esc(h) + '</h1>' + (note ? '<span class="lede">' + U.esc(note) + '</span>' : '') + '</div>';
-  APP.section = (h, note, tag) => '<div class="sh"><' + (tag || 'h2') + '>' + U.esc(h) + '</' + (tag || 'h2') + '>' + (note ? '<span class="lede">' + U.esc(note) + '</span>' : '') + '</div>';
+  const notes = (note) => { const n = [].concat(note || []).filter(Boolean).map(U.esc).join('<br>'); return n ? '<p class="lede">' + n + '</p>' : ''; };
+  APP.title = (h, note) => '<div class="ph"><h1>' + U.esc(h) + '</h1>' + notes(note) + '</div>';
+  // A team's own page starts with its logo beside its name, with a note under the name
+  APP.head = (logo, h, note) => '<div class="tw th">' + logo + '<div><h1>' + U.esc(h) + '</h1>' + notes(note) + '</div></div>';
+  APP.section = (h, note, tag) => '<div class="sh"><' + (tag || 'h2') + (tag === 'h3' ? ' class="subhead"' : '') + '>' + U.esc(h) + '</' + (tag || 'h2') + '>' + notes(note) + '</div>';
 
   // ---- Clicks: data-go="#page" moves, data-act="name" runs APP.actions[name](element)
   document.addEventListener('click', (e) => {

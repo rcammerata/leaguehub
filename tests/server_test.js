@@ -146,6 +146,29 @@ check('messages: nobody else sees a direct message, and the snapshot has no mess
   assert.match(tryCall('msgDelete', { t: t4, id: call('msgs', { t: T }).board[0].id }).error, /your own/);
   call('msgDelete', { t: T, id: call('msgs', { t: T }).board[0].id }); assert.strictEqual(call('msgs', { t: T }).board.length, 0);
 });
+// ---- Teams & Divisions
+check('divisions: saving the list again, renaming one, or adding one never takes a team out of its division', () => {
+  // as an ESPN import can leave it: a name with a space at the end
+  LH.store.locked(() => { const lg = LH.league.load(); lg.divisions = [{ id: 'd0', name: 'East' }, { id: 'd1', name: 'West ' }]; lg.teams.forEach((t, i) => { t.division = i < 6 ? 'd0' : 'd1'; }); LH.store.put('league', lg); });
+  // what the older screen sent: a new id for "West" (the names didn't match exactly), and the teams still in the old one
+  call('teams', { t: T, divisions: [{ id: 'd0', name: 'East' }, { id: 'd2', name: 'West' }], teams: LH.league.load().teams.map(t => ({ id: t.id, division: t.division })) });
+  let lg = LH.league.load();
+  assert.deepStrictEqual(lg.divisions, [{ id: 'd0', name: 'East' }, { id: 'd1', name: 'West' }]);
+  assert.strictEqual(lg.teams.filter(t => t.division === 'd1').length, 6, 'the six teams are still in West');
+  // renamed in place
+  call('teams', { t: T, divisions: [{ name: 'East' }, { name: 'Wild West' }] });
+  lg = LH.league.load(); assert.deepStrictEqual(lg.divisions.map(d => d.id), ['d0', 'd1']); assert.strictEqual(lg.teams.filter(t => t.division === 'd1').length, 6);
+  // a third one is new, and a team can't be put in a division that doesn't exist
+  call('teams', { t: T, divisions: [{ name: 'East' }, { name: 'Wild West' }, { name: 'North' }], teams: [{ id: lg.teams[0].id, division: 'nope' }] });
+  lg = LH.league.load(); assert.strictEqual(lg.divisions.length, 3); assert.strictEqual(new Set(lg.divisions.map(d => d.id)).size, 3);
+  assert.strictEqual(lg.teams[0].division, 'd0', 'a division that doesn’t exist is ignored');
+  // moving a team works; a removed division's teams have none
+  call('teams', { t: T, teams: [{ id: lg.teams[0].id, division: 'd1' }] }); assert.strictEqual(LH.league.load().teams[0].division, 'd1');
+  call('teams', { t: T, divisions: [{ name: 'East' }] });
+  lg = LH.league.load(); assert.strictEqual(lg.teams.filter(t => t.division === 'd0').length, 5); assert.strictEqual(lg.teams.filter(t => !t.division).length, 7);
+  call('teams', { t: T, divisions: [] }); assert.strictEqual(LH.league.load().teams.filter(t => t.division).length, 0);
+});
+
 // ---- League History
 check('history: the edition’s past seasons are added once, and the commissioner can add and remove one', () => {
   const lg0 = LH.league.load(), clk = LH.league.clock(lg0, Date.now());

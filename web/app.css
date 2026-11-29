@@ -484,8 +484,6 @@ select.input{appearance:auto}
 /* Messages */
 .post{padding:12px 14px;border-bottom:1px solid var(--line)}
 .post:last-child{border-bottom:0}
-.post .who{display:flex;gap:8px;align-items:center;font-size:13px;color:var(--muted)}
-.post .who b{color:var(--text);font-size:14px}
 .post .txt{margin:6px 0 0;font-size:15px;white-space:pre-wrap;overflow-wrap:anywhere}
 .post .replies{margin:10px 0 0 14px;padding-left:12px;border-left:2px solid var(--line);display:grid;gap:8px}
 .post .reply .txt{font-size:14.5px;margin-top:3px}
@@ -548,282 +546,198 @@ code{font-family:ui-monospace,Menlo,monospace;font-size:.95em;background:var(--p
 .status,.refresh{flex:none}
 .tbl tr.tap{cursor:pointer}
 .tbl tr.tap:hover td{background:var(--panel2)}
-/* ===== Compact layout: more on each screen, and every card in a list the same size ===== */
-:root{--tabbar-h:56px}
-body{font-size:15px;line-height:1.4}
-.top{padding:calc(env(safe-area-inset-top,0px) + 8px) 12px 8px}
-.top-in{gap:10px}
-.brand{gap:8px;flex:1 1 auto}
-.brand svg,.brand img.lg{width:28px;height:28px}
-.wordmark{font-size:17px;min-width:0;overflow:hidden;text-overflow:ellipsis}
-.wordmark span{font-size:11px;margin-top:2px}
-.status{flex:none}
-.status b{font-size:17px}
-.status small{font-size:11px}
-.refresh{flex:none;width:32px;height:32px}
-.refresh svg{width:16px;height:16px;display:block}
-.tabbar a{gap:2px;font-size:10.5px}
-.tabbar svg{width:21px;height:21px}
-main{padding:12px 12px 0}
-.banner{margin:10px auto 0;padding:0 12px}
-.banner p{padding:8px 12px;font-size:13px}
-h1{font-size:32px}
-h2{font-size:17px;margin:22px 0 8px}
-.lede{font-size:14px;margin:2px 0 10px}
-h2 + .lede{margin-top:-4px}
-/* A page title with its note beside it, and a section heading with its note beside it */
-.ph{display:flex;align-items:baseline;flex-wrap:wrap;column-gap:10px;row-gap:2px;margin:0 0 12px}
-.ph h1{margin:0}
-.ph .lede{margin:0}
-.sh{display:flex;align-items:baseline;flex-wrap:wrap;column-gap:8px;row-gap:0;margin:20px 0 8px}
+/* ===== SHARED LAYOUT START (the same in the league's site and in the app: change both together) =====
+   One set of sizes for every page. A page is its title with the note under it, then the selectors side by side, then
+   the cards. Every team or player is a row built the same way: a logo (or a lineup spot), the name over a smaller
+   line, and the numbers at the right. When a list's longest name doesn't fit, all of that list's names get narrower
+   letters together, so rows and cards never change size and never look different from each other. */
+:root{--tabbar-h:60px}
+body{line-height:1.4}
+.top{padding:calc(env(safe-area-inset-top,0px) + 9px) 14px 9px}
+.top-in{gap:12px}
+.brand{flex:0 1 auto;min-width:0}
+.wordmark{min-width:0;overflow:hidden;font-size:18px}
+.status{flex:none;min-width:100px}
+.status b{font-size:19px}
+.refresh{flex:none;width:34px;height:34px}
+.refresh svg{display:block}
+main{padding:14px 14px 0}
+.banner{padding:0 14px}
+h1{font-size:38px}
+h2{font-size:19px;margin:24px 0 10px}
+.lede{font-size:14.5px;line-height:1.35;margin:3px 0 12px}
+h2 + .lede{margin-top:-7px}
+/* A page's title with its note under it, and a section heading with its note under it */
+.ph{margin:0 0 12px}
+.ph .lede{margin:3px 0 0}
+.sh{margin:22px 0 9px}
 .sh h2,.sh h3{margin:0}
-.sh .lede{margin:0;font-size:13px}
-.card{border-radius:12px}
-.back{margin:0 0 8px;font-size:13.5px}
-/* Top Scores: one line per team */
-.tk{display:flex;align-items:baseline;gap:6px;padding:9px 14px}
-.tk-r,.tk-n{font-size:14px}
-.tk-s{margin:0;font-size:13px}
-/* Matchups: both teams side by side, every card the same height */
-.matches{gap:8px}
-.mc{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1fr);position:relative;overflow:hidden;padding:9px 10px 9px 15px;text-decoration:none;color:inherit;-webkit-tap-highlight-color:transparent;transition:border-color .15s}
-.mc::before{content:"";position:absolute;left:0;top:0;bottom:0;width:5px;background:var(--mc,var(--line))}
-.mc::after{content:"";position:absolute;left:calc(50% + 2.5px);top:10px;bottom:10px;width:1px;background:var(--line)}
-a.mc:hover{border-color:var(--muted)}
-a.mc:active{transform:scale(.995)}
-.mc-k{grid-column:1/3;font-size:11px;font-weight:700;color:var(--muted);text-align:center;margin:-1px 0 5px}
-.mt{display:grid;align-items:center;column-gap:7px;min-width:0}
-.mt.L{grid-template-columns:28px minmax(0,1fr) auto;padding-right:9px}
-.mt.R{grid-template-columns:auto minmax(0,1fr) 28px;padding-left:9px;text-align:right}
-.mt .tl{width:28px;height:28px;border-radius:7px}
-.mt .tlx{font-size:10.5px}
-.mt-i{min-width:0}
-.mt-i > div{white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
-.mt-n{font-weight:700;font-size:14px;line-height:17px}
-.mt-m,.mt-p{font-size:11.5px;line-height:14px;color:var(--muted)}
-.mt-s{font-stretch:62%;font-weight:800;font-size:28px;line-height:1;white-space:nowrap}
-.mt.fav .mt-p,.mt.win .mt-p{color:var(--gold-text);font-weight:700}
-.mt.lose .mt-s,.mt.lose .mt-n{color:var(--muted)}
-.mt.lose .tl{opacity:.7}
-/* A matchup */
-.mh{padding:12px 12px 10px}
-.mh-grid{gap:10px}
-.mh-side .tl{width:32px;height:32px;border-radius:8px;margin-bottom:6px}
-.mh-side .tn,.mh-side .mg{white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
-.mh-side .tn{font-size:15px}
-.mh-score{font-size:38px;margin-top:6px}
-.wp{margin-top:10px}
-.wpl{margin-top:4px;font-size:12px}
-.lineup{margin-top:10px}
-.lr .pl{padding:5px 4px 5px 9px}
-.lr .pl.R{padding:5px 9px 5px 4px}
-.lsec{padding:6px 12px;font-size:12.5px}
-/* Tables and lists */
-.tbl th{padding:8px;font-size:11.5px}
-.tbl td{padding:7px 8px}
-.tbl .rk{font-size:18px;width:28px}
-.tbl .big{font-size:16px}
-.tbl .tn{font-size:14px}
-.tl.sm{width:26px;height:26px;border-radius:7px}
-.tw{gap:8px}
+.sh .lede{margin:2px 0 0;font-size:13.5px}
+.sub.intro{margin:-4px 0 12px;font-size:13.5px;line-height:1.4;max-width:68ch}
+/* Selectors sit side by side on one line (when the line is full, their letters narrow together) */
+.seg{margin:0 0 12px;max-width:100%}
+.seg button{white-space:nowrap}
+.segs{display:flex;gap:6px;margin:0 0 12px;min-width:0}
+.segs .seg{margin:0;flex:0 0 auto}
+.segs.wrap{flex-wrap:wrap}
+.seg + .sh,.segs + .sh{margin-top:4px}
+/* Rows: a logo, the name over a smaller line, numbers at the right */
+.tn{font-size:16px;line-height:20px}
+.mg{font-size:13px;line-height:17px}
+.mg .crown{width:1.85em;height:1.15em;margin-left:.4em;vertical-align:-.15em}
+.tl{width:34px;height:34px}
+.tl.sm{width:30px;height:30px;border-radius:8px}
+.tl.tlx{display:grid;place-items:center}
+.tw{gap:10px}
+.tw > div,.tw > span{min-width:0}
 .tw .tn,.tw .mg{white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
-.tw > div{min-width:0}
-.pr{padding:9px 12px;row-gap:4px;grid-template-columns:28px minmax(0,1fr) auto}
-.pr .rk{font-size:18px}
+.who{min-width:0}
+.who .tn,.who .mg{white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+/* Top Scores: two lines for each team */
+.tk{padding:9px 16px 10px}
+/* A matchup: one team on each line (logo, name over manager, score over Projected or the result) */
+.matches{gap:10px}
+.match{padding:10px 14px 10px 19px}
+.match::before{width:5px}
+.side{grid-template-columns:34px minmax(0,1fr) auto;column-gap:10px;min-height:0}
+.side .pts{text-align:right}
+.side .score{font-size:28px;line-height:28px;grid-row:auto}
+.side .note{font-size:12.5px;line-height:15px;white-space:nowrap}
+.match .vs{height:1px;background:var(--line);margin:6px 0}
+.match .mk{font-size:11.5px;font-weight:700;color:var(--muted);margin:-2px 0 6px}
+/* A matchup's own page: each team's logo beside its score, then its name, its manager and record, and Projected */
+.mh{padding:14px 14px 12px}
+.mh-grid{gap:14px}
+.mh-side{min-width:0}
+.mh-top{display:flex;align-items:center;gap:10px;margin-bottom:6px}
+.mh-side.R .mh-top{flex-direction:row-reverse}
+.mh-side .tl{width:38px;height:38px;border-radius:10px;margin:0}
+.mh-side.R .tl,.mh-side.R .tlx{margin:0}
+.mh-score{font-size:38px;margin:0}
+.mh-side .tn,.mh-side .mg,.mh-side .note{white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.mh-side .note{margin-top:1px;line-height:17px}
+.mh-k{text-align:center;font-size:12px;font-weight:700;color:var(--muted);margin:-2px 0 8px}
+.wp{margin-top:12px}
+/* Tables */
+.tbl th,.tbl td{padding:9px 6px}
+.tbl th:first-child,.tbl td:first-child{padding-left:12px}
+.tbl th:last-child,.tbl td:last-child{padding-right:12px}
+.tbl .rk{font-size:20px;width:44px}
+.tbl .big{font-size:18px}
+.tbl .tn{font-size:16px}
+/* The team's cell takes the room that's left over, so a table is never wider than its card */
+.tbl td.tm{width:100%;max-width:0}
+.tbl td.tm .tn,.tbl td.tm .mg{white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+/* Total Points: the team's row, with its bar under the name */
+.pr{grid-template-columns:24px 30px minmax(0,1fr) auto;column-gap:10px;row-gap:7px;padding:10px 14px}
+.pr-d > summary.pr{grid-template-columns:24px 30px minmax(0,1fr) auto 16px}
+.pr .rk{font-size:20px}
+.pr-t{text-align:right}
 .pr .tot{font-size:19px}
-.pr .pb{font-size:12px}
-.pr-d > summary{grid-template-columns:28px minmax(0,1fr) auto 16px}
-.wkl{padding:0 12px 10px 48px}
-.weeks{grid-template-columns:repeat(auto-fill,minmax(130px,1fr));gap:6px}
-.wk{padding:8px 10px}
-.wk .v{white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
-.pot{padding:12px 14px}
-.pot .big{font-size:40px}
-.pot .parts{margin-top:6px;font-size:13px;gap:4px 14px}
-.person summary{padding:9px 12px}
-.bal b{font-size:17px}
-.payouts{gap:8px}
-.payouts .card{padding:10px 12px}
-.bracket{gap:10px}
-.bteam{padding:5px 7px}
-.bteam .nm{font-size:13.5px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
-.bteam .sc{font-size:17px}
-.st{padding:8px 12px}
-.rules-card{padding:12px 14px}
-.rules{gap:6px;font-size:14.5px}
-.subhead{margin:18px 0 8px}
-.titles{gap:8px}
-.title-card{padding:10px 12px}
-.season{padding:12px 14px}
-.season-head b{font-size:28px}
-.season-cols{gap:12px;margin-top:6px}
+.pr .bar{grid-column:3 / 5;height:5px;display:flex}
+.pr .bar i{border-radius:0}
+.pr .bar i.lv{opacity:.45}
+.pr-d .chev{width:16px;height:16px}
+.wkl{padding:0 14px 12px 48px}
+.wk .v{overflow-wrap:normal;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+/* Money: the pot beside what's in it, and each balance on one line */
+.pot{padding:14px 16px}
+.pot.split{display:grid;grid-template-columns:auto minmax(0,1fr);column-gap:20px;align-items:center}
+.pot.split .big{font-size:42px}
+.pot.split .parts{display:grid;gap:2px;margin:0;font-size:13.5px}
+.pot.split .parts > div{display:flex;justify-content:space-between;gap:10px}
+.person summary{padding:10px 14px;grid-template-columns:minmax(0,1fr) auto 16px}
+.person summary .chev{width:16px;height:16px}
+.bal{display:flex;align-items:baseline;justify-content:flex-end;gap:6px}
+.bal small{font-size:12.5px}
+.bal b{display:inline;font-size:19px}
+.lines{padding:0 14px 12px 54px}
+/* Keepers: a team (or a player) and, at the right, the keeper over the fee */
+.klist{overflow:hidden}
+.kr{display:grid;grid-template-columns:30px minmax(0,1fr) auto;column-gap:10px;align-items:center;padding:9px 14px;border-bottom:1px solid var(--line)}
+.kr:last-child{border-bottom:0}
+.kr-v{text-align:right}
+.kr-v .kp{font-size:15px;line-height:20px;white-space:nowrap}
+.kr-v .kf{font-size:13px;line-height:17px;color:var(--muted);white-space:nowrap}
+.kr-v .kf b{color:var(--text);font-weight:700}
+/* League History: titles as one line for each manager, and each season's two lists side by side */
+.titles-tbl td{white-space:nowrap}
+.titles-tbl .tn{font-size:15px}
+.titles-tbl b{font-stretch:75%;font-weight:800;font-size:18px}
+.titles-tbl .yrs{font-size:13px;color:var(--muted)}
+.titles-tbl .none{color:var(--faint)}
+.season-cols{grid-template-columns:minmax(0,1fr) minmax(0,1fr)}
+/* "Nothing here yet" is the same box wherever it shows */
 .empty{padding:14px}
-.links{margin-top:12px}
+.empty p{margin:0 0 3px;font-size:15px}
+.empty p:last-child{margin:0}
+.empty .sub{font-size:14.5px}
+/* Playoffs */
+.bracket{grid-auto-columns:minmax(264px,1fr);gap:12px}
+.bteam .nm{overflow-wrap:normal;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
 @media (min-width:760px){
-  main{padding:20px 20px 0}
-  h1{font-size:40px}
-  .matches{grid-template-columns:1fr 1fr}
-  .lr .pl{padding:6px 6px 6px 12px}
-  .lr .pl.R{padding:6px 12px 6px 6px}
+  main{padding:22px 20px 0}
+  h1{font-size:48px}
 }
 @media (max-width:420px){
   .wordmark{font-size:16px}
-  .mt-s{font-size:26px}
+  .season-cols{grid-template-columns:minmax(0,1fr) minmax(0,1fr);gap:12px}
 }
-/* The app's own pieces, compact */
+/* ===== SHARED LAYOUT END ===== */
+/* ===== The app's own pieces, at the same sizes ===== */
 .refresh.busy svg{animation:spin .9s linear infinite}
-.item{min-height:44px;padding:8px 12px;gap:8px 10px}
-.item .tn{font-size:14.5px}
-.item .t2{font-size:12.5px}
-.item .t3{font-size:12px}
-.item .val b{font-size:17px}
+/* Lists (rosters, players, menus) use the same row as everything else */
+.item{min-height:55px;padding:9px 14px}
 .item > div{min-width:0}
-.item .tn,.item .t2{white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
-.slot{min-width:42px;height:26px;font-size:10.5px}
-.tiles{gap:6px;margin:0 0 10px}
-.tile{padding:7px 10px}
-.tile b{font-size:19px}
-.tile small{font-size:11.5px}
-.notice{padding:8px 12px;font-size:13px;margin:0 0 10px}
-.err{padding:8px 12px;font-size:13px;margin:0 0 10px}
-.form{padding:12px 14px}
-.field{margin:0 0 10px}
-.input{padding:8px 10px}
-.btns{margin:10px 0;gap:6px}
-.btn{min-height:34px;padding:6px 13px;font-size:13.5px}
-.btn.sm{min-height:30px;padding:4px 10px;font-size:12.5px}
-.check{font-size:14px;margin:0 0 10px}
-.chips{gap:5px;margin:0 0 10px}
-.chip{padding:5px 11px;font-size:13px}
-.seg{margin:0}
-.seg button{padding:6px 12px;font-size:13.5px}
-.segs{display:flex;flex-wrap:wrap;gap:8px;margin:0 0 10px}
-.post{padding:10px 12px}
-.post .txt{font-size:14.5px}
-.compose{padding:8px 12px}
-.dlg{padding:16px 16px 14px}
-.dlg h2{font-size:18px;margin:0 36px 10px 0}
-.lede.solo{margin:-6px 0 10px}
-.tl.md{width:40px;height:40px;border-radius:10px}
-.th{gap:12px}
-.th h1{font-size:28px}
-@media (min-width:760px){.th h1{font-size:34px}}
-/* Intro paragraph right under a page title */
-.sub.intro{margin:-4px 0 12px;font-size:13.5px;line-height:1.4;max-width:68ch}
-/* Commissioner Tools: teams on one line each, managers with their buttons on the same line */
-.te{display:grid;grid-template-columns:36px minmax(0,1fr) 54px;gap:6px;align-items:center;padding:6px 10px;border-top:1px solid var(--line)}
+.item .tn{font-size:16px}
+.item .tn,.item .t2,.item .t3{white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.item.two{min-height:48px}
+/* ...except a list that says something in a sentence (a menu, what happened): there the words go onto a second line */
+.list.says .item .tn,.list.says .item .t2{white-space:normal;overflow:visible}
+.item.two .faint{font-size:14.5px;color:var(--muted)}
+/* A lineup spot: every one is the same width, so the names line up */
+.slot{width:50px;min-width:50px;padding:0 2px;font-size:11.5px;font-stretch:80%;letter-spacing:.02em}
+/* A team's own page */
+.tl.md{width:42px;height:42px;border-radius:10px}
+.th{gap:12px;margin:0 0 12px}
+.th h1{font-size:30px}
+.th .lede{margin:2px 0 0}
+/* Keepers: a player's row (no logo), with a box to tick while picking is open */
+.kr.np{grid-template-columns:minmax(0,1fr) auto}
+.kr.np.pick{grid-template-columns:minmax(0,1fr) auto 24px;cursor:pointer}
+.kr.np .kf{font-size:14.5px}
+.kr.on{background:var(--panel2)}
+.kr input[type=checkbox]{width:22px;height:22px;margin:0;accent-color:var(--gold)}
+/* Messages: who wrote it is the same row as everywhere else, with Delete at the right */
+.post-h{display:grid;grid-template-columns:30px minmax(0,1fr) auto;column-gap:10px;align-items:center}
+.post .txt{margin:8px 0 0}
+.post-r{margin-top:8px}
+.post .compose{padding:10px 0 0;border-top:0}
+.compose:first-child{border-top:0}
+/* Commissioner Tools: a team's logo, name, and short name on one line (its division too on a wide screen) */
+.te{display:grid;grid-template-columns:38px minmax(0,1fr) 72px;gap:8px;align-items:center;padding:9px 14px;border-top:1px solid var(--line)}
 .te:first-child{border-top:0}
-.te-list.has-div .te{grid-template-columns:36px minmax(0,1fr) 54px 112px}
-.te-h{padding:6px 10px;font-size:11px;font-weight:800;text-transform:uppercase;letter-spacing:.04em;color:var(--muted)}
-.te .input{min-height:36px;padding:6px 7px;font-size:16px;font-stretch:75%}
-.te select.input{padding:6px 2px 6px 5px}
-.te-logo{all:unset;cursor:pointer;display:block;width:36px;height:36px;border-radius:9px}
-.te-logo .tl{width:36px;height:36px}
+.te-h{font-size:12px;font-weight:600;color:var(--muted)}
+.te-h span:nth-child(4){display:none}
+.te .input{min-height:40px;padding:8px 10px}
+.te select{grid-column:2 / 4}
+.te-logo{all:unset;cursor:pointer;display:block;width:38px;height:38px;border-radius:10px}
+.te-logo .tl{display:block;width:38px;height:38px;border-radius:10px}
 .te-logo:focus-visible{outline:2px solid var(--gold);outline-offset:2px}
-.te-logo .tl{display:block}
-.cmg{padding:6px 12px;border-top:1px solid var(--line)}
+/* ...and each team's managers, with their buttons */
+.cmg{padding:10px 14px;border-top:1px solid var(--line)}
 .cmg:first-child{border-top:0}
-.cmg-t,.cmg-u{display:flex;align-items:center;gap:8px;min-width:0}
+.cmg-t,.cmg-u{display:flex;align-items:center;gap:10px;min-width:0;flex-wrap:wrap}
 .cmg-t .tn,.cmg-u .tn{flex:1;min-width:0;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
-.cmg-u{padding:2px 0 0 36px;font-size:13px;min-height:22px}
+.cmg-u{padding:6px 0 0 40px;font-size:14px}
+.cmg-u .tn{font-size:14px;font-weight:500}
 .cmg-b{display:flex;gap:6px;flex-shrink:0}
-@media (min-width:760px){.te-list.has-div .te{grid-template-columns:40px minmax(0,1fr) 72px 180px}}
-@media (max-width:420px){.cmg-t{flex-wrap:wrap}.cmg-t .cmg-b{width:100%;padding-left:36px}.cmg-u{flex-wrap:wrap}.cmg-u .cmg-b{width:100%}}
-/* Every matchup card exactly the same height, whatever is in it */
-.mt-n{height:17px}
-.mt-m,.mt-p{height:14px}
-.mt-m .crown{width:19px;height:12px;vertical-align:-1px}
-/* The header's status keeps one width, so the name beside it never shifts */
-.status{min-width:98px}
-/* A team's half of a matchup card: the name gets the whole width on top, and the score sits beside the manager
-   and the Projected line, so long names fit without making any card bigger */
-.mt{grid-template-rows:17px 14px 14px;row-gap:0}
-.mt .tl{grid-row:1 / 4;align-self:center}
-.mt.L .tl{grid-column:1}
-.mt.R .tl{grid-column:3}
-.mt-n,.mt-m,.mt-p{grid-row:1;min-width:0;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
-.mt.L .mt-n{grid-column:2 / 4}
-.mt.R .mt-n{grid-column:1 / 3}
-.mt.L .mt-m,.mt.L .mt-p,.mt.R .mt-m,.mt.R .mt-p{grid-column:2}
-.mt-m{grid-row:2}
-.mt-p{grid-row:3}
-.mt-s{grid-row:2 / 4;align-self:center}
-.mt.L .mt-s{grid-column:3}
-.mt.R .mt-s{grid-column:1}
-/* Tighter lists: names, managers, and numbers on fewer, shorter lines */
-.sh{margin:16px 0 8px}
-.tn{font-size:15px;line-height:18px}
-.mg{font-size:12.5px;line-height:16px}
-.tbl td{padding:5px 8px}
-.tbl .tn{font-size:14px;line-height:17px}
-.seg button{padding:5px 12px;font-size:13.5px}
-.rules{gap:5px;font-size:14px;line-height:1.35}
-/* Total Points: the bar sits beside each team instead of under it */
-.pr{grid-template-columns:22px 26px minmax(0,1fr) minmax(44px,20%) 62px;column-gap:8px;padding:6px 12px}
-.pr-d > summary.pr{grid-template-columns:22px 26px minmax(0,1fr) minmax(44px,20%) 62px 14px}
-.pr .rk{font-size:17px}
-.pr-i{min-width:0}
-.pr-i .tn,.pr-i .mg{white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
-.pr .bar{grid-column:auto;display:flex;height:6px}
-.pr .bar i{border-radius:0}
-.pr .bar i.lv{opacity:.45}
-.pr-t{text-align:right}
-.pr .tot{font-size:17px}
-.pr .pb{font-size:11.5px;line-height:14px}
-.pr-d .chev{width:14px;height:14px}
-.wkl{padding:0 12px 10px 42px}
-/* Money: the pot beside what's in it, and each balance on one line */
-.pot.split{display:grid;grid-template-columns:auto minmax(0,1fr);column-gap:18px;align-items:center}
-.pot.split .big{font-size:34px}
-.pot.split .parts{display:grid;gap:1px;margin:0;font-size:12.5px}
-.pot.split .parts > div{display:flex;justify-content:space-between;gap:10px}
-.person summary{padding:7px 12px;grid-template-columns:minmax(0,1fr) auto 14px}
-.person summary .chev{width:14px;height:14px}
-.bal{display:flex;align-items:baseline;justify-content:flex-end;gap:5px}
-.bal small{font-size:11.5px}
-.bal b{display:inline;font-size:16px}
-.lines{padding:0 12px 10px 46px;gap:2px}
-.lines div{font-size:13px}
-/* A matchup's header laid out like its card: both teams side by side, the score beside the manager and Projected */
-.mh-grid{grid-template-columns:minmax(0,1fr) minmax(0,1fr);gap:0;position:relative}
-.mh-grid::after{content:"";position:absolute;left:50%;top:2px;bottom:2px;width:1px;background:var(--line)}
-.mh-side{display:grid;grid-template-rows:19px 15px 15px;column-gap:8px;align-items:center;min-width:0}
-.mh-side.L{grid-template-columns:34px minmax(0,1fr) auto;padding-right:10px}
-.mh-side.R{grid-template-columns:auto minmax(0,1fr) 34px;padding-left:10px;text-align:right}
-.mh-side .tl{grid-row:1 / 4;width:34px;height:34px;margin:0;border-radius:9px}
-.mh-side.L .tl{grid-column:1}
-.mh-side.R .tl,.mh-side.R .tlx{grid-column:3;margin:0}
-.mh-side .tn{grid-row:1;font-size:15px;line-height:19px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
-.mh-side.L .tn{grid-column:2 / 4}
-.mh-side.R .tn{grid-column:1 / 3}
-.mh-side .mg,.mh-side .note{grid-column:2;font-size:12px;line-height:15px;margin:0;min-width:0;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
-.mh-side .mg{grid-row:2}
-.mh-side .note{grid-row:3}
-.mh-score{grid-row:2 / 4;margin:0;font-size:32px;line-height:1;align-self:center}
-.mh-side.L .mh-score{grid-column:3}
-.mh-side.R .mh-score{grid-column:1}
-.wp{margin-top:10px;gap:8px}
-.wp b{font-size:15px}
-.wpbar{height:6px}
-.wpl{margin-top:3px;font-size:11.5px}
-/* (".mt" is also the app's spacing class; inside a matchup card it's a team's half, with no extra space) */
-.mc .mt{margin-top:0}
-.tl.tlx{display:grid;place-items:center}
-/* The matchup header: the name on top, the manager and record beside the score; each team's Projected sits under the bar */
-.mh-side{grid-template-rows:19px 32px}
-.mh-side .tl{grid-row:1 / 3}
-.mh-side .mg{grid-row:2;align-self:center}
-.mh-score{grid-row:2}
-.mh-k{text-align:center;font-size:11.5px;font-weight:700;color:var(--muted);margin:-2px 0 6px}
-.mh-notes{display:grid;grid-template-columns:minmax(0,1fr) auto minmax(0,1fr);column-gap:8px;align-items:baseline;margin-top:4px;font-size:12px;line-height:15px;color:var(--muted)}
-.mh-notes span{min-width:0;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
-.mh-notes span:last-child{text-align:right}
-.mh-notes .mid{text-align:center;font-size:11.5px;min-width:max-content}
-.mh-notes .fav,.mh-notes .win{color:var(--gold-text);font-weight:800}
-@media (max-width:400px){.mh-score{font-size:28px}}
-/* The manager and the record on their own lines beside the score */
-.mh-side{grid-template-rows:19px 16px 16px}
-.mh-side .tl{grid-row:1 / 4}
-.mh-side .mg{grid-row:2;line-height:16px}
-.mh-side .rec{grid-row:3;grid-column:2;min-width:0;font-size:12px;line-height:16px;color:var(--muted);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
-.mh-score{grid-row:2 / 4}
+.cmg-t .cmg-b{width:100%;padding-left:40px}
+.cmg-u .cmg-b{width:100%}
+@media (min-width:760px){
+  .th h1{font-size:38px}
+  .te-list.has-div .te{grid-template-columns:38px minmax(0,1fr) 84px 200px}
+  .te-list.has-div .te select{grid-column:auto}
+  .te-list.has-div .te-h span:nth-child(4){display:block}
+  .cmg-t .cmg-b,.cmg-u .cmg-b{width:auto;padding-left:0}
+}
