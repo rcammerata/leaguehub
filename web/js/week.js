@@ -63,7 +63,7 @@
   };
   // Each list on the page is fitted on its own: [the list, the lines in it]
   const FIT = [['.matches', '.side .tn'], ['.matches', '.side .mg'], ['.mh', '.mh-side .tn'], ['.mh', '.mh-side .mg'], ['.mh', '.mh-side .note'], ['.tbl', '.tn'], ['.tbl', '.mg'],
-    ['.race-list', '.who .tn'], ['.klist', '.who .tn'], ['.klist', '.who .mg'], ['.people', '.tw .tn'], ['.people', '.tw .mg'], ['.status-list', '.tn'], ['.weeks', '.wk .v'], ['.bracket', '.bteam .nm'],
+    ['.race-list', '.who .tn'], ['.klist', '.who .tn'], ['.klist', '.who .mg'], ['.people', '.tw .tn'], ['.people', '.tw .mg'], ['.status-list', '.tn'], ['.weeks', '.wk .v'], ['.bracket', '.bteam .nm'], ['.seasons', '.season-cols li .t'],
     ['.list:not(.says)', '.item .tn'], ['.list:not(.says)', '.item .t2'], ['.cmg-list', '.tn']];
   // Selectors on one line: when they don't fit, their buttons get less padding, then narrower letters, then smaller
   // ones (all of them together); only if that isn't enough do they go onto a second line

@@ -64,6 +64,29 @@ const check = async (label, fn) => { try { await fn(); console.log('ok  ' + labe
   const routes = ['#home', '#team', '#players', '#standings', '#standings/division', '#points', '#playoffs', '#more', '#trades', '#trades/new/t2', '#draft', '#draft/board', '#league', '#activity', '#money', '#settings', '#install', '#teamview/t2', '#history', '#rules', '#keepers', '#messages', '#messages/dm', '#messages/dm/t2', '#commish/season',
     '#commish', ...LH.settings.SECTIONS.map(x => '#commish/' + x.id), '#commish/teams', '#commish/managers', '#commish/moves', '#commish/process', '#commish/games', '#commish/payments', '#commish/announce', '#commish/espn', '#commish/status'];
   await page.reload(); await settle(page);
+  await check('standings: every team has the same size row, and the Playoff Line is the line between two rows (it adds no space)', async () => {
+    await visit(page, '#standings', '09-standings');
+    const m = await page.evaluate(() => {
+      // the line only shows once games have been played: give the test league some results, and draw again
+      const b = window.APP.state.boot; const keep = JSON.stringify(b.standings);
+      b.standings.forEach((r, i) => { r.w = 4 - (i % 3); r.l = 1 + (i % 3); });
+      window.APP.render();
+      const out = (() => {
+      const cut = document.querySelector('#main tr.cutline'); if (!cut) return null;
+      const rows = [...cut.parentNode.children], k = rows.indexOf(cut), h = (r) => r.getBoundingClientRect().height;
+      const line = cut.querySelector('div').getBoundingClientRect();
+      return { teams: rows.filter(r => r !== cut).map(h), cut: h(cut), gap: rows[k + 1].getBoundingClientRect().top - rows[k - 1].getBoundingClientRect().bottom,
+        off: Math.abs((line.top + line.bottom) / 2 - rows[k + 1].getBoundingClientRect().top), above: getComputedStyle(rows[k - 1].children[0]).borderBottomColor };
+      })();
+      b.standings = JSON.parse(keep); window.APP.render();
+      return out;
+    });
+    assert.ok(m, 'the standings show a Playoff Line');
+    assert.ok(Math.max(...m.teams) - Math.min(...m.teams) <= 1, 'team rows are ' + [...new Set(m.teams.map(x => Math.round(x)))].join(' and ') + 'px tall');
+    assert.ok(m.cut <= 1 && m.gap <= 1, 'the Playoff Line takes ' + m.gap + 'px between the two teams');
+    assert.ok(m.off <= 1.5, 'the Playoff Line is ' + m.off + 'px from the line between the two teams');
+    assert.match(m.above, /rgba\(0, 0, 0, 0\)|transparent/, 'the row above gives up its own line');
+  });
   await check('a matchup page opens from This Week', async () => {
     await visit(page, '#home', '10-home');
     await page.click('#main a.match'); await settle(page);

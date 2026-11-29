@@ -131,7 +131,7 @@
       { key: 'keepers.undraftedRound', label: 'Undrafted keepers count as round', type: 'number', min: 1, max: 30, dflt: 10, when: 'keepers.max>0' },
       { key: 'keepers.noRepeat', label: 'A team can’t keep the same player two years in a row', type: 'toggle', dflt: false, when: 'keepers.max>0', help: 'Another team can still keep him (as if he went in round 1).' }
     ]},
-    { id: 'money', title: 'Money', help: 'Entry fees, pickup and trade fees, prizes, and who has paid', fields: [
+    { id: 'money', title: 'Money', help: 'Fees, prizes, and who has paid', fields: [
       { key: 'money.enabled', label: 'Track money', type: 'toggle', dflt: false },
       { key: 'money.entry', label: 'Entry fee', type: 'money', dflt: 0, when: 'money.enabled=true' },
       { key: 'money.keeperFees', label: 'Keeper fee by last year’s round', type: 'fees', dflt: [], when: 'money.enabled=true', help: 'Round 1 first. A player kept last year counts as round 1.' },

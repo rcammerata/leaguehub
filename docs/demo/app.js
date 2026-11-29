@@ -1,6 +1,6 @@
-/* League Hub app, built 2026-11-29 01:37 */
+/* League Hub app, built 2026-11-29 05:46 */
 ;
-window.LH_CONFIG = {"api":"","product":{"id":"leaguehub","name":"League Hub","shortName":"League Hub","color":"#2f81f7","logo":{"type":"preset","value":"football","color":"#2f81f7"},"marks":{},"defaults":{"brand.color":"#2f81f7","brand.logo":{"type":"preset","value":"football","color":"#2f81f7"}},"appUrl":"","docsUrl":"https://github.com/rcammerata/leaguehub/blob/main/docs/setup.md","history":[],"iconUrl":"https://raw.githubusercontent.com/rcammerata/leaguehub/main/docs/images/icon-192.png","selfHost":true},"version":"2026-11-29 01:37","demo":true};
+window.LH_CONFIG = {"api":"","product":{"id":"leaguehub","name":"League Hub","shortName":"League Hub","color":"#2f81f7","logo":{"type":"preset","value":"football","color":"#2f81f7"},"marks":{},"defaults":{"brand.color":"#2f81f7","brand.logo":{"type":"preset","value":"football","color":"#2f81f7"}},"appUrl":"","docsUrl":"https://github.com/rcammerata/leaguehub/blob/main/docs/setup.md","history":[],"iconUrl":"https://raw.githubusercontent.com/rcammerata/leaguehub/main/docs/images/icon-192.png","selfHost":true},"version":"2026-11-29 05:46","demo":true};
 ;
 /*
  * League engine, part 1: shared helpers.
@@ -352,7 +352,7 @@ window.LH_CONFIG = {"api":"","product":{"id":"leaguehub","name":"League Hub","sh
       { key: 'keepers.undraftedRound', label: 'Undrafted keepers count as round', type: 'number', min: 1, max: 30, dflt: 10, when: 'keepers.max>0' },
       { key: 'keepers.noRepeat', label: 'A team can’t keep the same player two years in a row', type: 'toggle', dflt: false, when: 'keepers.max>0', help: 'Another team can still keep him (as if he went in round 1).' }
     ]},
-    { id: 'money', title: 'Money', help: 'Entry fees, pickup and trade fees, prizes, and who has paid', fields: [
+    { id: 'money', title: 'Money', help: 'Fees, prizes, and who has paid', fields: [
       { key: 'money.enabled', label: 'Track money', type: 'toggle', dflt: false },
       { key: 'money.entry', label: 'Entry fee', type: 'money', dflt: 0, when: 'money.enabled=true' },
       { key: 'money.keeperFees', label: 'Keeper fee by last year’s round', type: 'fees', dflt: [], when: 'money.enabled=true', help: 'Round 1 first. A player kept last year counts as round 1.' },
@@ -1853,7 +1853,19 @@ window.LH_CONFIG = {"api":"","product":{"id":"leaguehub","name":"League Hub","sh
     if (saved && saved.ok) { APP.state.boot = saved; APP.state.me = APP.load('me'); }
     APP.render();
     APP.refresh(true);
-    if ('serviceWorker' in navigator && location.protocol === 'https:' && !APP.selfHosted && !APP.demo) navigator.serviceWorker.register('sw.js').catch(() => {});
+    if ('serviceWorker' in navigator && (location.protocol === 'https:' || window.LH_TEST_SW) && !APP.selfHosted && !APP.demo) {
+      const sw = navigator.serviceWorker, had = !!sw.controller;
+      // A new version of the app shows up the first time it's opened: when it takes over, the page loads again, once
+      // (not while someone is typing or has a box open: then it shows the next time the app is opened)
+      sw.addEventListener('controllerchange', () => {
+        if (!had || APP._swReloaded) return;
+        const el = document.activeElement, typing = el && /^(INPUT|TEXTAREA)$/.test(el.tagName) && (el.value || '').length;
+        if (typing || document.querySelector('.dlg')) return;
+        APP._swReloaded = true; location.reload();
+      });
+      // ...and an app left open on a phone looks for a new version each time it comes back to the front
+      sw.register('sw.js').then(reg => { document.addEventListener('visibilitychange', () => { if (!document.hidden) reg.update().catch(() => {}); }); }).catch(() => {});
+    }
   };
   const once = () => { if (APP._started) return; APP._started = true; APP.start(); };
   document.addEventListener('DOMContentLoaded', once);
@@ -2075,7 +2087,7 @@ window.LH_CONFIG = {"api":"","product":{"id":"leaguehub","name":"League Hub","sh
   };
   // Each list on the page is fitted on its own: [the list, the lines in it]
   const FIT = [['.matches', '.side .tn'], ['.matches', '.side .mg'], ['.mh', '.mh-side .tn'], ['.mh', '.mh-side .mg'], ['.mh', '.mh-side .note'], ['.tbl', '.tn'], ['.tbl', '.mg'],
-    ['.race-list', '.who .tn'], ['.klist', '.who .tn'], ['.klist', '.who .mg'], ['.people', '.tw .tn'], ['.people', '.tw .mg'], ['.status-list', '.tn'], ['.weeks', '.wk .v'], ['.bracket', '.bteam .nm'],
+    ['.race-list', '.who .tn'], ['.klist', '.who .tn'], ['.klist', '.who .mg'], ['.people', '.tw .tn'], ['.people', '.tw .mg'], ['.status-list', '.tn'], ['.weeks', '.wk .v'], ['.bracket', '.bteam .nm'], ['.seasons', '.season-cols li .t'],
     ['.list:not(.says)', '.item .tn'], ['.list:not(.says)', '.item .t2'], ['.cmg-list', '.tn']];
   // Selectors on one line: when they don't fit, their buttons get less padding, then narrower letters, then smaller
   // ones (all of them together); only if that isn't enough do they go onto a second line
@@ -2602,9 +2614,11 @@ window.LH_CONFIG = {"api":"","product":{"id":"leaguehub","name":"League Hub","sh
       .map(x => '<button type="button" data-go="#standings/' + esc(x[0]) + '" aria-pressed="' + (mode === x[0]) + '">' + esc(x[1]) + '</button>').join('') + '</div>' : '';
     let html = APP.title('Standings', 'The top ' + s.playoffs.teams + ' make the playoffs') + sub('standings', divSeg);
     html += '<div class="card tbl-wrap"><table class="tbl"><thead><tr><th>#</th><th>Team</th><th class="num">Record</th><th class="num">Points</th></tr></thead><tbody>';
+    // The Playoff Line takes the place of the line between the last team in and the first team out
+    const cutAt = mode === 'overall' && started && list.length > s.playoffs.teams ? s.playoffs.teams : -1;
     list.forEach((r, i) => {
-      if (mode === 'overall' && i === s.playoffs.teams && started) html += '<tr class="cutline" aria-hidden="true"><td colspan="4"><div><span>Playoff Line</span></div></td></tr>';
-      html += '<tr class="tap" data-go="#teamview/' + esc(r.id) + '"><td class="rk">' + (mode === 'overall' ? r.rank : i + 1) + '</td><td class="tm">' + nameCell(r.id) + '</td><td class="num big">' + r.w + '-' + r.l + (ties ? '-' + r.t : '') + '</td><td class="num">' + APP.pts(r.pf) + '</td></tr>';
+      if (i === cutAt) html += '<tr class="cutline" aria-hidden="true"><td colspan="4"><div><span>Playoff Line</span></div></td></tr>';
+      html += '<tr class="tap' + (i === cutAt - 1 ? ' cut-above' : '') + '" data-go="#teamview/' + esc(r.id) + '"><td class="rk">' + (mode === 'overall' ? r.rank : i + 1) + '</td><td class="tm">' + nameCell(r.id) + '</td><td class="num big">' + r.w + '-' + r.l + (ties ? '-' + r.t : '') + '</td><td class="num">' + APP.pts(r.pf) + '</td></tr>';
     });
     html += '</tbody></table></div>';
     const tb = { points: 'total points', h2h: 'head-to-head record, then total points', division: 'division record, then total points' }[s.schedule.tiebreak];
@@ -2827,7 +2841,10 @@ window.LH_CONFIG = {"api":"","product":{"id":"leaguehub","name":"League Hub","sh
     const val = (v) => (v > 0 ? '+' : v < 0 ? '−' : '') + Math.abs(v).toLocaleString('en-US', { maximumFractionDigits: 4 });
     // per-yard stats read better as "1 point every 10 yards"
     const nice = (id, v) => (id === 3 || id === 24 || id === 42) && Math.abs(v) < 1 && v ? val(v) + ' (' + APP.plural(Math.round(1 / Math.abs(v)), 'yard', 'yards').replace(/^1 yard$/, 'each yard') + ' per point)' : val(v);
-    const tables = order.filter(g => byGroup[g]).map(g => APP.section(g, '', 'h3') + '<div class="card"><table class="tbl"><tbody>' + byGroup[g].map(id => '<tr><td>' + esc(LH.scoring.label(id)) + '</td><td class="num big">' + nice(id, Number(items[id])) + '</td></tr>').join('') + '</tbody></table></div>').join('');
+    // ...and when a point takes a whole number of yards, they read like ESPN's own "Every 25 Passing Yards": "Every 10 Rushing Yards, +1"
+    const every = (id, v) => { const n = v ? 1 / Math.abs(v) : 0; return (id === 3 || id === 24 || id === 42) && n > 1 && Math.abs(n - Math.round(n)) < 1e-6 ? Math.round(n) : 0; };
+    const line = (id) => { const v = Number(items[id]), n = every(id, v); return '<tr><td>' + esc((n ? 'Every ' + n + ' ' : '') + LH.scoring.label(id)) + '</td><td class="num big">' + (n ? val(v > 0 ? 1 : -1) : nice(id, v)) + '</td></tr>'; };
+    const tables = order.filter(g => byGroup[g]).map(g => APP.section(g, '', 'h3') + '<div class="card"><table class="tbl"><tbody>' + byGroup[g].map(line).join('') + '</tbody></table></div>').join('');
     // the lineup in words, like "QB, 2 RB, 2 WR/TE, FLEX, D/ST, and K"
     const spots = []; LH.settings.starterSlots(s).map(k => APP.slot(k)).forEach(k => { const last = spots[spots.length - 1]; if (last && last[0] === k) last[1]++; else spots.push([k, 1]); });
     const roster = spots.map(x => (x[1] > 1 ? x[1] + ' ' : '') + x[0]);
@@ -3297,10 +3314,10 @@ window.LH_CONFIG = {"api":"","product":{"id":"leaguehub","name":"League Hub","sh
     return APP.title('Commissioner Tools', 'Everything about how ' + s.league.name + ' works') +
       APP.section('League Settings') + '<div class="card list says">' + S.SECTIONS.map(x => item(x.id, x.title, x.help || '')).join('') + '</div>' +
       APP.section('People and Teams') + '<div class="card list says">' + item('share', 'Share the App', 'Your league’s link, and a short one') + item('teams', 'Teams & Divisions', 'Names, logos, and divisions') + item('managers', 'Managers', 'Invite links, logins, and passwords') + '</div>' +
-      APP.section('Tools') + '<div class="card list says">' + item('moves', 'Fix a Roster or Lineup', 'Add or drop for any team, change a lineup, or undo a move') + item('process', 'Waivers & Trades', 'Process claims now, or approve trades') +
-      item('games', 'Schedule & Scores', 'Make a new schedule, or re-score a week') + (s.money.enabled ? item('payments', 'Payments', 'Record who has paid') : '') + item('announce', 'Message Everyone', 'Sends to each person’s email or phone, whichever they picked') +
-      item('#history', 'League History', 'Add or fix past seasons') + (s.keepers.max ? item('#keepers', 'Keepers', 'See everyone’s picks, set a team’s keeper, or close picking') : '') + item('season', 'Start the Next Season', 'After the season ends, save it and get ready for the draft') + '</div>' +
-      APP.section('Data') + '<div class="card list says">' + item('espn', 'ESPN', 'Import an ESPN league, or copy one for a trial run') + item('status', 'App Status', 'Last update, emails left today, and the app version') + '</div>';
+      APP.section('Tools') + '<div class="card list says">' + item('moves', 'Fix a Roster or Lineup', 'Add, drop, change a lineup, or undo a move') + item('process', 'Waivers & Trades', 'Process claims now, or approve trades') +
+      item('games', 'Schedule & Scores', 'Make a new schedule, or re-score a week') + (s.money.enabled ? item('payments', 'Payments', 'Record who has paid') : '') + item('announce', 'Message Everyone', 'Sends to each person’s phone or email') +
+      item('#history', 'League History', 'Add or fix past seasons') + (s.keepers.max ? item('#keepers', 'Keepers', 'See picks, set a keeper, or close picking') : '') + item('season', 'Start the Next Season', 'Save this season and get ready for the draft') + '</div>' +
+      APP.section('Data') + '<div class="card list says">' + item('espn', 'ESPN', 'Import a league, or copy one for a trial run') + item('status', 'App Status', 'Last update, emails left today, and version') + '</div>';
   };
 
   // ---- A settings section, drawn from the settings list

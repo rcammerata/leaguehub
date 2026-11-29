@@ -301,7 +301,19 @@
     if (saved && saved.ok) { APP.state.boot = saved; APP.state.me = APP.load('me'); }
     APP.render();
     APP.refresh(true);
-    if ('serviceWorker' in navigator && location.protocol === 'https:' && !APP.selfHosted && !APP.demo) navigator.serviceWorker.register('sw.js').catch(() => {});
+    if ('serviceWorker' in navigator && (location.protocol === 'https:' || window.LH_TEST_SW) && !APP.selfHosted && !APP.demo) {
+      const sw = navigator.serviceWorker, had = !!sw.controller;
+      // A new version of the app shows up the first time it's opened: when it takes over, the page loads again, once
+      // (not while someone is typing or has a box open: then it shows the next time the app is opened)
+      sw.addEventListener('controllerchange', () => {
+        if (!had || APP._swReloaded) return;
+        const el = document.activeElement, typing = el && /^(INPUT|TEXTAREA)$/.test(el.tagName) && (el.value || '').length;
+        if (typing || document.querySelector('.dlg')) return;
+        APP._swReloaded = true; location.reload();
+      });
+      // ...and an app left open on a phone looks for a new version each time it comes back to the front
+      sw.register('sw.js').then(reg => { document.addEventListener('visibilitychange', () => { if (!document.hidden) reg.update().catch(() => {}); }); }).catch(() => {});
+    }
   };
   const once = () => { if (APP._started) return; APP._started = true; APP.start(); };
   document.addEventListener('DOMContentLoaded', once);

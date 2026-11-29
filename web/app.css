@@ -208,9 +208,6 @@ a.match:active{transform:scale(.995)}
 .tbl .big{font-stretch:75%;font-weight:800;font-size:19px}
 .tbl .tn{font-size:16px}
 .tbl .kp{white-space:nowrap}
-.cutline td{padding:0;border-bottom:0}
-.cutline div{border-top:2px dashed var(--gold);margin:0 8px;position:relative;height:0}
-.cutline span{position:absolute;right:0;top:-10px;background:var(--panel);padding:0 6px;font-size:11.5px;font-weight:700;color:var(--gold-text)}
 .tbl-wrap{overflow-x:auto}
 
 /* Points */
@@ -584,7 +581,9 @@ h2 + .lede{margin-top:-7px}
 /* Rows: a logo, the name over a smaller line, numbers at the right */
 .tn{font-size:16px;line-height:20px}
 .mg{font-size:13px;line-height:17px}
-.mg .crown{width:1.85em;height:1.15em;margin-left:.4em;vertical-align:-.15em}
+/* (an injury tag and the champion's crown stay inside their line, so that row is the same height as the others) */
+.tn .inj,.pn .inj{line-height:1}
+.mg .crown{width:1.85em;height:1.15em;margin-left:.4em;vertical-align:top;position:relative;top:1px}
 .tl{width:34px;height:34px}
 .tl.sm{width:30px;height:30px;border-radius:8px}
 .tl.tlx{display:grid;place-items:center}
@@ -625,6 +624,14 @@ h2 + .lede{margin-top:-7px}
 .tbl .rk{font-size:20px;width:44px}
 .tbl .big{font-size:18px}
 .tbl .tn{font-size:16px}
+/* The Playoff Line IS the line between two rows: it takes that line's place, edge to edge, and adds no height of its
+   own (so the team under it has the same box as every other team). Its label sits on the line. */
+.tbl tr.cut-above td{border-bottom-color:transparent}
+.tbl .cutline td{padding:0;border:0;height:0;line-height:0;position:relative}
+.tbl .cutline div{position:absolute;left:0;right:0;top:0;height:14px;margin:-7px 0 0;border:0;display:flex;align-items:center;gap:8px;pointer-events:none}
+.tbl .cutline div::before{content:"";flex:1 1 auto;border-top:2px dashed var(--gold)}
+.tbl .cutline div::after{content:"";flex:0 0 12px;border-top:2px dashed var(--gold)}
+.tbl .cutline span{font-size:11.5px;line-height:14px;font-weight:700;color:var(--gold-text);white-space:nowrap}
 /* The team's cell takes the room that's left over, so a table is never wider than its card */
 .tbl td.tm{width:100%;max-width:0}
 .tbl td.tm .tn,.tbl td.tm .mg{white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
@@ -667,6 +674,9 @@ h2 + .lede{margin-top:-7px}
 .titles-tbl .yrs{font-size:13px;color:var(--muted)}
 .titles-tbl .none{color:var(--faint)}
 .season-cols{grid-template-columns:minmax(0,1fr) minmax(0,1fr)}
+.season-cols ol{grid-template-columns:minmax(0,1fr)}
+.season-cols li{min-width:0}
+.season-cols li .t{white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
 /* "Nothing here yet" is the same box wherever it shows */
 .empty{padding:14px}
 .empty p{margin:0 0 3px;font-size:15px}

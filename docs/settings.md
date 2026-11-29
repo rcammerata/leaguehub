@@ -123,7 +123,7 @@ Draft type, order, clock, and keepers.
 
 ## Money
 
-Entry fees, pickup and trade fees, prizes, and who has paid.
+Fees, prizes, and who has paid.
 
 | Setting | What it Does | Starts as |
 | --- | --- | --- |
