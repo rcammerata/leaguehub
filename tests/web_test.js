@@ -18,7 +18,9 @@ const check = async (label, fn) => { try { await fn(); console.log('ok  ' + labe
   const errors = [];
   const watch = (page, who) => {
     page.on('pageerror', e => errors.push(who + ' ' + e.message));
-    page.on('console', m => { if (m.type() === 'error' && !/fonts\.g|favicon|Failed to load resource/.test(m.text())) errors.push(who + ' console: ' + m.text()); });
+    // (ESPN's bot protection turns this headless test browser away from its injury and stats service with a 403, which
+    // the browser reports as a CORS error; real browsers get the answer, so that one isn't counted)
+    page.on('console', m => { const t = m.text(); if (m.type() === 'error' && !/fonts\.g|favicon|Failed to load resource/.test(t) && !(/blocked by CORS policy/.test(t) && /espn\.com|espncdn\.com/.test(t))) errors.push(who + ' console: ' + t); });
   };
   const phone = await browser.newContext({ viewport: { width: 390, height: 844 }, deviceScaleFactor: 1, isMobile: true, hasTouch: true });
   const page = await phone.newPage(); watch(page, 'phone');
@@ -62,7 +64,7 @@ const check = async (label, fn) => { try { await fn(); console.log('ok  ' + labe
   });
 
   const routes = ['#home', '#team', '#players', '#standings', '#standings/division', '#points', '#playoffs', '#more', '#trades', '#trades/new/t2', '#draft', '#draft/board', '#league', '#activity', '#money', '#settings', '#install', '#teamview/t2', '#history', '#rules', '#keepers', '#messages', '#messages/dm', '#messages/dm/t2', '#commish/season',
-    '#commish', ...LH.settings.SECTIONS.map(x => '#commish/' + x.id), '#commish/teams', '#commish/managers', '#commish/moves', '#commish/process', '#commish/games', '#commish/payments', '#commish/announce', '#commish/espn', '#commish/status'];
+    '#commish', ...LH.settings.SECTIONS.map(x => '#commish/' + x.id), '#commish/teams', '#commish/managers', '#commish/moves', '#commish/process', '#commish/games', '#commish/payments', '#commish/backup', '#commish/announce', '#commish/espn', '#commish/status'];
   await page.reload(); await settle(page);
   await check('standings: every team has the same size row, and the Playoff Line is the line between two rows (it adds no space)', async () => {
     await visit(page, '#standings', '09-standings');

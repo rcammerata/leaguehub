@@ -48,4 +48,32 @@
     });
     return { teams: list, pot: U.round(entries + keeperFees + fees, 2), entries, keeperFees, fees: U.round(fees, 2), weekly: U.round(weekly, 2), prizePool: U.round(prizePool, 2) };
   };
+
+  // ---- Payment options: where managers send money ({ id, title, detail, note }, set by the commissioner), and how each
+  // team wants to be paid ({ option, title, detail, note }, picked from those options). Both are kept apart from what
+  // the app shows everyone: only people signed in see the options, and only a team's own managers and the
+  // commissioner see how that team wants to be paid.
+  MO.MAX_OPTIONS = 8;
+  const text = (v, n) => String(v == null ? '' : v).replace(/[\u0000-\u001f\u007f]+/g, ' ').trim().slice(0, n);
+  MO.cleanOptions = (list, old) => {
+    const had = U.byKey(old || [], 'id'), out = [];
+    (Array.isArray(list) ? list : []).forEach(o => {
+      const title = text(o && o.title, 30), detail = text(o && o.detail, 200), note = text(o && o.note, 200);
+      if (!title && !detail && !note) return;
+      if (!title) throw new Error('Each payment option needs a name, like Venmo.');
+      const id = o.id && had[o.id] ? String(o.id) : 'p' + Date.now().toString(36) + out.length;
+      if (!out.some(x => x.id === id)) out.push({ id, title, detail, note });
+    });
+    if (out.length > MO.MAX_OPTIONS) throw new Error('Up to ' + MO.MAX_OPTIONS + ' payment options.');
+    return out;
+  };
+  // a team's payout choice: one of the league's options and the team's own details (null clears it)
+  MO.cleanPref = (p, options) => {
+    if (!p || !p.option) return null;
+    const o = (options || []).filter(x => x.id === p.option)[0];
+    if (!o) throw new Error('Pick one of the league’s payment options.');
+    const detail = text(p.detail, 200);
+    if (!detail) throw new Error('Add where you want the money sent, like a link, phone number, email, or address.');
+    return { option: o.id, title: o.title, detail, note: text(p.note, 200) };
+  };
 })(typeof globalThis !== 'undefined' ? globalThis : this);

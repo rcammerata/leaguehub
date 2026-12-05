@@ -14,6 +14,50 @@ check('editing scoring switches it to custom', () => { const t = S.apply(s, { 's
 check('presets: PPR gives a point per catch', () => assert.strictEqual(S.fromPreset('ppr').scoring.items[53], 1));
 check('rules page lines come from the settings', () => { const r = LH.rulesText(S.apply(s, { 'lineup.bestBall': 'playoffs', 'waivers.byeDrop': true }), 12); assert.ok(r.some(x => /your bench counts/.test(x))); assert.ok(r.some(x => /first priority to pick them back up/.test(x))); });
 
+// ---- Scoring: decimal places and partial points
+check('points scored are never rounded up; projections go to the nearest', () => {
+  assert.strictEqual(U.pts(12.38, 1), '12.3'); assert.strictEqual(U.pts(12.38, 1, true), '12.4'); assert.strictEqual(U.pts(12.2 + 0.1, 1), '12.3', '12.299999… is 12.3');
+  assert.strictEqual(U.pts(-2.67, 1), '-2.7'); assert.strictEqual(U.pts(-0.04, 1, true), '0.0', 'no minus zero'); assert.strictEqual(U.pts(1181.25, 2), '1,181.25');
+  const sc = { items: { 3: 0.04, 4: 4, 24: 0.1 }, partial: {}, decimals: 1 }, qb = { 3: 251, 4: 2, 24: 23 };
+  assert.strictEqual(LH.scoring.points(qb, sc), 20.3, '10.04 + 8 + 2.3 goes down to 20.3');
+  assert.strictEqual(LH.scoring.points(qb, Object.assign({}, sc, { decimals: 2 })), 20.34);
+  assert.strictEqual(LH.scoring.points(qb, sc, true), 20.34, 'a projection keeps 2 decimals for adding up');
+  assert.strictEqual(U.round(U.sum(LH.scoring.breakdown(qb, sc), r => r[2]), 1), LH.scoring.points(qb, sc), 'the player card adds up to his score');
+  assert.strictEqual(LH.scoring.points(qb, sc.items), 20.34, 'just the points per stat: 2 decimals, as before');
+});
+check('partial points: every yard, a field goal by its distance, and a defense sliding between tiers', () => {
+  const items = { 8: 1, 4: 4, 77: 4, 80: 3, 198: 5, 89: 5, 128: 12, 129: 9, 130: 6, 131: 3, 133: -3, 134: -6, 135: -9, 136: -12 };
+  const off = { items, partial: {}, decimals: 1 }, all = {}; LH.scoring.PARTIAL.forEach(c => { all[c.key] = true; });
+  const on = { items, partial: all, decimals: 2 };
+  assert.strictEqual(LH.scoring.points({ 3: 251, 8: 10 }, off), 10); assert.strictEqual(LH.scoring.points({ 3: 251, 8: 10 }, on), 10.04, '251 yards at 1 per 25');
+  assert.strictEqual(LH.scoring.points({ 77: 1, 214: 45 }, off), 4); assert.strictEqual(LH.scoring.points({ 77: 1, 214: 45 }, on), 4.5, 'a 45-yard field goal is 4.5');
+  assert.strictEqual(LH.scoring.points({ 77: 1, 80: 2, 214: 111 }, on), 11.1, 'three field goals, 111 yards');
+  assert.strictEqual(LH.scoring.points({ 127: 162, 129: 1, 120: 3, 90: 1 }, off), 9);
+  assert.strictEqual(LH.scoring.points({ 127: 162, 129: 1, 120: 3, 90: 1 }, on), 9.33, '162 yards slides from 9 toward 6; 3 points allowed from 5 toward 0');
+  assert.strictEqual(LH.scoring.points({ 127: 419, 133: 1, 120: 26 }, on), -2.67);
+  assert.strictEqual(LH.scoring.points({ 127: 210, 130: 1, 89: 1 }, on), 12.18, 'a shutout (0 points allowed, which ESPN leaves out) still counts');
+  assert.strictEqual(LH.scoring.points({ 3: 300, 8: 12 }, on), 12, 'a quarterback gets nothing from the defense tiers');
+  const proj = { 127: 287.75, 129: 0.04, 130: 0.33, 131: 0.25, 133: 0.11, 134: 0.04, 135: 0.01, 89: 0.02 };
+  assert.strictEqual(LH.scoring.points(proj, on, true), LH.scoring.points(proj, off, true), 'a projection keeps ESPN’s odds of each tier');
+  assert.deepStrictEqual(LH.scoring.breakdown({ 127: 419, 133: 1 }, on), [[127, 419, -2.67, 1]], 'shown as Yards Allowed, marked as slid');
+  assert.ok(LH.scoring.needs(off).indexOf(214) > -1 && LH.scoring.needs(off).indexOf(127) > -1 && LH.scoring.needs(off).indexOf(3) > -1, 'the stats partial points count from are kept');
+  assert.strictEqual(LH.scoring.partialNote('passing', items), 'Every yard counts, not just every 25');
+  assert.strictEqual(LH.scoring.partialNote('rushing', { 24: 0.1 }), 'Already counts every yard');
+  assert.strictEqual(LH.scoring.partialNote('kicking', items), 'A 45-yard field goal is worth 4.5, not 4');
+  const t = S.apply(s, { 'scoring.partial': { kicking: true, passing: 'true', made: true } });
+  assert.deepStrictEqual(t.scoring.partial, { passing: true, rushing: false, receiving: false, kicking: true, yardsAllowed: false, pointsAllowed: false, returns: false });
+  assert.ok(LH.rulesText(t, 10).some(x => /45-yarder is 4\.5/.test(x)) && LH.rulesText(t, 10).some(x => /never rounded up/.test(x)));
+  assert.strictEqual(s.scoring.decimals, 1, 'one decimal place unless the league picks two');
+});
+check('waivers in reverse total points: fewest points first, a tie to the team lower in the standings', () => {
+  const st = { order: ['a', 'b', 'c', 'd'] }, rows = [{ id: 'a', pf: 900 }, { id: 'b', pf: 700 }, { id: 'c', pf: 800 }, { id: 'd', pf: 700 }];
+  LH.moves.newWeek(st, S.apply(s, { 'waivers.type': 'reverseTotal' }), rows);
+  assert.deepStrictEqual(st.order, ['d', 'b', 'c', 'a']);
+  LH.moves.newWeek(st, S.apply(s, { 'waivers.type': 'reverse' }), rows);
+  assert.deepStrictEqual(st.order, ['d', 'c', 'b', 'a']);
+  assert.ok(LH.rulesText(S.apply(s, { 'waivers.type': 'reverseTotal' }), 10).some(x => /fewest goes first/.test(x)));
+});
+
 // ---- Lineups
 check('settings: a custom scoring table keeps only its own stats (nothing added from the defaults)', () => {
   const c = S.normalize(S.fromPreset('standard', { 'scoring.items': { 4: 4, 8: 1, 25: 6 } }));

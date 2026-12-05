@@ -38,7 +38,15 @@
   APP.back = (href, label) => '<a class="back" href="' + href + '">' + APP.icon('back') + esc(label) + '</a>';
 
   // ---- Numbers, like the league site: "103.7", "1,181.3", "$250"
-  APP.pts = (x) => (Number(x) || 0).toLocaleString('en-US', { minimumFractionDigits: 1, maximumFractionDigits: 2 });
+  // Points use the league's decimal places (1 unless it picked 2). Points scored are never rounded up; projections and
+  // averages go to the nearest. A projection that has caught up with the points scored (his game is over) shows the
+  // same number, so a finished 12.38 never reads "Proj. 12.4" beside "12.3".
+  let decOf = null, dec = 1;
+  APP.dec = () => { const b = APP.state.boot; if (b !== decOf) { decOf = b; dec = Number(U.deepGet(b, 'settings.scoring.decimals')) === 2 ? 2 : 1; } return dec; };
+  APP.pts = (x) => U.pts(x, APP.dec());
+  APP.projPts = (x, actual) => actual != null && Math.abs(U.num(x) - U.num(actual)) < 1e-6 ? APP.pts(actual) : U.pts(x, APP.dec(), true);
+  // how far apart two scores are, from the numbers as shown
+  APP.ptsGap = (a, b) => U.pts(U.floorTo(a, APP.dec()) - U.floorTo(b, APP.dec()), APP.dec(), true);
   APP.money = (x, signed) => {
     const n = Math.round((Number(x) || 0) * 100) / 100, a = Math.abs(n);
     const s = '$' + a.toLocaleString('en-US', { minimumFractionDigits: a % 1 ? 2 : 0, maximumFractionDigits: 2 });
@@ -223,7 +231,8 @@
       .then(r => r.ok ? r.json() : null).then(d => {
         const x = (d || [])[0], st = x && (x.stats || []).filter(z => Number(z.statSourceId) === 0 && Number(z.statSplitTypeId) === 0 && Number(z.seasonId) === yr)[0];
         if (!st || !st.stats) return null;
-        const pts = LH.scoring.points(st.stats, s.scoring.items), gp = Number(st.stats[210]) || 0;
+        // the season's stats added up (a defense's tiers as ESPN counts them: games in each tier)
+        const pts = LH.scoring.points(st.stats, s.scoring, true), gp = Number(st.stats[210]) || 0;
         return { sp: pts, sa: gp ? U.round(pts / gp, 2) : null };
       }).catch(() => null));
   };
@@ -262,5 +271,5 @@
   APP.projNum = (p) => p.started && Number(p.r) > 0 ? LH.live.player(p) : U.num(p.p);
   // Joins a line's pieces with commas, but never right after a period ("Sam T. 4-7, 9th", not "Sam T., 4-7, 9th")
   APP.joinLine = (parts) => parts.filter(Boolean).reduce((out, x, i) => out + (i ? (/\.$/.test(out) ? ' ' : ', ') : '') + x, '');
-  APP.projLine = (p) => p.started ? (Number(p.r) > 0 ? 'Proj. ' + APP.pts(LH.live.player(p)) : 'Final') : 'Proj. ' + APP.pts(p.p || 0);
+  APP.projLine = (p) => p.started ? (Number(p.r) > 0 ? 'Proj. ' + APP.projPts(LH.live.player(p), p.a) : 'Final') : 'Proj. ' + APP.projPts(p.p || 0);
 })();

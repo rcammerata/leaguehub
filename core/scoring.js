@@ -2,6 +2,11 @@
  * League engine, part 3: scoring. Points = each stat × the league's points for it, the same way ESPN does it,
  * using ESPN's stat numbers (yardage buckets like "Every 25 Passing Yards" and the defense's points-allowed tiers
  * come from ESPN already counted, so nothing is rounded twice).
+ * Partial points (each category the league turns on): a stat counted in steps counts every yard instead
+ * (251 passing yards at 1 point per 25 is 10.04, not 10), a field goal is worth its distance ÷ 10 (a 45-yarder is
+ * 4.5), and a defense's yards or points allowed slide evenly between the tiers instead of jumping.
+ * Points scored are never rounded up: each stat's points go down to the league's decimal places (1 or 2), so the
+ * points on a player card always add up to his score, and his score to the team's.
  */
 (function (root) {
   const LH = root.LH, U = LH.util;
@@ -28,15 +33,104 @@
     ppr: strip(Object.assign({}, base, { 53: 1 }))
   };
 
-  // Fantasy points from one player's stats for one week ({ statId: value }) and the league's points per stat
-  SC.points = (stats, items) => {
-    let total = 0;
-    Object.keys(items || {}).forEach(k => { const v = stats ? Number(stats[k]) : 0; if (v) total += v * items[k]; });
-    return U.round(total, 2);
+  // ---- Partial points, by category. A stat counted in steps → [the stat it's counted from, the step]
+  SC.STEPS = { 5: [3, 5], 6: [3, 10], 7: [3, 20], 8: [3, 25], 9: [3, 50], 10: [3, 100], 11: [1, 5], 12: [1, 10], 13: [2, 5], 14: [2, 10],
+    27: [24, 5], 28: [24, 10], 29: [24, 20], 30: [24, 25], 31: [24, 50], 32: [24, 100], 33: [23, 5], 34: [23, 10],
+    47: [42, 5], 48: [42, 10], 49: [42, 20], 50: [42, 25], 51: [42, 50], 52: [42, 100], 54: [53, 5], 55: [53, 10],
+    110: [109, 3], 111: [109, 5], 116: [114, 10], 117: [114, 25], 118: [115, 10], 119: [115, 25],
+    217: [214, 5], 218: [214, 10], 219: [214, 20], 220: [214, 25], 221: [214, 50], 222: [214, 100],
+    223: [215, 5], 224: [215, 10], 225: [215, 20], 226: [215, 25], 227: [215, 50], 228: [215, 100],
+    229: [216, 5], 230: [216, 10], 231: [216, 20], 232: [216, 25], 233: [216, 50], 234: [216, 100] };
+  // Field goals made by distance (0-39, 40-49, 50+, 50-59, 60+): with partial points, FG Made Yards ÷ 10 instead
+  SC.FG_MADE = [80, 77, 74, 198, 201];
+  // A defense's tiers: [statId, lowest, highest] (null: and up), and the stat they're counted from
+  SC.TIERS = [
+    { cat: 'yardsAllowed', from: 127, tiers: [[128, 0, 99], [129, 100, 199], [130, 200, 299], [131, 300, 349], [132, 350, 399], [133, 400, 449], [134, 450, 499], [135, 500, 549], [136, 550, null]] },
+    { cat: 'pointsAllowed', from: 120, tiers: [[89, 0, 0], [90, 1, 6], [91, 7, 13], [92, 14, 17], [121, 18, 21], [122, 22, 27], [123, 28, 34], [124, 35, 45], [125, 46, null]] },
+    { cat: 'pointsAllowed', from: 187, tiers: [[188, 0, 0], [189, 1, 6], [190, 7, 13], [191, 14, 17], [192, 18, 21], [193, 22, 27], [194, 28, 34], [195, 35, 45], [196, 46, null]] }
+  ];
+  // The checkboxes, in order
+  SC.PARTIAL = [
+    { key: 'passing', label: 'Passing', yards: 3, steps: [5, 6, 7, 8, 9, 10] },
+    { key: 'rushing', label: 'Rushing', yards: 24, steps: [27, 28, 29, 30, 31, 32] },
+    { key: 'receiving', label: 'Receiving', yards: 42, steps: [47, 48, 49, 50, 51, 52] },
+    { key: 'kicking', label: 'Kicking' },
+    { key: 'yardsAllowed', label: 'Defense yards allowed' },
+    { key: 'pointsAllowed', label: 'Defense points allowed' },
+    { key: 'returns', label: 'Defense returns and tackles', steps: [116, 117, 118, 119] }
+  ];
+  const CAT = {};
+  [[5, 14, 'passing'], [27, 34, 'rushing'], [47, 55, 'receiving'], [110, 119, 'returns'], [217, 234, 'kicking']].forEach(r => { for (let k = r[0]; k <= r[1]; k++) if (SC.STEPS[k]) CAT[k] = r[2]; });
+  const TIER_CAT = {};
+  SC.TIERS.forEach(t => t.tiers.forEach(x => { TIER_CAT[x[0]] = t.cat; }));
+  const FG = U.byKey(SC.FG_MADE, x => x);
+  // Points along a defense's tiers: each tier's points count at its middle, and in between they slide evenly
+  const slide = (t, items, v) => {
+    const pts = t.tiers.map((x, i) => {
+      const prev = t.tiers[i - 1], mid = x[2] != null ? (x[1] + x[2]) / 2 : x[1] + (prev ? (prev[2] - prev[1]) / 2 : 0);
+      return [mid, Number(items[x[0]]) || 0];
+    });
+    if (v <= pts[0][0]) return pts[0][1];
+    for (let i = 1; i < pts.length; i++) if (v <= pts[i][0]) { const a = pts[i - 1], b = pts[i]; return a[1] + (b[1] - a[1]) * (v - a[0]) / (b[0] - a[0]); }
+    return pts[pts.length - 1][1];
   };
-  // What each scoring stat was worth: [[statId, count, points], …], non-zero only, in ESPN's order
-  SC.breakdown = (stats, items) => Object.keys(items || {}).map(Number).sort((a, b) => a - b)
-    .map(k => { const c = stats ? Number(stats[k]) || 0 : 0; return [k, U.round(c, 2), U.round(c * items[k], 2)]; })
-    .filter(r => r[2] !== 0);
+  // Each scoring stat's [statId, count, points] for one player's week, with partial points worked in (a stat counted in
+  // steps shows as the stat it's counted from: 251 Passing Yards, 10.04 points). A projection keeps the tiers: ESPN
+  // projects the chance of each one, and since each tier's points sit at its middle, that already is the slide's average.
+  const parts = (stats, items, partial, proj) => {
+    const P = U.clone(partial || {}), val = (k) => stats ? Number(stats[k]) || 0 : 0, out = [], row = {};
+    const add = (id, count, pts, slid) => { if (row[id]) row[id][2] += pts; else { row[id] = slid ? [id, count, pts, 1] : [id, count, pts]; out.push(row[id]); } };
+    if (proj) P.yardsAllowed = P.pointsAllowed = false;
+    Object.keys(items || {}).map(Number).sort((a, b) => a - b).forEach(k => {
+      const per = Number(items[k]) || 0;
+      if (!per) return;
+      if (SC.STEPS[k] && P[CAT[k]]) { const b = SC.STEPS[k][0]; add(b, val(b), val(b) / SC.STEPS[k][1] * per); return; }
+      if ((FG[k] && P.kicking) || (TIER_CAT[k] && P[TIER_CAT[k]])) return;   // counted below
+      add(k, val(k), val(k) * per);
+    });
+    if (P.kicking && SC.FG_MADE.some(k => Number((items || {})[k]))) add(214, val(214), val(214) / 10);
+    // only for a defense that played (ESPN marks its tier, or the yards it allowed); a shutout's 0 points allowed is real
+    SC.TIERS.forEach(t => { if (P[t.cat] && t.tiers.some(x => Number((items || {})[x[0]])) && (t.tiers.some(x => val(x[0]) > 0) || val(t.from) > 0)) add(t.from, val(t.from), slide(t, items, val(t.from)), true); });
+    return out;
+  };
+  // The league's scoring settings ({ items, partial, decimals }), or just its points per stat
+  const unpack = (sc) => sc && sc.items ? sc : { items: sc || {}, partial: null, decimals: null };
+
+  // Fantasy points from one player's stats for one week ({ statId: value }) and the league's scoring. Points scored go
+  // down to the league's decimal places, stat by stat; a projection (proj = true) keeps 2 decimals for adding up.
+  SC.points = (stats, sc, proj) => {
+    const c = unpack(sc), list = parts(stats, c.items, c.partial, proj);
+    if (proj || !c.decimals) return U.round(U.sum(list, r => r[2]), 2);
+    return U.round(U.sum(list, r => U.floorTo(r[2], c.decimals)), c.decimals);
+  };
+  // What each scoring stat was worth: [[statId, count, points], …], non-zero only, in ESPN's order (a fourth item, 1,
+  // marks a defense's points slid between tiers, where points per yard means nothing)
+  SC.breakdown = (stats, sc) => {
+    const c = unpack(sc);
+    return parts(stats, c.items, c.partial).map(r => [r[0], U.round(r[1], 2), c.decimals ? U.floorTo(r[2], c.decimals) : U.round(r[2], 2)].concat(r[3] ? [1] : [])).filter(r => r[2] !== 0);
+  };
+  // The stats a league's scoring reads (the ones it scores, plus what partial points count from)
+  SC.needs = (sc) => {
+    const items = unpack(sc).items, out = Object.keys(items).map(Number);
+    out.forEach(k => { if (SC.STEPS[k]) out.push(SC.STEPS[k][0]); });
+    if (SC.FG_MADE.some(k => items[k])) out.push(214);
+    SC.TIERS.forEach(t => { if (t.tiers.some(x => items[x[0]])) { out.push(t.from); t.tiers.forEach(x => out.push(x[0])); } });
+    return U.uniq(out);
+  };
+  // Whether points can come out with more decimal places than the league shows (so they're rounded down to them)
+  SC.rounds = (sc) => {
+    const c = unpack(sc), m = Math.pow(10, c.decimals || 2), P = c.partial || {};
+    return SC.PARTIAL.some(x => P[x.key]) || Object.keys(c.items).some(k => Math.abs(c.items[k] * m - Math.round(c.items[k] * m)) > 1e-9);
+  };
+  // The short note beside each partial-points checkbox, from the league's own scoring
+  SC.partialNote = (key, items) => {
+    const c = SC.PARTIAL.filter(x => x.key === key)[0], it = items || {};
+    if (key === 'kicking') return 'A 45-yard field goal is worth 4.5' + (it[77] && it[77] !== 4.5 ? ', not ' + it[77] : '');
+    if (key === 'yardsAllowed' || key === 'pointsAllowed') return 'Points slide between the tiers instead of jumping';
+    if (key === 'returns') return 'Every return yard and tackle counts';
+    if (c.yards && it[c.yards] && !c.steps.some(k => it[k])) return 'Already counts every yard';
+    const step = c.steps.filter(k => it[k])[0];
+    return 'Every yard counts' + (step ? ', not just every ' + SC.STEPS[step][1] : '');
+  };
   SC.label = (id) => (SC.STATS[id] || ['Stat ' + id])[0];
 })(typeof globalThis !== 'undefined' ? globalThis : this);

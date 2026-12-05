@@ -221,6 +221,9 @@
     if (b && b.setup && r.name !== 'setup') return show(APP.title('Almost Ready') + '<p class="sub intro">This league hasn’t been created yet. In the spreadsheet, click League, then Set Up, to create it.</p>');
     if (!APP.state.token && !OPEN[r.name]) return show(APP.views.login());
     if (APP.state.me && APP.state.me.mustChange && r.name !== 'settings') return show(APP.views.mustChange());
+    // Backup Mode with the app turned off: a note (and the public sheet, when there is one) instead, except for the
+    // commissioner, who keeps the app to manage it
+    if (b && b.backup && b.backup.on && !b.backup.app && !APP.isCommish() && !OPEN[r.name]) return show(APP.views.backupNote());
     const view = APP.views[r.name] || APP.views.home;
     let html;
     APP.state.title = '';
@@ -242,7 +245,12 @@
     const cur = (t) => tab === t ? ' aria-current="page"' : '';
     const desk = signed ? '<nav class="desk-nav" aria-label="Pages">' + DESK.map(t => '<a href="#' + t[0] + '"' + cur(t[0]) + '>' + t[1] + (t[0] === 'messages' ? dot(n) : '') + '</a>').join('') + '</nav>' : '';
     const bar = signed ? '<nav class="tabbar" aria-label="Pages">' + TABS.map(t => '<a href="#' + t[0] + '"' + (tab === t[0] || (t[0] === 'more' && tab === 'messages') ? ' aria-current="page"' : '') + '>' + APP.icon(t[2]) + t[1] + (t[0] === 'more' ? dot(n) : '') + '</a>').join('') + '</nav>' : '';
-    const banner = APP.demo ? '<div class="banner"><p><span>A demo with a made-up league. Nothing you change is saved.</span>' + (P.docsUrl ? '<a href="' + U.esc(P.docsUrl) + '" target="_blank" rel="noopener">Set Up Your Own League</a>' : '') + '</p></div>' : APP.state.err && b ? '<div class="banner"><p><span>Couldn’t reach the league. Showing the scores from ' + U.esc(U.when(b.at)) + '.</span><button type="button" data-act="reload">Try Again</button></p></div>' : '';
+    const bk = b && b.backup, boss = APP.isCommish();
+    const banner = APP.demo ? '<div class="banner"><p><span>A demo with a made-up league. Nothing you change is saved.</span>' + (P.docsUrl ? '<a href="' + U.esc(P.docsUrl) + '" target="_blank" rel="noopener">Set Up Your Own League</a>' : '') + '</p></div>'
+      : APP.state.err && b ? '<div class="banner"><p><span>Couldn’t reach the league. Showing the scores from ' + U.esc(U.when(b.at)) + '.' + (boss && !APP.onEspn() ? ' If this lasts, you can run the league from your spreadsheet’s Backup Mode tab.' : '') + '</span><button type="button" data-act="reload">Try Again</button></p></div>'
+      // Backup Mode: everyone sees that moves are paused; the commissioner gets a way to it
+      : bk && bk.on && signed && (bk.app || boss) && !(boss && /^#commish\/backup/.test(location.hash)) ? '<div class="banner bk"><p><span>' + (boss ? 'Backup Mode is on: you’re running the league from the spreadsheet.' : 'Backup Mode: the commissioner is running the league from a spreadsheet for now, so moves are paused.') + '</span>' +
+        (boss ? '<a href="#commish/backup">Backup Mode</a>' : bk.url ? '<a href="' + U.esc(bk.url) + '" target="_blank" rel="noopener">Public Sheet</a>' : '') + '</p></div>' : '';
     const short = (s && s.brand.appName) || P.shortName || name;
     APP.onScreen(APP.fitBrand);
     return '<header class="top"><div class="top-in"><a class="brand" href="#home" aria-label="' + U.esc(name) + ' home"><img class="lg" alt="" src="' + U.esc(LH.brand.dataUrl(logo, color)) + '">' +

@@ -30,33 +30,36 @@
       if (!P.getProperty('LH_DRAFT_INFO') && league.espn && league.settings.data.espnLeagueId) { const r = LH.espnImport.run(['draft']); P.setProperty('LH_DRAFT_INFO', '1'); if (r.done.indexOf('draft') > -1) done.push('draft rounds copied from ESPN'); }
     } catch (e) { done.push('scoring re-import error: ' + e.message); }
     let clk0 = null;
+    const backup = !!(LH.backup && LH.backup.on());
     try {
       ST.locked(() => {
         const lg = G.load(), st = G.state(), sd = G.seasonDoc(), clk = clk0 = G.clock(lg, Date.now()), s = lg.settings;
         let dirty = false;
         if (G.rollover(lg, st, sd, clk).length) { dirty = true; done.push('new week ' + clk.current); }
         if (G.recheck(lg, st, sd, clk)) { dirty = true; done.push('stat corrections'); }
-        if ((st.claims || []).some(c => c.status === 'pending') || (st.swaps || []).some(w => w.status === 'pending' || (w.status === 'active' && clk.current > w.week))) {
+        // (in Backup Mode the commissioner makes every move: no waivers, trades, or automatic lineups here)
+        if (!backup && ((st.claims || []).some(c => c.status === 'pending') || (st.swaps || []).some(w => w.status === 'pending' || (w.status === 'active' && clk.current > w.week)))) {
           const res = M.processWaivers(st, s, G.ctx(lg, st, clk, 'waivers'));
           if (res.length) { dirty = true; done.push('waivers: ' + res.length); N.waiverNews(lg, res); }
         }
-        if ((st.trades || []).some(t => t.status === 'waiting' || (t.status === 'review' && t.reviewUntil && t.reviewUntil <= clk.now))) {
+        if (!backup && (st.trades || []).some(t => t.status === 'waiting' || (t.status === 'review' && t.reviewUntil && t.reviewUntil <= clk.now))) {
           const res = M.settleTrades(st, s, G.ctx(lg, st, clk, 'trades'));
           if (res.length) { dirty = true; done.push('trades: ' + res.length); res.forEach(t => N.tradeNews(lg, t, t.status)); }
         }
-        if (Object.keys(st.auto || {}).some(k => st.auto[k]) && Date.now() - Number(prop('auto') || 0) > 30 * U.MIN) {
+        if (!backup && Object.keys(st.auto || {}).some(k => st.auto[k]) && Date.now() - Number(prop('auto') || 0) > 30 * U.MIN) {
           prop('auto', Date.now());
           if (G.autoLineups(lg, st, clk)) { dirty = true; done.push('automatic lineups'); }
         }
         if (dirty) { ST.put('state', st); ST.put('season', sd); LH.api.changed(); }
-        J.lineupWarnings(lg, st, clk);
+        if (!backup) J.lineupWarnings(lg, st, clk);
         J.weekly(lg, st, sd, clk);
       });
     } catch (e) { done.push('error: ' + (e.message || e)); console.log('Tick failed: ' + (e.stack || e)); }
     try { if (ST.get('draft') && ST.get('draft').status === 'live') { LH.drafting.tick(); done.push('draft clock'); } } catch (e) { done.push('draft error: ' + e.message); }
     try { const n = LH.api.collectLogos(); if (n) done.push('team logos kept: ' + n); } catch (e) { done.push('logo error: ' + e.message); }
     try { const h = LH.extras.historyJob(clk0); if (h) done.push(h); } catch (e) { done.push('history error: ' + e.message); }
-    try { if (league.settings.data.mirror || league.settings.league.mode === 'espn') { const m = LH.mirror.run(false, clk0); if (m) done.push('mirror: ' + m); } } catch (e) { done.push('mirror error: ' + e.message); console.log('Mirror failed: ' + (e.stack || e)); }
+    try { if (LH.backup) { const b = LH.backup.sync(); if (b) done.push(b); } } catch (e) { done.push('backup error: ' + e.message); console.log('Backup Mode sync failed: ' + (e.stack || e)); }
+    try { if (!backup && (league.settings.data.mirror || league.settings.league.mode === 'espn')) { const m = LH.mirror.run(false, clk0); if (m) done.push('mirror: ' + m); } } catch (e) { done.push('mirror error: ' + e.message); console.log('Mirror failed: ' + (e.stack || e)); }
     const secs = Math.round((Date.now() - started) / 100) / 10;
     prop('last', JSON.stringify({ at: started, secs, done }));
     return done.join(', ') || 'nothing to do';
@@ -86,11 +89,12 @@
     prop('weekly', s.league.season * 100 + w);
     const res = sd.results[w] || {}, name = (id) => (league.teams.filter(t => t.id === id)[0] || {}).name;
     const games = LH.season.weekGames(s, w, sd.schedule || {}, null, G.standings(league, sd, w));
-    const lines = games.map(g => name(g.a) + ' ' + U.round(res[g.a], 2) + ', ' + name(g.b) + ' ' + U.round(res[g.b], 2));
+    const pts = (x) => U.pts(x, s.scoring.decimals);   // the league's decimal places, as everywhere in the app
+    const lines = games.map(g => name(g.a) + ' ' + pts(res[g.a]) + ', ' + name(g.b) + ' ' + pts(res[g.b]));
     const top = Object.keys(res).sort((a, b) => res[b] - res[a])[0];
     const standings = G.standings(league, sd, w).map(r => r.rank + '. ' + name(r.id) + ' (' + r.w + '-' + r.l + (r.t ? '-' + r.t : '') + ')');
     N.everyone(league, { kind: 'weekly', title: s.league.name + ': Week ' + w + ' results', path: '#home',
-      body: 'Week ' + w + ' scores:\n' + lines.join('\n') + '\n\nTop score: ' + name(top) + ' with ' + U.round(res[top], 2) + '.\n\nStandings:\n' + standings.join('\n') });
+      body: 'Week ' + w + ' scores:\n' + lines.join('\n') + '\n\nTop score: ' + name(top) + ' with ' + pts(res[top]) + '.\n\nStandings:\n' + standings.join('\n') });
   };
 
   J.status = () => {

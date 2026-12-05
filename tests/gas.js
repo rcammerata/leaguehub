@@ -6,18 +6,29 @@ const crypto = require('crypto'), { execFileSync } = require('child_process');
 function makeGas(opts) {
   opts = opts || {};
   const props = opts.props || {}, cache = opts.cache || {}, sheets = opts.sheets || {}, mail = [], triggers = [], logs = [];
-  const range = (sh, r, c, nr, nc) => ({
-    getValues: () => Array.from({ length: nr }, (_, i) => Array.from({ length: nc }, (_, j) => ((sh.rows[r - 1 + i] || [])[c - 1 + j]) ?? '')),
-    setValues: (vals) => { vals.forEach((row, i) => { sh.rows[r - 1 + i] = sh.rows[r - 1 + i] || []; row.forEach((v, j) => { sh.rows[r - 1 + i][c - 1 + j] = v; }); }); },
-    clearContent: () => { for (let i = 0; i < nr; i++) if (sh.rows[r - 1 + i]) for (let j = 0; j < nc; j++) sh.rows[r - 1 + i][c - 1 + j] = ''; }
-  });
+  // a range: values, plus the formatting calls (kept on the sheet so a test can look: validations, number formats)
+  const range = (sh, r, c, nr, nc) => {
+    const o = {
+      getValues: () => Array.from({ length: nr }, (_, i) => Array.from({ length: nc }, (_, j) => ((sh.rows[r - 1 + i] || [])[c - 1 + j]) ?? '')),
+      setValues: (vals) => { if (vals.length !== nr || vals.some(row => row.length !== nc)) throw new Error('The number of rows or columns in the data does not match the range.'); vals.forEach((row, i) => { sh.rows[r - 1 + i] = sh.rows[r - 1 + i] || []; row.forEach((v, j) => { sh.rows[r - 1 + i][c - 1 + j] = v; }); }); return o; },
+      clearContent: () => { for (let i = 0; i < nr; i++) if (sh.rows[r - 1 + i]) for (let j = 0; j < nc; j++) sh.rows[r - 1 + i][c - 1 + j] = ''; return o; },
+      getValue: () => ((sh.rows[r - 1] || [])[c - 1]) ?? '',
+      setValue: (v) => { sh.rows[r - 1] = sh.rows[r - 1] || []; sh.rows[r - 1][c - 1] = v; return o; },
+      setDataValidation: (rule) => { (sh.rules = sh.rules || []).push({ r, c, nr, nc, rule }); return o; },
+      setNumberFormat: (f) => { (sh.formats = sh.formats || []).push({ r, c, nr, nc, f }); return o; }
+    };
+    ['setFontSize', 'setFontWeight', 'setFontColor', 'setFontStyle', 'setBackground', 'setWrap', 'merge', 'setHorizontalAlignment'].forEach(k => { o[k] = () => o; });
+    return o;
+  };
   const sheet = (name) => {
     const sh = sheets[name];
     return { getName: () => name, hideSheet: () => { sh.hidden = true; }, getLastRow: () => { let n = sh.rows.length; while (n && !(sh.rows[n - 1] || []).some(v => v !== '' && v != null)) n--; return n; },
-      getRange: (r, c, nr, nc) => Object.assign(range(sh, r, c, nr || 1, nc || 1), { setFontSize() { return this; }, setFontWeight() { return this; } }), clearContents: () => { sh.rows = []; },
-      setName: (n) => { sheets[n] = sh; delete sheets[name]; name = n; }, setColumnWidth: () => {} };
+      getRange: (r, c, nr, nc) => range(sh, r, c, nr || 1, nc || 1), clearContents: () => { sh.rows = []; }, clear: () => { sh.rows = []; sh.rules = []; sh.formats = []; },
+      setName: (n) => { sheets[n] = sh; delete sheets[name]; name = n; }, setColumnWidth: () => {}, hideColumns: (c, n) => { sh.hiddenCols = [c, n]; }, setFrozenRows: (n) => { sh.frozen = n; },
+      protect: () => { const pr = { setDescription() { return pr; }, setWarningOnly(w) { pr.warn = w; return pr; } }; (sh.protections = sh.protections || []).push(pr); return pr; },
+      getProtections: () => sh.protections || [] };
   };
-  const book = { getId: () => 'sheet-1', getSheetByName: (n) => sheets[n] ? sheet(n) : null, insertSheet: (n) => { sheets[n] = { rows: [] }; return sheet(n); }, deleteSheet: (sh) => { delete sheets[sh.getName()]; }, setActiveSheet: () => {} };
+  const book = { getId: () => 'sheet-1', getUrl: () => 'https://docs.google.com/spreadsheets/d/sheet-1/edit', getSheetByName: (n) => sheets[n] ? sheet(n) : null, insertSheet: (n) => { sheets[n] = { rows: [] }; return sheet(n); }, deleteSheet: (sh) => { delete sheets[sh.getName()]; }, setActiveSheet: () => {} };
   const signed = (buf) => [...buf].map(b => (b > 127 ? b - 256 : b));
   const unsigned = (bytes) => Buffer.from(bytes.map(b => (b < 0 ? b + 256 : b)));
   const realFetch = (url, o) => {
@@ -37,7 +48,11 @@ function makeGas(opts) {
   const binFetch = realFetch;
   const g = {
     console: { log: (...a) => { logs.push(a.join(' ')); if (opts.verbose) console.log('[gas]', ...a); }, error: (...a) => logs.push('ERROR ' + a.join(' ')) },
-    SpreadsheetApp: { getActive: () => book, openById: () => book, getUi: () => ({ alert: () => {}, prompt: () => ({ getSelectedButton: () => 'OK', getResponseText: () => '' }), ButtonSet: {}, Button: { OK: 'OK' } }) },
+    SpreadsheetApp: { getActive: () => book, openById: () => book, ProtectionType: { SHEET: 'SHEET' },
+      // a data validation rule: what it allows, for a test to check
+      newDataValidation: () => { const rule = {}; const b = { requireCheckbox: () => { rule.checkbox = true; return b; }, requireNumberBetween: (lo, hi) => { rule.between = [lo, hi]; return b; },
+        requireValueInList: (list) => { rule.list = list.slice(); return b; }, setAllowInvalid: (x) => { rule.allowInvalid = x; return b; }, build: () => rule }; return b; },
+      getUi: () => ({ alert: () => {}, prompt: () => ({ getSelectedButton: () => 'OK', getResponseText: () => '' }), ButtonSet: {}, Button: { OK: 'OK' } }) },
     CacheService: { getScriptCache: () => ({
       get: k => (k in cache ? cache[k] : null), put: (k, v) => { if (String(v).length > 100000) throw new Error('Argument too large: value'); cache[k] = String(v); },
       getAll: ks => { const o = {}; ks.forEach(k => { if (k in cache) o[k] = cache[k]; }); return o; },

@@ -5,7 +5,7 @@
 const fs = require('fs'), path = require('path'), { execFileSync } = require('child_process');
 const ROOT = __dirname;
 const CORE = ['base', 'scoring', 'brand', 'settings', 'lineup', 'live', 'season', 'moves', 'draft', 'week', 'money', 'rulestext'];
-const SERVER = ['store', 'auth', 'data', 'league', 'api', 'notify', 'jobs', 'drafting', 'espn', 'setup', 'extras'];
+const SERVER = ['store', 'auth', 'data', 'league', 'api', 'notify', 'jobs', 'drafting', 'espn', 'setup', 'extras', 'backup'];
 const CLIENT = ['main', 'ui', 'week', 'team', 'players', 'trades', 'league', 'draft', 'messages', 'keepers', 'account', 'commish'];
 
 const productId = process.argv[2] || fs.readdirSync(path.join(ROOT, 'products')).map(f => f.replace(/\.js$/, '')).filter(x => x !== 'leaguehub')[0] || 'leaguehub';

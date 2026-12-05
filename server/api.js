@@ -276,13 +276,13 @@
       ids.sort((a, b) => uni[b][3] - uni[a][3]);
       ids = ids.slice(0, 250);
       const rows = D.lookup(s.league.season, clk.current || s.schedule.startWeek, ids, G.keepStats(s));
-      const proj = (id) => LH.scoring.points((rows[id] || {}).p, s.scoring.items) || 0;
+      const proj = (id) => LH.scoring.points((rows[id] || {}).p, s.scoring, true) || 0;
       ids.sort((a, b) => (proj(b) - proj(a)) || (uni[b][3] - uni[a][3]));
       ids = ids.slice(0, Math.min(80, Number(req.limit) || 50));
       const list = ids.map(id => {
         const r = rows[id] || {}, tm = r.tm || uni[id][2], status = M.status(st, s, id, ctx);
         return { id: Number(id), n: r.n || uni[id][0], pos: uni[id][1], tm, inj: r.inj || '', j: r.j || '', own: uni[id][3], status, until: status === 'waivers' ? M.waiverUntil(st, s, id, ctx) : 0,
-          proj: proj(id), pts: LH.scoring.points(r.a, s.scoring.items), sa: r.a || null, bye: clk.nfl.byes[tm] || null, game: ((clk.nfl.weeks || {})[clk.current] || {})[tm] || null };
+          proj: proj(id), pts: LH.scoring.points(r.a, s.scoring), sa: r.a || null, bye: clk.nfl.byes[tm] || null, game: ((clk.nfl.weeks || {})[clk.current] || {})[tm] || null };
       });
       return { players: list, week: clk.current };
     },
@@ -378,7 +378,44 @@
       return { schedule: sd.schedule };
     }),
     rescore: (req) => change((league, st, sd, clk) => { commish(req); return { results: G.finalize(league, st, sd, clk, Number(req.week), false) }; }),
-    payment: (req) => change((league, st, sd) => { const u = commish(req); sd.payments = sd.payments || []; sd.payments.push({ team: req.team, amount: U.round(Number(req.amount) || 0, 2), note: String(req.note || '').slice(0, 100), at: Date.now(), by: u.id }); return {}; }),
+    // a payment in (positive) or out to the team (negative), with how it was paid and a note
+    payment: (req) => change((league, st, sd) => {
+      const u = commish(req), amount = U.round(Number(req.amount) || 0, 2);
+      if (!league.teams.some(t => t.id === req.team)) fail('Pick a team.');
+      if (!amount) fail('Type the amount.');
+      sd.payments = sd.payments || [];
+      sd.payments.push({ team: req.team, amount, method: String(req.method || '').trim().slice(0, 30), note: String(req.note || '').trim().slice(0, 100), at: Date.now(), by: u.id });
+      return { payments: sd.payments };
+    }),
+    paymentRemove: (req) => change((league, st, sd) => {
+      commish(req);
+      const before = (sd.payments || []).length;
+      sd.payments = (sd.payments || []).filter(p => !(p.at === Number(req.at) && p.team === req.team));
+      if (sd.payments.length === before) fail('That payment was already removed.');
+      return { payments: sd.payments };
+    }),
+    // ---- Payment options and payout choices: their own document, never in what the app loads for everyone
+    payInfo: (req) => {
+      const u = me(req), league = G.load(), pay = ST.get('pay') || {}, boss = u.role === 'commish';
+      const mine = boss ? league.teams.map(t => t.id) : (u.teams || []), prefs = {};
+      mine.forEach(t => { if ((pay.prefs || {})[t]) prefs[t] = pay.prefs[t]; });
+      return { options: pay.options || [], prefs, payments: boss ? ((G.seasonDoc() || {}).payments || []) : null };
+    },
+    payOptions: (req) => ST.locked(() => {
+      commish(req);
+      const pay = ST.get('pay') || {};
+      pay.options = LH.money.cleanOptions(req.options, pay.options);
+      ST.put('pay', pay);
+      return { options: pay.options };
+    }),
+    payPref: (req) => ST.locked(() => {
+      const u = me(req), team = myTeam(u, req.team, G.load()), pay = ST.get('pay') || {};
+      pay.prefs = pay.prefs || {};
+      const p = LH.money.cleanPref(req, pay.options || []);
+      if (p) pay.prefs[team] = Object.assign(p, { at: Date.now(), by: u.id }); else delete pay.prefs[team];
+      ST.put('pay', pay);
+      return { pref: pay.prefs[team] || null };
+    }),
     announce: (req) => { commish(req); const league = G.load(); LH.notify.everyone(league, { kind: 'news', title: league.settings.league.name, body: String(req.text || '').slice(0, 1000), path: '#home' }); return { message: 'Sent.' }; },
     espn: (req) => { commish(req); if (req.leagueId != null) ST.locked(() => { const league = G.load(); league.settings.data.espnLeagueId = String(req.leagueId).replace(/\D/g, ''); ST.put('league', league); }); if (req.s2 != null) ST.secret('espn_s2', String(req.s2).replace(/["'\s]/g, '')); if (req.swid != null) { let w = String(req.swid).replace(/["'\s]/g, ''); if (w && w[0] !== '{') w = '{' + w; if (w && w.slice(-1) !== '}') w += '}'; ST.secret('SWID', w); } return { connected: !!ST.secret('espn_s2') }; },
     espnImport: (req) => { const u = commish(req); const out = LH.espnImport.run(req.parts || ['settings', 'teams', 'schedule', 'rosters', 'results', 'draft'], u.id); API.changed(); return out; },

@@ -12,6 +12,15 @@
     const m = Math.pow(10, d == null ? 2 : d), n = Number(x) || 0;
     return Math.round(n * m + (n >= 0 ? 1e-7 : -1e-7)) / m;
   };
+  // Down to d decimal places, never up (12.38 → 12.3, −2.67 → −2.7); the nudge keeps 12.299999… (how computers add
+  // 12.2 + 0.1) from becoming 12.2, and "+ 0" keeps −0 from showing as "−0.0"
+  U.floorTo = (x, d) => { const m = Math.pow(10, d == null ? 1 : d), n = Number(x) || 0; return Math.floor(n * m + 1e-6) / m + 0; };
+  // Points as shown everywhere: the league's decimal places (1 unless it picked 2), and points scored are never rounded
+  // up; projections and averages (near = true) go to the nearest ("103.7", "1,181.3")
+  U.pts = (x, d, near) => {
+    const dd = d === 2 ? 2 : 1, v = near ? U.round(x, dd) + 0 : U.floorTo(x, dd);
+    return v.toLocaleString('en-US', { minimumFractionDigits: dd, maximumFractionDigits: dd });
+  };
   U.num = (x) => { const n = Number(x); return isFinite(n) ? n : 0; };
   U.clone = (x) => x == null ? x : JSON.parse(JSON.stringify(x));
   U.sum = (list, fn) => (list || []).reduce((s, x) => s + (fn ? fn(x) : x), 0);

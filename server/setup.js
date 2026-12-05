@@ -56,8 +56,9 @@
         ['This spreadsheet runs your league. Everything (rules, teams, managers, and the draft) is managed in the app, not here.'],
         [app ? 'The app: ' + app : 'The app: click League, then Get the App Link, in the menu above.'],
         ['The League menu above has Get the App Link, Update Now, and Status.'],
-        ['Your league is kept in hidden tabs whose names start with an underscore (_). Please don’t delete or rename them.']] :
-        [[P.name || 'League'], ['Almost done: click League, then Set Up, in the menu above. Then click Create the League in the window that opens.'], [''], [''], ['']];
+        ['Your league is kept in hidden tabs whose names start with an underscore (_). Please don’t delete or rename them.'],
+        ['If the app, Google, or ESPN ever has a problem, the Backup Mode tab lets you run the league from this spreadsheet (and keep the app or a public sheet going).']] :
+        [[P.name || 'League'], ['Almost done: click League, then Set Up, in the menu above. Then click Create the League in the window that opens.'], [''], [''], [''], ['']];
       sh.getRange(1, 1, rows.length, 1).setValues(rows);
       try { sh.getRange(1, 1).setFontSize(18).setFontWeight('bold'); sh.setColumnWidth(1, 820); ss.setActiveSheet(sh); } catch (e) {}
       PropertiesService.getScriptProperties().setProperty('LH_START_TAB', '1');

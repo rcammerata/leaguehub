@@ -273,6 +273,38 @@ a.match:active{transform:scale(.995)}
 .lines div b{color:var(--text);font-weight:600}
 .lines .sum{border-top:1px solid var(--line);padding-top:6px;margin-top:2px;color:var(--text);font-weight:700}
 .payouts{display:grid;grid-template-columns:1fr 1fr;gap:12px}
+/* Payment options at the bottom of the Money page: a heading with a + right after it that opens it (a − once open) */
+.payopts > summary{display:flex;align-items:center;justify-content:flex-start;gap:12px;list-style:none;cursor:pointer}
+.payopts > summary::-webkit-details-marker{display:none}
+.payopts .plus{position:relative;width:30px;height:30px;border-radius:50%;border:1.5px solid var(--line);background:var(--panel);flex:none}
+.payopts .plus::before,.payopts .plus::after{content:'';position:absolute;left:50%;top:50%;width:12px;height:2px;margin:-1px 0 0 -6px;background:var(--text);border-radius:1px}
+.payopts .plus::after{transform:rotate(90deg);transition:transform .15s}
+.payopts[open] .plus::after{transform:rotate(0deg)}
+.po-card{margin:0 0 12px;padding:14px 16px}
+.po-card h3{margin:0 0 6px}
+.po{padding:9px 0;border-top:1px solid var(--line)}
+.po-card h3 + .po{border-top:0;padding-top:2px}
+.po b{display:block;font-size:15.5px}
+.po-d{font-size:14.5px;margin-top:2px;overflow-wrap:anywhere}
+.po-n{font-size:13px;color:var(--muted);margin-top:2px;overflow-wrap:anywhere}
+.po-team .tn{flex:1;min-width:0;font-size:14.5px;font-weight:700}
+.po-ns{font-size:13px;color:var(--faint);white-space:nowrap}
+.po-pref{margin:4px 0 0 38px}
+.po-ed{display:grid;gap:6px;padding:10px 0;border-bottom:1px solid var(--line)}
+.po-ed:first-child{padding-top:2px}
+.po-ed1{display:flex;gap:8px;align-items:center}
+.po-ed1 .input{flex:1;min-width:0}
+#payEd + div{margin-top:10px}
+.ftitle{margin:0 0 10px}
+/* Backup Mode: on or off at a glance */
+.bk-state{display:flex;align-items:center;gap:10px;font-size:17px}
+.bk-dot{width:12px;height:12px;border-radius:50%;background:var(--faint);flex:none}
+.bk-dot.on{background:var(--gold)}
+.bk-log p{margin:0 0 4px}
+.bk-log p:last-child{margin:0}
+.banner.bk p{border-color:var(--gold)}
+.pay-amt{display:grid;gap:5px;justify-items:end;text-align:right}
+.pay-amt b{font-stretch:75%;font-weight:800;font-size:18px;line-height:1.1;white-space:nowrap}
 .payouts .card{padding:14px 16px}
 .payouts h3{margin:0 0 8px;font-size:16px}
 .place{display:grid;grid-template-columns:28px 1fr auto;gap:8px;align-items:baseline;padding:6px 0;border-top:1px solid var(--line)}
@@ -795,6 +827,9 @@ img.nfl{width:16px;height:16px;object-fit:contain;flex:none;vertical-align:-3px}
 :is(.prow,.rrow) .t2,:is(.prow,.rrow) .t3{font-size:12.5px;line-height:16px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;min-width:0}
 :is(.prow,.rrow) .t2{color:var(--muted)}
 :is(.prow,.rrow) .t2.on{color:var(--text)}
+/* Players rows: the game line a little smaller so the opponent fits on standard and small iPhones (anything longer
+   still ends in "…", like the stat line under it) */
+.prow .t2{font-size:11px}
 :is(.prow,.rrow) .t3{color:var(--faint)}
 /* Players: position, picture, the player, projection, score, and the button. Every row shares the list's columns, so the
    numbers line up whatever button a row has; the game and stat lines run on under the numbers. */
@@ -823,6 +858,7 @@ img.nfl{width:16px;height:16px;object-fit:contain;flex:none;vertical-align:-3px}
 .pnum{text-align:center;font-size:16.5px;font-weight:700;font-stretch:75%;color:var(--muted);white-space:nowrap;align-self:center}
 .prow-h .pnum{font-size:11.5px;font-stretch:100%}
 .pnum.b{color:var(--text);font-weight:800}
+.pnum.played{font-weight:400}
 .pact{display:flex;justify-content:flex-end;gap:6px;align-items:center}
 .prow > .pact{margin-left:6px}
 /* one line, a little smaller; a list's buttons are all one width */

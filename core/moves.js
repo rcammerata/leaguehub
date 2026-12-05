@@ -244,9 +244,13 @@
     return out;
   };
 
-  // Waiver priority for the 'reverse' type: each week it resets to the reverse of the standings
+  // Waiver priority for the weekly types: each week it resets to the reverse of the standings, or by total points (the
+  // fewest first; a tie goes to the team lower in the standings)
   M.newWeek = (st, s, standings) => {
-    if (s.waivers.type === 'reverse' && standings && standings.length) st.order = standings.slice().reverse().map(r => r.id);
+    if (!standings || !standings.length) return;
+    const back = standings.slice().reverse();
+    if (s.waivers.type === 'reverse') st.order = back.map(r => r.id);
+    if (s.waivers.type === 'reverseTotal') st.order = back.map((r, i) => [r, i]).sort((a, b) => (U.num(a[0].pf) - U.num(b[0].pf)) || (a[1] - b[1])).map(x => x[0].id);
   };
 
   // Processes every claim on players whose waiver time is up. Returns what happened, for notifications.

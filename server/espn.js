@@ -49,6 +49,8 @@
         if (Object.keys(ov).some(k => k !== '16' && Number(ov[k]) !== base)) byPosition.push(LH.scoring.label(it.statId));
       });
       if (Object.keys(items).length) changes['scoring.items'] = items;
+      // a league whose points can have two decimal places on ESPN (like 0.04 a passing yard) shows two here as well
+      if (Object.keys(items).length && LH.scoring.rounds({ items, partial: {}, decimals: 1 })) changes['scoring.decimals'] = 2;
       if (byPosition.length) done.push('note: different points by position aren’t supported yet (' + U.uniq(byPosition).join(', ') + ')');
       if (ss.matchupPeriodCount) changes['schedule.regularWeeks'] = Number(ss.matchupPeriodCount);
       if (ss.playoffTeamCount) changes['playoffs.teams'] = Number(ss.playoffTeamCount);

@@ -176,6 +176,15 @@ check('divisions: saving the list again, renaming one, or adding one never takes
 });
 
 // ---- League History
+check('ESPN out of reach for a moment: tried once more, then a plain message', () => {
+  const real = g.UrlFetchApp.fetch; let n = 0;
+  g.UrlFetchApp.fetch = () => { n++; if (n === 1) throw new Error('Address unavailable: https://lm-api-reads.fantasy.espn.com/x'); return { getResponseCode: () => 200, getContentText: () => '{"ok":1}' }; };
+  try { assert.deepStrictEqual(LH.data.fetch('https://example.com/a'), { ok: 1 }); assert.strictEqual(n, 2, 'answered on the second try'); }
+  finally { g.UrlFetchApp.fetch = real; }
+  g.UrlFetchApp.fetch = () => { throw new Error('Address unavailable: https://lm-api-reads.fantasy.espn.com/x'); };
+  try { assert.throws(() => LH.data.fetch('https://example.com/a'), /^Error: ESPN couldn’t be reached just now\. Try again in a minute\.$/); }
+  finally { g.UrlFetchApp.fetch = real; }
+});
 check('history: the edition’s past seasons are added once, and the commissioner can add and remove one', () => {
   const lg0 = LH.league.load(), clk = LH.league.clock(lg0, Date.now());
   LH.extras.historyJob(clk);
@@ -196,6 +205,148 @@ check('one-time rule changes: an edition’s change is made once, so the commiss
     call('settings', { t: T, changes: { 'waivers.byeSwap': before } });
     LH.extras.historyJob(clk); assert.strictEqual(LH.league.load().settings.waivers.byeSwap, before, 'only once');
   } finally { LH.PRODUCT.oneTime = was; }
+});
+// ---- Money: payment options and payout choices stay private; payments say how they were paid
+check('payment options: only people signed in see them, and only a team’s own managers and the commissioner see how it wants to be paid', () => {
+  call('settings', { t: T, changes: { 'money.enabled': true, 'money.entry': 100, 'money.payOptions': true } });
+  assert.match(tryCall('payOptions', { t: M2, options: [{ title: 'Venmo', detail: '@x' }] }).error, /Only the commissioner/);
+  const o = call('payOptions', { t: T, options: [{ title: 'Venmo', detail: 'https://venmo.com/u/league-pot', note: 'Put your team name in the note' }, { title: 'PayPal', detail: 'pot@example.com' }, { title: '', detail: '', note: '' }] }).options;
+  assert.strictEqual(o.length, 2, 'an empty row is skipped');
+  assert.match(tryCall('payOptions', { t: T, options: [{ title: '', detail: 'x' }] }).error, /needs a name/);
+  call('payPref', { t: M2, team: 't2', option: o[1].id, detail: 'mgr2@example.com', note: 'Thanks' });
+  assert.match(tryCall('payPref', { t: M2, team: 't3', option: o[0].id, detail: '@m3' }).error, /isn’t your team/);
+  assert.match(tryCall('payPref', { t: M2, team: 't2', option: 'nope', detail: 'x' }).error, /Pick one of the league/);
+  assert.match(tryCall('payPref', { t: M2, team: 't2', option: o[0].id, detail: ' ' }).error, /where you want the money sent/);
+  const mine = call('payInfo', { t: M2 });
+  assert.strictEqual(mine.options.length, 2); assert.deepStrictEqual(Object.keys(mine.prefs), ['t2']); assert.strictEqual(mine.payments, null);
+  call('payPref', { t: T, team: 't5', option: o[0].id, detail: '@five' });
+  assert.deepStrictEqual(Object.keys(call('payInfo', { t: T }).prefs).sort(), ['t2', 't5'], 'the commissioner sees every team’s');
+  assert.deepStrictEqual(Object.keys(call('payInfo', { t: M2 }).prefs), ['t2'], 'a manager only sees his own');
+  assert.match(tryCall('payInfo', {}).error, /sign in/);
+  LH.api.changed();
+  const text = LH.api.doGet({ parameter: { a: 'boot' } }).getContent();
+  ['venmo.com', 'pot@example.com', 'mgr2@example.com', '@five', 'Put your team name'].forEach(x => assert.ok(text.indexOf(x) < 0, x + ' isn’t in what everyone loads'));
+  const again = call('payOptions', { t: T, options: o.concat([{ title: 'Cash App', detail: '$pot' }]) }).options;
+  assert.strictEqual(again[1].id, o[1].id, 'saved again, an option keeps its id'); assert.strictEqual(call('payInfo', { t: M2 }).prefs.t2.option, o[1].id);
+  call('payPref', { t: M2, team: 't2', option: '' }); assert.deepStrictEqual(call('payInfo', { t: M2 }).prefs, {}, 'cleared');
+});
+check('payments: recorded with how they were paid, counted in the balances, and a mistake can be removed', () => {
+  const r = call('payment', { t: T, team: 't2', amount: 100, method: 'PayPal', note: 'Entry' }), p = r.payments.filter(x => x.team === 't2').pop();
+  assert.strictEqual(p.method, 'PayPal'); assert.strictEqual(p.amount, 100);
+  assert.match(tryCall('payment', { t: T, team: 'nope', amount: 5 }).error, /Pick a team/);
+  assert.match(tryCall('payment', { t: T, team: 't2', amount: 0 }).error, /amount/);
+  assert.match(tryCall('payment', { t: M2, team: 't2', amount: 5 }).error, /Only the commissioner/);
+  LH.api.changed();
+  let b = JSON.parse(LH.api.doGet({ parameter: { a: 'boot' } }).getContent());
+  assert.strictEqual(b.money.teams.filter(x => x.team === 't2')[0].paid, 100);
+  assert.ok(JSON.stringify(b).indexOf('"Entry"') < 0, 'payment notes aren’t in what everyone loads');
+  call('paymentRemove', { t: T, team: 't2', at: p.at });
+  assert.strictEqual(call('payInfo', { t: T }).payments.filter(x => x.team === 't2').length, 0);
+  LH.api.changed(); b = JSON.parse(LH.api.doGet({ parameter: { a: 'boot' } }).getContent());
+  assert.strictEqual(b.money.teams.filter(x => x.team === 't2')[0].paid, 0);
+});
+// ---- Backup Mode: the league from its own spreadsheet
+const tabRows = (name, from) => (g.__.sheets[name] ? g.__.sheets[name].rows : []).slice((from || 3) - 1).filter(r => r && r.some(v => v !== '' && v != null));
+const setRow = (name, rowNumber, vals) => { const sh = g.__.sheets[name]; sh.rows[rowNumber - 1] = vals; };
+const bootNow = () => { LH.api.changed(); return JSON.parse(LH.api.doGet({ parameter: { a: 'boot' } }).getContent()); };
+check('backup mode: the tabs are made, filled in, and kept up to date while it’s off', () => {
+  LH.backup.sync();
+  ['Backup Mode', 'Scores', 'Standings', 'Rosters', 'Waivers', 'Moves', 'Public View'].forEach(n => assert.ok(g.__.sheets[n], n + ' tab'));
+  const lg = LH.league.load(), st = LH.league.state(), n = lg.teams.length;
+  const rosterRows = tabRows('Rosters');
+  assert.strictEqual(rosterRows.length, Object.keys(st.rosters).reduce((a, t) => a + st.rosters[t].length, 0), 'a row for every player');
+  assert.ok(rosterRows.every(r => typeof r[5] === 'number' && lg.teams.some(t => t.name === r[0])), 'team names and player ids');
+  const s = lg.settings, regGames = (s.playoffs.startWeek - s.schedule.startWeek) * n / 2;
+  assert.strictEqual(tabRows('Scores').length, regGames, 'every regular season game');
+  assert.match(String(g.__.sheets.Standings.rows[2][1]), /^=SORT\(/); assert.match(String(g.__.sheets['Public View'].rows[0][0]), /'Backup Mode'!\$A\$8/);
+  assert.ok((g.__.sheets.Scores.rules || []).some(x => x.c === 2 && x.rule.list && x.rule.list.length === n), 'team names to pick from');
+  assert.ok((g.__.sheets.Rosters.rules || []).some(x => x.c === 2 && x.rule.list && x.rule.list.indexOf('Bench') > -1), 'lineup spots to pick from');
+  assert.strictEqual(g.__.sheets['Backup Mode'].rows[3][0], false, 'Backup Mode starts off'); assert.strictEqual(g.__.sheets['Backup Mode'].rows[5][0], true, 'keep the app running starts on');
+  // a change made in the sheet while it's off is put back
+  const was = g.__.sheets.Rosters.rows[2].slice(); g.__.sheets.Rosters.rows[2][0] = lg.teams[5].name;
+  LH.backup.sync(true); assert.deepStrictEqual(g.__.sheets.Rosters.rows[2], was, 'put back (at the latest an hour later)');
+  g.__.sheets.Rosters.rows[2][0] = lg.teams[5].name; assert.strictEqual(LH.backup.sync(), '', 'a quiet 10 minutes costs nothing');
+  LH.backup.sync(true); assert.deepStrictEqual(g.__.sheets.Rosters.rows[2], was);
+  const b = bootNow(); assert.deepStrictEqual(b.backup, { on: false, app: true, url: '' });
+  assert.ok(JSON.stringify(b).indexOf('sheet-1/edit') < 0, 'the spreadsheet’s own link isn’t in what everyone loads');
+});
+let bk = {};
+check('backup mode: on, managers can’t make moves, and what the commissioner changes in the sheet is saved and wins', () => {
+  assert.match(tryCall('backupSet', { t: M2, on: true }).error, /Only the commissioner/);
+  const r = call('backupSet', { t: T, on: true }); assert.ok(r.backup.on); assert.ok(r.backup.sheet);
+  assert.strictEqual(bootNow().backup.on, true);
+  const lg = LH.league.load(), st0 = LH.league.state(), name = (id) => lg.teams.filter(t => t.id === id)[0].name, week = LH.league.clock(lg, Date.now()).current;
+  assert.match(tryCall('drop', { t: M2, team: 't2', player: st0.rosters.t2[0].id }).error, /Backup Mode/);
+  assert.match(tryCall('commishMove', { t: T, team: 't2', drops: [st0.rosters.t2[0].id] }).error, /spreadsheet/);
+  // scores: this week's first game, typed in
+  const sc = g.__.sheets.Scores.rows, gi = sc.findIndex((x, i) => i >= 2 && x && x[0] === week);
+  sc[gi][2] = 101.5; sc[gi][4] = 99.25;
+  // rosters: a trade (t2 <-> t3), a pickup by name only (t4), a drop (t5), and a lineup change (t6)
+  const ro = g.__.sheets.Rosters.rows, rowOf = (team, k) => ro.map((x, i) => [x, i]).filter(x => x[1] >= 2 && x[0] && x[0][0] === name(team))[k || 0][1];
+  const r2 = rowOf('t2', 3), r3 = rowOf('t3', 3), give = ro[r2][5], get = ro[r3][5];
+  ro[r2][0] = name('t3'); ro[r3][0] = name('t2');
+  const owned = {}; Object.keys(st0.rosters).forEach(t => st0.rosters[t].forEach(e => { owned[e.id] = 1; }));
+  const uni = LH.data.universe(lg.settings.league.season).p, free = Object.keys(uni).filter(id => !owned[id] && uni[id][1] === 'WR').sort((a, b) => uni[b][3] - uni[a][3])[0];
+  ro.push([name('t4'), 'Bench', uni[free][0], '', '', '']);
+  const r5 = rowOf('t5', 4), dropped = ro[r5][5]; ro.splice(r5, 1);
+  const r6 = rowOf('t6', 0), benchRow = ro.map((x, i) => [x, i]).filter(x => x[1] >= 2 && x[0] && x[0][0] === name('t6') && x[0][1] === 'Bench')[0][1];
+  const starter = ro[r6][1]; const benchId = ro[benchRow][5]; ro[benchRow][1] = starter; ro[r6][1] = 'Bench';
+  // the waiver order: the last team first
+  const wv = g.__.sheets.Waivers.rows, lastRow = tabRows('Waivers').length + 1; const top = wv[2][1]; wv[2][1] = wv[lastRow][1]; wv[lastRow][1] = top;
+  // and something the league changed after the sheet was copied (a lineup change on t8, not in the sheet): it stays,
+  // and the Rosters tab is drawn again to show it
+  let moved8 = 0;
+  LH.store.locked(() => { const st = LH.league.state(); const e = st.rosters.t8.filter(x => x.slot === 'BN')[0]; e.slot = 'IR'; moved8 = e.id; LH.store.put('state', st); });
+  LH.backup.sync();
+  assert.strictEqual(LH.league.state().rosters.t8.filter(e => e.id === moved8)[0].slot, 'IR', 'the league’s own change stays');
+  assert.strictEqual(g.__.sheets.Rosters.rows.filter(x => x && x[5] === moved8)[0][1], 'IR', 'and the sheet shows it');
+  const st = LH.league.state(), sd = LH.league.seasonDoc(), a = lg.teams.filter(t => t.name === sc[gi][1])[0].id, bT = lg.teams.filter(t => t.name === sc[gi][3])[0].id;
+  assert.strictEqual(sd.manual[week][a], 101.5); assert.strictEqual(sd.manual[week][bT], 99.25);
+  const boot = bootNow(); assert.strictEqual(boot.scores[a].actual, 101.5); assert.ok(boot.scores[a].manual);
+  assert.ok(st.rosters.t3.some(e => e.id === give) && st.rosters.t2.some(e => e.id === get), 'traded');
+  assert.ok(st.rosters.t4.some(e => e.id === Number(free)), 'picked up by name');
+  assert.ok(!st.rosters.t5.some(e => e.id === dropped) && st.waivers[dropped], 'dropped, and on waivers');
+  assert.strictEqual(st.rosters.t6.filter(e => e.id === benchId)[0].slot !== 'BN', true, 'lineup changed');
+  assert.strictEqual(lg.teams.filter(t => t.id === st.order[0])[0].name, wv[2][1], 'waiver order from the sheet');
+  const tx = st.tx.filter(x => x.by === 'backup');
+  assert.ok(tx.some(x => x.type === 'trade' && x.team === 't2' || x.type === 'trade' && x.team === 't3'), 'the trade is in Activity');
+  assert.ok(tx.some(x => x.type === 'add' && x.team === 't4' && x.adds[0] === Number(free)) && tx.some(x => x.type === 'drop' && x.team === 't5'));
+  assert.strictEqual(g.__.sheets.Rosters.rows.filter(x => x && x[2] === uni[free][0])[0][5], Number(free), 'the player id was filled in');
+  assert.match(String(g.__.sheets['Backup Mode'].rows[16][1]), /Saved: 2 scores/);
+  // a name the app can't find: nothing is saved, and the status says which row
+  ro.push([name('t7'), 'Bench', 'Nobody Byname Zzq', '', '', '']);
+  LH.backup.sync(); assert.match(String(g.__.sheets['Backup Mode'].rows[16][1]), /no NFL player named “Nobody Byname Zzq”/);
+  ro.pop(); LH.backup.sync();
+  bk = { week, a, bT, give };
+});
+check('backup mode: the public view link and keeping the app running are set from Commissioner Tools', () => {
+  assert.match(tryCall('backupSet', { t: T, link: 'https://example.com/x' }).error, /Publish to web/);
+  call('backupSet', { t: T, pub: true, link: 'https://docs.google.com/spreadsheets/d/e/2PACX-abc/pubhtml', app: false });
+  const b = bootNow(); assert.strictEqual(b.backup.url, 'https://docs.google.com/spreadsheets/d/e/2PACX-abc/pubhtml'); assert.strictEqual(b.backup.app, false);
+  call('backupSet', { t: T, pub: false, app: true }); assert.strictEqual(bootNow().backup.url, '');
+});
+check('backup mode: a week filled in from ESPN (the app’s own numbers) and from Sleeper (they count as the commissioner’s)', () => {
+  const lg = LH.league.load(), w = bk.week - 1;
+  const r = call('backupFill', { t: T, week: w }); assert.match(r.message, /from (ESPN|Sleeper)/);
+  const rows = tabRows('Scores').filter(x => x[0] === w);
+  assert.ok(rows.length && rows.every(x => typeof x[2] === 'number' && typeof x[4] === 'number'), 'every game that week has points');
+  if (/ESPN/.test(r.message)) assert.ok(!(LH.league.seasonDoc().manual || {})[w], 'ESPN’s numbers aren’t the commissioner’s');
+  const r2 = LH.backup.fill(w, 'sleeper'); assert.strictEqual(r2.from, 'Sleeper');
+  LH.backup.sync();
+  const man = (LH.league.seasonDoc().manual || {})[w] || {};
+  assert.ok(Object.keys(man).length >= 1 || tabRows('Scores').filter(x => x[0] === w).every(x => x[2] === 0), 'Sleeper’s numbers count once saved');
+  // clear that week again (a blank goes back to the app's own number)
+  tabRows('Scores').forEach((x, i) => { if (x[0] === w) { const sh = g.__.sheets.Scores.rows; const k = sh.indexOf(x); sh[k][2] = ''; sh[k][4] = ''; } });
+  LH.backup.sync(); assert.ok(!(LH.league.seasonDoc().manual || {})[w], 'cleared');
+});
+check('backup mode: off again, what the commissioner entered stays', () => {
+  call('backupSet', { t: T, on: false });
+  assert.strictEqual(bootNow().backup.on, false);
+  assert.strictEqual(LH.league.seasonDoc().manual[bk.week][bk.a], 101.5, 'the typed-in score stays');
+  assert.ok(LH.league.state().rosters.t3.some(e => e.id === bk.give), 'the trade stays');
+  const sc = tabRows('Scores').filter(x => x[0] === bk.week && (x[2] === 101.5 || x[4] === 101.5));
+  assert.strictEqual(sc.length, 1, 'the sheet still shows it');
+  call('drop', { t: M2, team: 't2', player: LH.league.state().rosters.t2.slice(-1)[0].id });   // moves work again
 });
 // ---- Keepers
 check('keepers: costs from this season’s draft, picking waits for the season to end, the commissioner can set one', () => {

@@ -55,6 +55,8 @@ Points for each stat.
 | --- | --- | --- |
 | Scoring | Choices: Standard (No points for catches); Half PPR (Half a point per catch); PPR (A point per catch); Custom (Set every number yourself). | Standard |
 | Points for each stat | Every stat ESPN tracks. Leave a stat at 0 to ignore it. | Standard (see the Scoring page in the app) |
+| Partial points | For stats scored in steps, like every 25 yards | [object Object] |
+| Decimal places | Points scored are never rounded up. Projections round to the nearest. Choices: One (like 12.3); Two (like 12.34). | One (like 12.3) |
 
 ## Schedule & Playoffs
 
@@ -82,7 +84,7 @@ Waiver order, bidding, and pickup limits.
 
 | Setting | What it Does | Starts as |
 | --- | --- | --- |
-| Who gets a player when two teams want him | Choices: Waiver order (Starts in reverse draft order. Whoever gets a player moves to the back of the line); Reverse standings each week (Each week the order resets to the reverse of the standings. Whoever gets a player moves to the back for the rest of the week); Blind bidding (FAAB) (Each team has a budget for the season. The highest bid wins). | Waiver order |
+| Who gets a player when two teams want him | Choices: Waiver order (Starts in reverse draft order. Whoever gets a player moves to the back of the line); Reverse standings each week (Each week the order resets to the reverse of the standings. Whoever gets a player moves to the back for the rest of the week); Reverse total points each week (Each week the order resets so the team with the fewest total points goes first. Whoever gets a player moves to the back for the rest of the week); Blind bidding (FAAB) (Each team has a budget for the season. The highest bid wins). | Waiver order |
 | Bidding budget for the season |  | $100 |
 | Allow $0 bids |  | on |
 | Days a dropped player stays on waivers |  | 2 |
@@ -126,7 +128,7 @@ Draft type, order, clock, and keepers.
 
 ## Money
 
-Fees, prizes, and who has paid.
+Fees, prizes, and payment options.
 
 | Setting | What it Does | Starts as |
 | --- | --- | --- |
@@ -139,6 +141,7 @@ Fees, prizes, and who has paid.
 | Weekly high score prize | Ties split it. | $0 |
 | Keeper, pickup, and trade fees go to | Choices: The prize pot (Split by the prize percentages below); The two winners (Half to the champion and half to the total points winner). | The prize pot |
 | Prizes | Percent of what’s left after weekly prizes. | Super Bowl 60/30/10% |
+| Payment options | Where managers send money, and how each one wants to be paid. Only people signed in see them. | off |
 
 ## Notifications
 

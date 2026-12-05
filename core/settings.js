@@ -31,7 +31,7 @@
   S.SLOT_BY_ESPN = U.byKey(S.SLOTS, 'espn');
 
   // ---- Every setting. type: text | longtext | number | money | toggle | choice | color | image | slots | scoring |
-  // payouts | fees | dayhour. `when` shows a field only when another setting has a value ("waivers.type=faab").
+  // payouts | fees | partial | dayhour. `when` shows a field only when another setting has a value ("waivers.type=faab").
   const DOW_OPTS = U.DOW.map((d, i) => [i, d]);
   const HOURS = Array.from({ length: 24 }, (_, h) => [h, (h % 12 || 12) + ':00 ' + (h < 12 ? 'AM' : 'PM')]);
   S.SECTIONS = [
@@ -74,7 +74,11 @@
     { id: 'scoring', title: 'Scoring', help: 'Points for each stat', fields: [
       { key: 'scoring.preset', label: 'Scoring', type: 'choice', dflt: 'standard', options: [
         ['standard', 'Standard', 'No points for catches.'], ['half', 'Half PPR', 'Half a point per catch.'], ['ppr', 'PPR', 'A point per catch.'], ['custom', 'Custom', 'Set every number yourself.']] },
-      { key: 'scoring.items', label: 'Points for each stat', type: 'scoring', dflt: null, help: 'Every stat ESPN tracks. Leave a stat at 0 to ignore it.' }
+      { key: 'scoring.items', label: 'Points for each stat', type: 'scoring', dflt: null, help: 'Every stat ESPN tracks. Leave a stat at 0 to ignore it.' },
+      { key: 'scoring.partial', label: 'Partial points', type: 'partial', dflt: { passing: false, rushing: false, receiving: false, kicking: false, yardsAllowed: false, pointsAllowed: false, returns: false },
+        help: 'For stats scored in steps, like every 25 yards' },
+      { key: 'scoring.decimals', label: 'Decimal places', type: 'choice', dflt: 1, options: [[1, 'One (like 12.3)'], [2, 'Two (like 12.34)']],
+        help: 'Points scored are never rounded up. Projections round to the nearest.' }
     ]},
     { id: 'schedule', title: 'Schedule & Playoffs', help: 'Regular season, playoffs, and tiebreakers', fields: [
       { key: 'schedule.regularWeeks', label: 'Regular season weeks', type: 'number', min: 1, max: 17, dflt: 14 },
@@ -95,6 +99,7 @@
       { key: 'waivers.type', label: 'Who gets a player when two teams want him', type: 'choice', dflt: 'rolling', options: [
         ['rolling', 'Waiver order', 'Starts in reverse draft order. Whoever gets a player moves to the back of the line.'],
         ['reverse', 'Reverse standings each week', 'Each week the order resets to the reverse of the standings. Whoever gets a player moves to the back for the rest of the week.'],
+        ['reverseTotal', 'Reverse total points each week', 'Each week the order resets so the team with the fewest total points goes first. Whoever gets a player moves to the back for the rest of the week.'],
         ['faab', 'Blind bidding (FAAB)', 'Each team has a budget for the season. The highest bid wins.']] },
       { key: 'waivers.budget', label: 'Bidding budget for the season', type: 'money', dflt: 100, when: 'waivers.type=faab' },
       { key: 'waivers.zeroBids', label: 'Allow $0 bids', type: 'toggle', dflt: true, when: 'waivers.type=faab' },
@@ -137,7 +142,7 @@
       { key: 'keepers.undraftedRound', label: 'Undrafted keepers count as round', type: 'number', min: 1, max: 30, dflt: 10, when: 'keepers.max>0&keepers.cost=round|earlier' },
       { key: 'keepers.noRepeat', label: 'A team can’t keep the same player two years in a row', type: 'toggle', dflt: false, when: 'keepers.max>0', help: 'Another team can still keep him (as if he went in round 1).' }
     ]},
-    { id: 'money', title: 'Money', help: 'Fees, prizes, and who has paid', fields: [
+    { id: 'money', title: 'Money', help: 'Fees, prizes, and payment options', fields: [
       { key: 'money.enabled', label: 'Track money', type: 'toggle', dflt: false },
       { key: 'money.entry', label: 'Entry fee', type: 'money', dflt: 0, when: 'money.enabled=true' },
       { key: 'money.keeperFees', label: 'Keeper fee by last year’s round', type: 'fees', dflt: [], when: 'money.enabled=true', help: 'Round 1 first. A player kept last year counts as round 1.' },
@@ -148,7 +153,9 @@
       { key: 'money.feesTo', label: 'Keeper, pickup, and trade fees go to', type: 'choice', dflt: 'pot', when: 'money.enabled=true', options: [
         ['pot', 'The prize pot', 'Split by the prize percentages below.'], ['winners', 'The two winners', 'Half to the champion and half to the total points winner.']] },
       { key: 'money.payouts', label: 'Prizes', type: 'payouts', dflt: { champion: [60, 30, 10], points: [] }, when: 'money.enabled=true',
-        help: 'Percent of what’s left after weekly prizes.' }
+        help: 'Percent of what’s left after weekly prizes.' },
+      { key: 'money.payOptions', label: 'Payment options', type: 'toggle', dflt: false, when: 'money.enabled=true',
+        help: 'Where managers send money, and how each one wants to be paid. Only people signed in see them.' }
     ]},
     { id: 'notify', title: 'Notifications', help: 'Emails and phone notifications', fields: [
       { key: 'notify.email', label: 'Send emails', type: 'toggle', dflt: true, help: 'Each person picks which emails they want. Google allows about 100 emails a day.' },
@@ -229,6 +236,7 @@
       case 'limits': { const out = {}; S.POSITIONS.forEach(p => { out[p] = Math.max(0, Math.floor(Number((v || {})[p]) || 0)); }); return out; }
       case 'scoring': { const out = {}; Object.keys(v || {}).forEach(k => { const n = Number(v[k]); if (isFinite(n) && n !== 0 && LH.scoring.STATS[k]) out[k] = U.round(n, 4); }); return out; }
       case 'fees': return (Array.isArray(v) ? v : []).map(x => Math.max(0, U.round(Number(x) || 0, 2))).slice(0, 30);
+      case 'partial': { const out = {}; LH.scoring.PARTIAL.forEach(c => { out[c.key] = !!(v && (v[c.key] === true || v[c.key] === 'true')); }); return out; }
       case 'payouts': { const clean = (a) => (Array.isArray(a) ? a : []).map(x => Math.max(0, Number(x) || 0)).slice(0, 10);
         const out = { champion: clean(v && v.champion), points: clean(v && v.points) };
         const total = U.sum(out.champion) + U.sum(out.points); if (total && Math.abs(total - 100) > 0.01) throw new Error('Prizes need to add up to 100% (they add up to ' + U.round(total, 2) + '%).'); return out; }

@@ -18,9 +18,10 @@
       APP.section('League Settings') + '<div class="card list says">' + S.SECTIONS.map(x => item(x.id, x.title, x.help || '')).join('') + '</div>' +
       APP.section('People and Teams') + '<div class="card list says">' + item('share', 'Share the App', 'Your league’s link, and a short one') + item('teams', 'Teams & Divisions', 'Names, logos, and divisions') + item('managers', 'Managers', 'Invite links, logins, and passwords') + '</div>' +
       APP.section('Tools') + '<div class="card list says">' + item('moves', 'Fix a Roster or Lineup', 'Add, drop, change a lineup, or undo a move') + item('process', 'Waivers & Trades', 'Process claims now, or approve trades') +
-      item('games', 'Schedule & Scores', 'Make a new schedule, or re-score a week') + (s.money.enabled ? item('payments', 'Payments', 'Record who has paid') : '') + item('announce', 'Message Everyone', 'Sends to each person’s phone or email') +
+      item('games', 'Schedule & Scores', 'Make a new schedule, or re-score a week') + (s.money.enabled ? item('payments', 'Payments', 'Who has paid, and record a payment') : '') + item('announce', 'Message Everyone', 'Sends to each person’s phone or email') +
       item('#history', 'League History', 'Add or fix past seasons') + (s.keepers.max ? item('#keepers', 'Keepers', 'See picks, set a keeper, or close picking') : '') + item('season', 'Start the Next Season', 'Save this season and get ready for the draft') + '</div>' +
-      APP.section('Data') + '<div class="card list says">' + item('espn', 'ESPN', 'Import a league, or copy one for a trial run') + item('status', 'App Status', 'Last update, emails left today, and version') + '</div>';
+      APP.section('Data') + '<div class="card list says">' + (APP.onEspn() ? '' : item('backup', 'Backup Mode', s && APP.state.boot.backup && APP.state.boot.backup.on ? 'On: you’re running the league from the spreadsheet' : 'If something breaks, run the league from your Google Sheet')) +
+      item('espn', 'ESPN', 'Import a league, or copy one for a trial run') + item('status', 'App Status', 'Last update, emails left today, and version') + '</div>';
   };
 
   // ---- A settings section, drawn from the settings list
@@ -43,6 +44,8 @@
       case 'fees': return '<label class="field">' + label + '<input class="input" name="' + f.key + '" value="' + U.esc((v || []).join(', ')) + '" placeholder="50, 40, 30, 20, 10"><small>Dollar amounts separated by commas, round 1 first. ' + U.esc(f.help || '') + '</small></label>';
       case 'payouts': return '<div class="field">' + label + '<label class="field"><small>' + U.esc((s.league.champLabel || 'Championship') + ': percent for each place, separated by commas, 1st place first.') + '</small><input class="input" name="' + f.key + '.champion" value="' + U.esc((v.champion || []).join(', ')) + '"></label><label class="field"><small>Total Points: percent for each place, the same way.</small><input class="input" name="' + f.key + '.points" value="' + U.esc((v.points || []).join(', ')) + '"></label>' + help + '</div>';
       case 'scoring': return '<div class="field">' + label + '<button type="button" class="btn" data-act="scoringEdit">Edit Points for Each Stat</button>' + help + '</div>';
+      // one checkbox per category, each with a short note from the league's own scoring ("not just every 25")
+      case 'partial': return '<div class="field">' + label + help + LH.scoring.PARTIAL.map(c => '<label class="check"><input type="checkbox" name="' + f.key + '.' + c.key + '"' + (v && v[c.key] ? ' checked' : '') + '><span><b>' + U.esc(c.label) + '</b><br><span class="muted small">' + U.esc(LH.scoring.partialNote(c.key, s.scoring.items)) + '</span></span></label>').join('') + '</div>';
     }
     return '';
   };
@@ -50,8 +53,25 @@
     const s = APP.settings(), sec = S.SECTIONS.filter(x => x.id === id)[0];
     return APP.back('#commish', 'Commissioner Tools') + APP.title(sec.title, sec.help) +
       '<form data-form="settings" class="card form" data-sec="' + id + '">' + sec.fields.filter(f => !f.advanced || st.showAdvanced).map(f => '<div data-when="' + U.esc(f.when || '') + '"' + (S.visible(s, f) ? '' : ' class="hide"') + '>' + input(f, U.deepGet(s, f.key), s) + '</div>').join('') +
-      '<button class="btn gold block" type="submit">Save</button></form>';
+      (id === 'money' ? payEditor(s) : '') + '<button class="btn gold block" type="submit">Save</button></form>' +
+      (id === 'money' && s.money.enabled ? '<div class="card list says" style="margin-top:12px">' + link('payments', 'Payments', 'Who has paid, and record a payment') + '</div>' : '');
   };
+  const link = (go, title, sub) => '<a class="item two" href="' + (go.charAt(0) === '#' ? go : '#commish/' + go) + '"><div><div class="tn">' + U.esc(title) + '</div><div class="t2">' + U.esc(sub) + '</div></div>' + APP.icon('chev', 'go') + '</a>';
+  // ---- The league's payment options (kept on the Google side, away from what everyone loads), edited with the Money
+  // settings: a name (like Venmo), where to send it (a link, phone number, email, or address), and a note
+  const payRow = (o) => '<div class="po-ed" data-id="' + U.esc(o.id || '') + '"><div class="po-ed1"><input class="input" name="po_title" maxlength="30" placeholder="Name, like Venmo" value="' + U.esc(o.title || '') + '" aria-label="Name">' +
+    '<button type="button" class="btn sm" data-act="payRowDel">Remove</button></div><input class="input" name="po_detail" maxlength="200" placeholder="Link, phone number, email, or address" value="' + U.esc(o.detail || '') + '" aria-label="Where to send it">' +
+    '<input class="input" name="po_note" maxlength="200" placeholder="Note (optional)" value="' + U.esc(o.note || '') + '" aria-label="Note"></div>';
+  const payRowsHtml = (pi) => (pi.options.length ? pi.options : [{}]).map(payRow).join('');
+  const payEditor = (s) => {
+    const pi = APP.payInfo((x) => { const ed = document.getElementById('payEd'); if (!ed) return APP.render(); ed.innerHTML = payRowsHtml(x); ed.setAttribute('data-ready', '1'); });
+    const rows = pi ? payRowsHtml(pi) : '<div class="loading"><span class="spin"></span>Loading…</div>';
+    return '<div data-when="money.enabled=true&money.payOptions=true"' + (s.money.enabled && s.money.payOptions ? '' : ' class="hide"') + '><div class="field"><span>Ways to pay the league</span><small>A name (like Venmo), where to send it, and a note. Managers pick from these for how they want to be paid, too.</small>' +
+      '<div id="payEd"' + (pi ? ' data-ready="1"' : '') + '>' + rows + '</div><div><button type="button" class="btn sm" data-act="payRowAdd">Add Another</button></div></div></div>';
+  };
+  APP.actions.payRowAdd = () => { const ed = document.getElementById('payEd'); if (!ed || !ed.getAttribute('data-ready')) return; if (ed.querySelectorAll('.po-ed').length >= LH.money.MAX_OPTIONS) return APP.toast('Up to ' + LH.money.MAX_OPTIONS + ' payment options.'); ed.insertAdjacentHTML('beforeend', payRow({})); };
+  APP.actions.payRowDel = (el) => { const row = el.closest('.po-ed'), ed = document.getElementById('payEd'); if (ed.querySelectorAll('.po-ed').length > 1) row.remove(); else row.querySelectorAll('input').forEach(i => { i.value = ''; }); };
+  const payRows = () => [].map.call(document.querySelectorAll('#payEd .po-ed'), r => ({ id: r.getAttribute('data-id'), title: r.querySelector('[name=po_title]').value, detail: r.querySelector('[name=po_detail]').value, note: r.querySelector('[name=po_note]').value }));
   const readForm = (f, secId) => {
     const sec = S.SECTIONS.filter(x => x.id === secId)[0], s = APP.settings(), changes = {};
     sec.fields.forEach(fl => {
@@ -60,6 +80,7 @@
       else if (fl.type === 'choice') { const c = f.querySelector('[name="' + fl.key + '"]:checked') || el; if (c) changes[fl.key] = c.value; }
       else if (fl.type === 'slots') { const o = {}; S.SLOTS.forEach(sl => { o[sl.key] = Number(f.elements[fl.key + '.' + sl.key].value) || 0; }); changes[fl.key] = o; }
       else if (fl.type === 'limits') { const o = {}; S.POSITIONS.forEach(p => { o[p] = Number(f.elements[fl.key + '.' + p].value) || 0; }); changes[fl.key] = o; }
+      else if (fl.type === 'partial') { const o = {}; LH.scoring.PARTIAL.forEach(c => { const box = f.elements[fl.key + '.' + c.key]; o[c.key] = !!(box && box.checked); }); changes[fl.key] = o; }
       else if (fl.type === 'fees') changes[fl.key] = String(el.value).split(/[,\s]+/).filter(Boolean).map(Number);
       else if (fl.type === 'payouts') changes[fl.key] = { champion: String(f.elements[fl.key + '.champion'].value).split(/[,\s]+/).filter(Boolean).map(Number), points: String(f.elements[fl.key + '.points'].value).split(/[,\s]+/).filter(Boolean).map(Number) };
       else if (fl.type === 'datetime') changes[fl.key] = el.value ? new Date(el.value).getTime() : null;
@@ -68,7 +89,12 @@
     });
     return changes;
   };
-  APP.forms.settings = (f) => APP.run(f.querySelector('button[type=submit]'), 'settings', { changes: readForm(f, f.getAttribute('data-sec')) }, 'Saved.');
+  APP.forms.settings = (f) => {
+    const btn = f.querySelector('button[type=submit]'), ed = f.querySelector('#payEd[data-ready]'), shown = ed && !ed.closest('.hide');
+    // the payment options go to their own private place first (so a problem with them is said before anything saves)
+    const first = shown ? APP.api('payOptions', { options: payRows() }).then(r => { const pi = st.payInfo; if (pi) pi.options = r.options; }).catch(e => { APP.toast(e.message); throw e; }) : Promise.resolve();
+    return first.then(() => APP.run(btn, 'settings', { changes: readForm(f, f.getAttribute('data-sec')) }, 'Saved.')).catch(() => {});
+  };
   // Show or hide fields as choices change ("Hours to vote" only when votes are on)
   document.addEventListener('change', (e) => {
     const f = e.target.closest('form[data-form="settings"]'); if (!f) return;
@@ -175,8 +201,60 @@
   APP.actions.cSched = (el) => APP.confirm('Make a New Schedule?', 'This replaces the whole regular season schedule.', 'Make It', true).then(y => { if (y) APP.run(el, 'schedule', { make: true }, 'New schedule made.'); });
   APP.forms.cRescore = (f) => APP.run(f.querySelector('button'), 'rescore', { week: Number(f.week.value) }, 'Week re-scored.');
 
-  APP.views.c_payments = () => APP.back('#commish', 'Commissioner Tools') + APP.title('Payments') + '<form data-form="cPay" class="card form"><label class="field"><span>Team</span><select class="input" name="team">' + APP.state.boot.teams.map(t => '<option value="' + t.id + '">' + U.esc(t.name) + '</option>').join('') + '</select></label><label class="field"><span>Amount paid (use a minus sign for money paid out to them)</span><input class="input" name="amount" type="number" step="0.01" required></label><label class="field"><span>Note (optional)</span><input class="input" name="note"></label><button class="btn gold block" type="submit">Record It</button></form><p><a class="link" href="#money">See the Money Page</a></p>';
-  APP.forms.cPay = (f) => APP.run(f.querySelector('button'), 'payment', APP.formData(f), 'Recorded.').then(() => f.reset()).catch(() => {});
+  // ---- Payments: who has paid, and recording one. The form starts at what the team owes (or is owed, paid out to
+  // them), with how it was paid when the league has payment options (a payout starts at the way they want to be paid)
+  const payFor = (team) => {
+    const m = APP.state.boot.money, r = m && m.teams.filter(x => x.team === team)[0], bal = r ? r.balance : 0, pi = st.payInfo, pref = pi && (pi.prefs || {})[team];
+    return { dir: bal > 0 ? 'out' : 'in', amount: bal ? Math.abs(bal) : '', owe: bal < 0 ? 'Owes ' + APP.money(-bal) : bal > 0 ? 'Is owed ' + APP.money(bal) : 'All square', pref: pref ? pref.title : '' };
+  };
+  const shortDay = (ms) => { const p = U.et(ms); return ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'][p.m - 1] + ' ' + p.d; };
+  APP.views.c_payments = () => {
+    const b = APP.state.boot, m = b.money, s = APP.settings();
+    const head = APP.back('#commish', 'Commissioner Tools') + APP.title('Payments', 'Who has paid, and record a payment');
+    const links = '<div class="card list says" style="margin-top:12px">' + link('money', 'Money Settings', 'Fees, prizes, and payment options') + link('#money', 'Money Page', 'What everyone owes and has won') + '</div>';
+    if (!m) return head + '<div class="card empty"><p class="sub">Turn on Track money in Money Settings first.</p></div>' + links;
+    const pi = APP.payInfo(), opts = s.money.payOptions && pi ? pi.options : [];
+    const team = st.payTeam && m.teams.some(r => r.team === st.payTeam) ? st.payTeam : (m.teams.filter(r => r.balance < 0)[0] || m.teams[0] || {}).team, d = payFor(team);
+    const method = d.dir === 'out' ? d.pref : (opts.length === 1 ? opts[0].title : '');
+    const form = '<form data-form="cPay" id="payF" class="card form"><h3 class="ftitle">Record a Payment</h3>' +
+      '<label class="field"><span>Team</span><select class="input" name="team">' + b.teams.map(t => '<option value="' + t.id + '"' + (t.id === team ? ' selected' : '') + '>' + U.esc(t.name) + '</option>').join('') + '</select></label>' +
+      '<div class="field"><span>Which way</span>' + [['in', 'They paid the league'], ['out', 'The league paid them']].map(x => '<label class="choice"><input type="radio" name="dir" value="' + x[0] + '"' + (d.dir === x[0] ? ' checked' : '') + '>' + x[1] + '</label>').join('') + '</div>' +
+      '<label class="field"><span>Amount</span><input class="input" name="amount" type="number" inputmode="decimal" step="0.01" min="0" required value="' + d.amount + '"><small id="payOwe">' + U.esc(d.owe) + '</small></label>' +
+      (opts.length ? '<label class="field"><span>How it was paid</span><select class="input" name="method"><option value="">Choose one</option>' + opts.map(o => o.title).concat(['Other']).map(t => '<option' + (t === method ? ' selected' : '') + '>' + U.esc(t) + '</option>').join('') + '</select></label>' : '') +
+      '<label class="field"><span>Note (optional)</span><input class="input" name="note" maxlength="100"></label><button class="btn gold block" type="submit">Record It</button></form>';
+    // who has paid: each team's dues, what's come in (and gone out), and where it stands; tap one to record for it
+    const paid = {}; ((pi && pi.payments) || []).forEach(p => { const x = paid[p.team] = paid[p.team] || { in: 0, out: 0 }; if (p.amount > 0) x.in += p.amount; else x.out -= p.amount; });
+    const who = APP.section('Who Has Paid', 'Tap a team to record a payment for it') + '<div class="card list">' + m.teams.map(r => {
+      const t = APP.team(r.team), cls = r.balance < 0 ? 'owes' : r.balance > 0 ? 'owed' : '', word = r.balance < 0 ? 'Owes' : r.balance > 0 ? 'Is Owed' : 'Even', x = paid[r.team];
+      const line = 'Dues ' + APP.money(r.owes) + ', paid ' + APP.money(x ? x.in : Math.max(0, r.paid)) + (x && x.out ? ', paid out ' + APP.money(x.out) : '');
+      return '<button type="button" class="item two pay-who" data-act="payPick" data-team="' + U.esc(r.team) + '"><div class="tw">' + APP.logo(r.team, 'sm') + '<div><div class="tn">' + U.esc(t.name) + '</div><div class="t2">' + U.esc(line) + '</div></div></div>' +
+        '<div class="bal ' + cls + '"><small>' + word + '</small> <b>' + (r.balance ? APP.money(Math.abs(r.balance)) : '$0') + '</b></div></button>';
+    }).join('') + '</div>';
+    // every payment recorded this season, newest first (a mistake can be removed)
+    const list = ((pi && pi.payments) || []).slice().sort((x, y) => y.at - x.at);
+    const hist = !pi ? '<div class="loading"><span class="spin"></span>Loading payments…</div>' : list.length ? APP.section('Payments So Far') + '<div class="card list">' + list.map(p =>
+      '<div class="item two pay-h"><div><div class="tn">' + U.esc(APP.team(p.team).name) + '</div><div class="t2">' + U.esc(APP.joinLine([shortDay(p.at), p.method, p.note])) + '</div></div>' +
+      '<div class="pay-amt"><b class="' + (p.amount < 0 ? 'neg' : '') + '">' + (p.amount < 0 ? 'Paid out ' + APP.money(-p.amount) : APP.money(p.amount)) + '</b><button type="button" class="btn sm" data-act="payDel" data-team="' + U.esc(p.team) + '" data-at="' + p.at + '">Remove</button></div></div>').join('') + '</div>' : '';
+    return head + form + who + hist + links;
+  };
+  const fillPay = (f, all) => {
+    const d = payFor(f.team.value), dir = all ? d.dir : (f.querySelector('[name=dir]:checked') || {}).value;
+    if (all) { f.querySelector('[name=dir][value="' + d.dir + '"]').checked = true; f.amount.value = d.amount; }
+    const owe = document.getElementById('payOwe'); if (owe) owe.textContent = d.owe;
+    if (f.method) { const opts = [].map.call(f.method.options, o => o.value); f.method.value = dir === 'out' && opts.indexOf(d.pref) > -1 ? d.pref : (opts.length === 3 && dir === 'in' ? opts[1] : ''); }
+  };
+  document.addEventListener('change', (e) => { const f = e.target.closest && e.target.closest('#payF'); if (!f) return; if (e.target.name === 'team') { st.payTeam = e.target.value; fillPay(f, true); } if (e.target.name === 'dir') fillPay(f, false); });
+  APP.actions.payPick = (el) => { const f = document.getElementById('payF'); if (!f) return; f.team.value = el.getAttribute('data-team'); st.payTeam = f.team.value; fillPay(f, true); f.scrollIntoView({ behavior: 'smooth', block: 'start' }); };
+  APP.forms.cPay = (f) => {
+    const d = APP.formData(f), amt = Math.abs(Number(d.amount) || 0);
+    if (!amt) return APP.toast('Type the amount.');
+    st.payTeam = d.team;
+    return APP.run(f.querySelector('button[type=submit]'), 'payment', { team: d.team, amount: d.dir === 'out' ? -amt : amt, method: d.method || '', note: d.note || '' }, 'Recorded.')
+      .then(r => { if (st.payInfo) st.payInfo.payments = r.payments; APP.render(); }).catch(() => {});
+  };
+  APP.actions.payDel = (el) => APP.confirm('Remove This Payment?', 'It comes off ' + APP.team(el.getAttribute('data-team')).name + '’s balance.', 'Remove', true).then(yes => {
+    if (yes) APP.run(null, 'paymentRemove', { team: el.getAttribute('data-team'), at: Number(el.getAttribute('data-at')) }, 'Removed.').then(r => { if (st.payInfo) st.payInfo.payments = r.payments; APP.render(); }).catch(() => {});
+  });
   APP.views.c_announce = () => APP.back('#commish', 'Commissioner Tools') + APP.title('Message Everyone') + '<form data-form="cAnn" class="card form"><label class="field"><span>Message</span><textarea class="input" name="text" required maxlength="1000"></textarea><small>Goes by email or phone notification, whichever each person turned on.</small></label><button class="btn gold block" type="submit">Send</button></form>';
   APP.forms.cAnn = (f) => APP.run(f.querySelector('button'), 'announce', { text: f.text.value }, 'Sent.').then(() => f.reset()).catch(() => {});
 
@@ -213,6 +291,45 @@
     APP.confirm('Start the ' + (s.league.season + 1) + ' Season?', 'Rosters empty out and a new season begins. The ' + s.league.season + ' season is saved first. This can’t be undone from the app.', 'Start It', true)
       .then(yes => { if (yes) APP.run(el, 'newSeason', {}).then(() => APP.go('#draft')).catch(() => {}); });
   };
+  // ---- Backup Mode: run the league from the spreadsheet's tabs if the app, Google's script, or ESPN has a problem
+  APP.views.c_backup = () => {
+    const head = APP.back('#commish', 'Commissioner Tools') + APP.title('Backup Mode', 'If something breaks, run the league from your Google Sheet');
+    if (APP.onEspn()) return head + '<div class="card form"><p>Your league plays on ESPN, so it doesn’t need Backup Mode: ESPN keeps running it.</p></div>';
+    if (!st.backup) { if (!st.backupAsk) { st.backupAsk = 1; APP.api('backupInfo').then(r => { st.backup = r.backup; APP.render(); }).catch(e => { st.backupAsk = 0; APP.toast(e.message); }); } return head + '<div class="loading"><span class="spin"></span>Loading…</div>'; }
+    const x = st.backup, s = APP.settings(), cur = APP.state.boot.week.current || '', first = s.schedule.startWeek, last = LH.settings.lastWeek(s);
+    const about = '<div class="card form bk-about"><p>If the app, Google’s script, or ESPN ever has a problem, turn on Backup Mode and run the league from the tabs in your league’s spreadsheet: type in each team’s points, and move players by editing rows. What you enter there counts, and it stays after you turn Backup Mode off.</p>' +
+      '<p class="muted small">The same switches are on the spreadsheet’s Backup Mode tab, so they work even when this app doesn’t.</p>' + (x.sheet ? '<div class="btns"><a class="btn" href="' + U.esc(x.sheet) + '" target="_blank" rel="noopener">Open the Spreadsheet</a></div>' : '') + '</div>';
+    const sw = '<div class="card form"><div class="bk-state"><span class="bk-dot' + (x.on ? ' on' : '') + '"></span><b>' + (x.on ? 'Backup Mode is on' : 'Backup Mode is off') + '</b></div>' +
+      '<p class="muted small">' + (x.on ? 'Managers can’t make moves, and the app’s own changes (waivers, trades, and automatic lineups) are paused. Changes in the spreadsheet are saved every 10 minutes.' : 'The app keeps the spreadsheet’s tabs up to date, so they’re ready if you ever need them.') + '</p>' +
+      '<div class="btns">' + (x.on ? '<button class="btn" data-act="bkSave">Save the Spreadsheet Now</button><button class="btn" data-act="bkOn" data-v="0">Turn Off Backup Mode</button>' : '<button class="btn gold" data-act="bkOn" data-v="1">Turn On Backup Mode</button>') + '</div></div>';
+    const opts = '<form class="card form" data-form="bkOpts">' +
+      '<label class="check"><input type="checkbox" name="app"' + (x.app ? ' checked' : '') + '><span><b>Keep the app running</b><br><span class="muted small">While Backup Mode is on, everyone can still use the app, and it shows what you enter in the spreadsheet. Off: managers see a note (with the public sheet link, when it’s on) instead.</span></span></label>' +
+      '<label class="check"><input type="checkbox" name="pub"' + (x.pub ? ' checked' : '') + '><span><b>Public sheet</b><br><span class="muted small">The Public View tab shows standings, scores, and rosters, nothing private.</span></span></label>' +
+      '<label class="field"><span>Public sheet link</span><input class="input" name="link" value="' + U.esc(x.link || '') + '" placeholder="https://docs.google.com/spreadsheets/d/e/…/pubhtml"><small>To make it: in the spreadsheet, click File, then Share, then Publish to web. Pick Public View, click Publish, and paste the link here.</small></label>' +
+      '<button class="btn gold block" type="submit">Save</button></form>';
+    const weeks = []; for (let w = first; w <= last; w++) weeks.push(w);
+    const fill = x.on ? '<form class="card form" id="bkFill"><h3 class="ftitle">Fill In a Week’s Points</h3><p class="muted small" style="margin-top:0">From each team’s lineup that week. You can change any number in the spreadsheet after.</p>' +
+      '<label class="field"><span>Week</span><select class="input" name="week">' + weeks.map(w => '<option' + (w === cur ? ' selected' : '') + '>' + w + '</option>').join('') + '</select></label>' +
+      '<div class="btns"><button type="button" class="btn gold" data-act="bkFill" data-from="espn">From ESPN</button><button type="button" class="btn" data-act="bkFill" data-from="sleeper">From Sleeper</button></div></form>' : '';
+    const lines = [x.status, x.copied, x.saved].filter(Boolean);
+    const log = lines.length ? '<div class="card form bk-log">' + lines.map(l => '<p class="muted small">' + U.esc(l) + '</p>').join('') + '</div>' : '';
+    // off: what it is comes first; on: what to do
+    return head + (x.on ? sw + log + fill + opts + about : about + sw + log + opts);
+  };
+  const bkDone = (r) => { if (r && r.backup) st.backup = r.backup; APP.render(); };
+  APP.actions.bkOn = (el) => {
+    const on = el.getAttribute('data-v') === '1';
+    const go = () => APP.run(el, 'backupSet', { on }, on ? 'Backup Mode is on. Make your changes in the spreadsheet.' : 'Backup Mode is off. What you entered was saved.').then(bkDone).catch(() => {});
+    if (!on) return go();
+    APP.confirm('Turn On Backup Mode?', 'Managers can’t make moves until you turn it off, and you run the league from the spreadsheet.', 'Turn It On').then(yes => { if (yes) go(); });
+  };
+  APP.actions.bkSave = (el) => APP.run(el, 'backupSave', {}, false).then(r => { APP.toast(r.message || 'Saved.'); bkDone(r); }).catch(() => {});
+  APP.forms.bkOpts = (f) => APP.run(f.querySelector('button[type=submit]'), 'backupSet', { app: f.app.checked, pub: f.pub.checked, link: f.link.value.trim() }, 'Saved.').then(bkDone).catch(() => {});
+  APP.actions.bkFill = (el) => {
+    const f = document.getElementById('bkFill'), from = el.getAttribute('data-from');
+    return APP.run(el, 'backupFill', { week: Number(f.week.value), from }, false).then(r => { APP.toast(r.message); bkDone(r); }).catch(() => {});
+  };
+
   APP.views.c_status = () => {
     if (!st.cstatus) { APP.api('status').then(r => { st.cstatus = r.status; APP.render(); }).catch(e => APP.toast(e.message)); return APP.back('#commish', 'Commissioner Tools') + APP.title('App Status') + '<div class="loading"><span class="spin"></span>Loading…</div>'; }
     const x = st.cstatus, last = x.last || {};

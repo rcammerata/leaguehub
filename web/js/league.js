@@ -4,7 +4,7 @@
  * commissioner's editor), League Rules (with the full scoring table), and the More menu.
  */
 (function () {
-  const LH = window.LH, U = LH.util, APP = window.APP, esc = U.esc;
+  const LH = window.LH, U = LH.util, APP = window.APP, esc = U.esc, st = APP.state;
   const chev = () => APP.icon('chev', 'chev');
   // Standings and Points, the same size on both pages (a page's own choices go on the next line)
   // Standings | Points, and the divisions beside it on the same row (they wrap only on the narrowest phones)
@@ -79,7 +79,7 @@
     if (fin.length > 1) {
       let best = fin[0], low = fin[0], total = 0;
       fin.forEach(x => { total += x.v; if (x.v > best.v) best = x; if (x.v < low.v) low = x; });
-      sum = '<div class="wkl-sum">' + more + '<span>Average <b>' + APP.pts(U.round(total / fin.length, 2)) + '</b></span><span>Best <b>' + APP.pts(best.v) + '</b> (Week ' + best.n + ')</span><span>Lowest <b>' + APP.pts(low.v) + '</b> (Week ' + low.n + ')</span></div>';
+      sum = '<div class="wkl-sum">' + more + '<span>Average <b>' + APP.projPts(total / fin.length) + '</b></span><span>Best <b>' + APP.pts(best.v) + '</b> (Week ' + best.n + ')</span><span>Lowest <b>' + APP.pts(low.v) + '</b> (Week ' + low.n + ')</span></div>';
     }
     return '<div class="wkl">' + sum + rows + '</div>';
   };
@@ -98,7 +98,7 @@
     list.forEach((t, i) => {
       const width = scale > 0 ? Math.max(2, Math.round(t.total / scale * 100)) : 0, more = t.running > t.total && scale > 0 ? Math.round((t.running - t.total) / scale * 100) : 0;
       const row = '<div class="rk">' + (i + 1) + '</div>' + APP.logo(t.id, 'sm') + '<div class="who"><div class="tn">' + esc(APP.team(t.id).name) + '</div>' + APP.mgr(t.id) + '</div>' +
-        '<div class="pr-t"><div class="tot">' + APP.pts(t.total) + '</div><div class="pb">' + (i === 0 ? 'Leader' : '−' + APP.pts(top - t.total)) + '</div></div>' + chev() +
+        '<div class="pr-t"><div class="tot">' + APP.pts(t.total) + '</div><div class="pb">' + (i === 0 ? 'Leader' : '−' + APP.ptsGap(top, t.total)) + '</div></div>' + chev() +
         '<div class="bar"><i style="width:' + width + '%"></i>' + (more ? '<i class="lv" style="width:' + more + '%"></i>' : '') + '</div>';
       const extra = (t.playoffs > 0 ? [['Regular Season', APP.pts(t.regular)], ['Playoffs', APP.pts(t.playoffs)]] : []).concat(t.running > t.total ? [['Including This Week', APP.pts(t.running)]] : []);
       html += '<details class="pr-d" data-act="ptToggle" data-id="' + esc(t.id) + '"' + (open[t.id] ? ' open' : '') + '><summary class="pr' + (i < paid && top > 0 ? ' paid' : '') + '">' + row + '</summary>' + weekList(t.id, W, hi, extra) + '</details>';
@@ -151,7 +151,7 @@
         }
         const row = (S, win, lose) => {
           if (!S.team) return '<div class="bteam tbd"><span class="sd">' + esc(S.seed || '') + '</span><span class="nm">TBD</span><span class="sc"></span></div>';
-          const pj = !S.done && S.proj != null ? '<span class="pj">Proj. ' + APP.pts(S.proj) + '</span>' : '';
+          const pj = !S.done && S.proj != null ? '<span class="pj">Proj. ' + APP.projPts(S.proj, S.score) + '</span>' : '';
           return '<div class="bteam' + (win ? ' win' : '') + (lose ? ' lose' : '') + (hl === S.team ? ' hl' : '') + '"><span class="sd">' + esc(S.seed || '') + '</span><span class="nm">' + APP.logo(S.team, 'xs') + esc(APP.team(S.team).name) + pj + '</span><span class="sc">' + (future || S.score == null ? '' : APP.pts(S.score)) + '</span></div>';
         };
         const inner = row(A, w === 'a', w === 'b') + row(B, w === 'b', w === 'a'), cls = 'card bgame' + (g.kind === 'final' && w ? ' champ' : '');
@@ -203,8 +203,74 @@
     const pts = b.week.current == null ? b.teams.map(t => ({ id: t.id, v: seasonTotal(t.id) })).sort((x, y) => y.v - x.v).map(x => x.id) : [];
     const cards = [[label, s.money.payouts.champion, champs], ['Total Points', s.money.payouts.points, pts]].filter(c => (c[1] || []).some(Boolean));
     if (cards.length) html += APP.section('Place Winnings') + '<div class="payouts">' + cards.map(c => '<div class="card"><h3>' + esc(c[0]) + '</h3>' + places(c[1], c[2]) + '</div>').join('') + '</div>';
+    // Payment options, for people signed in: where to send money, and how each manager wants to be paid
+    if (s.money.payOptions && APP.me()) html += payOptions();
     return html;
   };
+
+  // ---- Backup Mode with the app turned off: what everyone sees instead
+  APP.views.backupNote = () => {
+    const b = APP.state.boot, bk = b.backup || {};
+    return APP.title(b.league.name + ' Is in Backup Mode') + '<div class="card form"><p>The commissioner is running the league from a spreadsheet for now. Moves are paused until it’s back.</p>' +
+      (bk.url ? '<div class="btns"><a class="btn gold" href="' + esc(bk.url) + '" target="_blank" rel="noopener">See Standings, Scores, and Rosters</a></div>' : '') + '</div>';
+  };
+
+  // ---- Payment options and payout choices (from the Google side, only for people signed in; never in what the app
+  // loads for everyone). APP.payInfo() is { options, prefs: { team: choice }, payments (commissioner only) } once loaded.
+  // (when it arrives the page redraws, or onLoad fills in just its own part so nothing typed is lost)
+  APP.payInfo = (onLoad) => {
+    const me = APP.me(), pi = st.payInfo;
+    if (!me) return null;
+    if (pi && pi.uid === me.id) return pi;
+    if (st.payAsk !== me.id) {
+      st.payAsk = me.id;
+      APP.api('payInfo').then(r => { st.payInfo = Object.assign(r, { uid: me.id }); if (onLoad) onLoad(st.payInfo); else APP.render(); }).catch(e => { st.payAsk = null; APP.toast(e.message); });
+    }
+    return null;
+  };
+  // a link, email, or phone number you can tap; anything else (a handle, an address) as written
+  APP.payLink = (d) => {
+    const v = String(d || '').trim();
+    if (/^https?:\/\/\S+$/i.test(v)) return '<a class="link" href="' + esc(v) + '" target="_blank" rel="noopener">' + esc(v.replace(/^https?:\/\/(www\.)?/i, '').replace(/\/$/, '')) + '</a>';
+    if (/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(v)) return '<a class="link" href="mailto:' + esc(v) + '">' + esc(v) + '</a>';
+    if (/^\+?[\d\s().-]{7,}$/.test(v) && v.replace(/\D/g, '').length >= 7) return '<a class="link" href="tel:' + esc(v.replace(/[^\d+]/g, '')) + '">' + esc(v) + '</a>';
+    return esc(v);
+  };
+  APP.payLines = (x) => '<b>' + esc(x.title) + '</b>' + (x.detail ? '<div class="po-d">' + APP.payLink(x.detail) + '</div>' : '') + (x.note ? '<div class="po-n">' + esc(x.note) + '</div>' : '');
+  // "Payment Options" with a + to open it, at the bottom of the Money page
+  const payOptions = () => {
+    const pi = APP.payInfo(), me = APP.me(), boss = APP.isCommish(), b = APP.state.boot;
+    let body = '<div class="loading"><span class="spin"></span>Loading…</div>';
+    if (pi) {
+      const opts = pi.options || [];
+      body = '<div class="card po-card"><h3>Where to Send Money</h3>' + (opts.length ? opts.map(o => '<div class="po">' + APP.payLines(o) + '</div>').join('')
+        : '<p class="sub">' + (boss ? 'None yet. Add them in <a class="link" href="#commish/money">Money Settings</a>.' : 'The commissioner hasn’t added any yet.') + '</p>') + '</div>';
+      // how I want to be paid (each team I manage)
+      body += (me.teams || []).filter(t => b.teams.some(x => x.id === t)).map(t => {
+        const p = (pi.prefs || {})[t], many = (me.teams || []).length > 1, head = '<h3>' + esc(many ? 'How ' + APP.team(t).name + ' Wants to Be Paid' : 'How You Want to Be Paid') + '</h3>';
+        if (!opts.length) return '';
+        if (p && !(st.payEdit || {})[t]) return '<div class="card po-card">' + head + '<div class="po">' + APP.payLines(p) + '</div><div class="btns"><button class="btn sm" data-act="payPrefEdit" data-team="' + esc(t) + '">Change</button></div></div>';
+        return '<form class="card form po-card" data-form="payPref" data-team="' + esc(t) + '">' + head +
+          '<label class="field"><span>Way to pay you</span><select class="input" name="option"><option value="">Choose one</option>' + opts.map(o => '<option value="' + esc(o.id) + '"' + (p && p.option === o.id ? ' selected' : '') + '>' + esc(o.title) + '</option>').join('') + '</select></label>' +
+          '<label class="field"><span>Where to send it</span><input class="input" name="detail" maxlength="200" placeholder="Your link, phone number, email, or address" value="' + esc(p ? p.detail : '') + '"></label>' +
+          '<label class="field"><span>Note (optional)</span><input class="input" name="note" maxlength="200" value="' + esc(p ? p.note : '') + '"></label>' +
+          '<div class="btns">' + (p ? '<button type="button" class="btn" data-act="payPrefClear" data-team="' + esc(t) + '">Remove</button>' : '') + '<button class="btn gold" type="submit">Save</button></div></form>';
+      }).join('');
+      // the commissioner sees everyone's
+      if (boss) body += '<div class="card po-card"><h3>How Each Team Wants to Be Paid</h3>' + b.teams.map(t => { const p = (pi.prefs || {})[t.id];
+        return '<div class="po po-team"><div class="tw">' + APP.logo(t.id, 'sm') + '<div class="tn">' + esc(t.name) + '</div>' + (p ? '' : '<span class="po-ns">Not set yet</span>') + '</div>' + (p ? '<div class="po-pref">' + APP.payLines(p) + '</div>' : '') + '</div>'; }).join('') + '</div>';
+    }
+    return '<details class="payopts"' + (st.payOpen ? ' open' : '') + '><summary class="sh"><h2>Payment Options</h2><span class="plus" aria-hidden="true"></span></summary>' + body + '</details>';
+  };
+  // keep it open while the page redraws
+  document.addEventListener('toggle', (e) => { if (e.target.classList && e.target.classList.contains('payopts')) st.payOpen = e.target.open; }, true);
+  APP.actions.payPrefEdit = (el) => { st.payEdit = st.payEdit || {}; st.payEdit[el.getAttribute('data-team')] = true; APP.render(); };
+  const savePref = (btn, team, body) => APP.run(btn, 'payPref', Object.assign({ team }, body), body.option ? 'Saved.' : 'Removed.').then(r => {
+    const pi = st.payInfo; if (pi) { pi.prefs = pi.prefs || {}; if (r.pref) pi.prefs[team] = r.pref; else delete pi.prefs[team]; }
+    if (st.payEdit) delete st.payEdit[team]; APP.render();
+  }).catch(() => {});
+  APP.forms.payPref = (f) => savePref(f.querySelector('button[type=submit]'), f.getAttribute('data-team'), APP.formData(f));
+  APP.actions.payPrefClear = (el) => savePref(el, el.getAttribute('data-team'), { option: '' });
 
   // ---- League History
   APP.views.history = () => {
