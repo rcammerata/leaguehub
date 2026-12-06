@@ -1,6 +1,6 @@
-/* League Hub app, built 2026-12-06 05:08 */
+/* League Hub app, built 2026-12-06 05:30 */
 ;
-window.LH_CONFIG = {"api":"","product":{"id":"leaguehub","name":"League Hub","shortName":"League Hub","color":"#2f81f7","logo":{"type":"preset","value":"football","color":"#2f81f7"},"marks":{},"defaults":{"brand.color":"#2f81f7","brand.logo":{"type":"preset","value":"football","color":"#2f81f7"}},"appUrl":"","docsUrl":"https://github.com/rcammerata/leaguehub/blob/main/docs/setup.md","history":[],"publicTabs":null,"iconUrl":"https://raw.githubusercontent.com/rcammerata/leaguehub/main/docs/images/icon-192.png","oneTime":[],"selfHost":true},"version":"2026-12-06 05:08","demo":true};
+window.LH_CONFIG = {"api":"","product":{"id":"leaguehub","name":"League Hub","shortName":"League Hub","color":"#2f81f7","logo":{"type":"preset","value":"football","color":"#2f81f7"},"marks":{},"defaults":{"brand.color":"#2f81f7","brand.logo":{"type":"preset","value":"football","color":"#2f81f7"}},"appUrl":"","docsUrl":"https://github.com/rcammerata/leaguehub/blob/main/docs/setup.md","history":[],"publicTabs":null,"iconUrl":"https://raw.githubusercontent.com/rcammerata/leaguehub/main/docs/images/icon-192.png","oneTime":[],"selfHost":true},"version":"2026-12-06 05:30","demo":true};
 ;
 /*
  * League engine, part 1: shared helpers.
@@ -2196,7 +2196,11 @@ window.LH_CONFIG = {"api":"","product":{"id":"leaguehub","name":"League Hub","sh
     const view = APP.views[r.name] || APP.views.home;
     let html;
     APP.state.title = '';
+    APP.state.cta = APP.visitor() && !!PUBLIC[r.name];
     try { html = view.apply(null, r.args); } catch (e) { console.error(e); html = '<div class="err">This page had a problem: ' + U.esc(e.message) + '</div>'; }
+    // (a page that starts with a back link instead, like a matchup or a team: the Sign In goes beside that link)
+    if (APP.state.cta) { const m = /^<a class="back"[^>]*>[\s\S]*?<\/a>/.exec(html); if (m) html = '<div class="backrow">' + m[0] + ctaHtml() + '</div>' + html.slice(m[0].length); }
+    APP.state.cta = false;
     show(html, APP.visitor() ? visitorSection(r.name) : SECTION[r.name] || (APP.MORE.indexOf(r.name) > -1 ? 'more' : r.name));
   };
   const unreadCount = () => { const u = (APP.state.me || {}).unread || {}; return (u.board || 0) + (u.dms || 0); };
@@ -2220,9 +2224,8 @@ window.LH_CONFIG = {"api":"","product":{"id":"leaguehub","name":"League Hub","sh
     const bk = b && b.backup, boss = APP.isCommish();
     const banner = APP.demo ? '<div class="banner"><p><span>A demo with a made-up league. Nothing you change is saved.</span>' + (P.docsUrl ? '<a href="' + U.esc(P.docsUrl) + '" target="_blank" rel="noopener">Set Up Your Own League</a>' : '') + '</p></div>'
       : APP.state.err && b ? '<div class="banner"><p><span>Couldn’t reach the league. Showing the scores from ' + U.esc(U.when(b.at)) + '.' + (boss && !APP.onEspn() ? ' If this lasts, you can run the league from your spreadsheet’s Backup Mode tab.' : '') + '</span><button type="button" data-act="reload">Try Again</button></p></div>'
-      // the public page: a Sign In prompt at the top of every page
-      // (in Backup Mode with the app turned off, the Backup Mode note says it all)
-      : visitor && !APP.state.loginShown && !/^#(login|join|forgot)/.test(location.hash) && !(bk && bk.on && !bk.app) ? '<div class="banner signin"><p><span>' + (bk && bk.on ? 'Backup Mode: the commissioner is running the league from a spreadsheet for now, so moves are paused.' : 'Managers: sign in to set your lineup, make moves, and see everything.') + '</span><a class="btn sm gold" href="#login">Sign In</a></p></div>'
+      // the public page in Backup Mode, with the app still running (turned off, the Backup Mode note says it all)
+      : visitor && bk && bk.on && bk.app && !APP.state.loginShown ? '<div class="banner bk"><p><span>Backup Mode: the commissioner is running the league from a spreadsheet for now, so moves are paused.</span></p></div>'
       // Backup Mode: everyone sees that moves are paused; the commissioner gets a way to it
       : bk && bk.on && signed && (bk.app || boss) && !(boss && /^#commish\/backup/.test(location.hash)) ? '<div class="banner bk"><p><span>' + (boss ? 'Backup Mode is on: you’re running the league from the spreadsheet.' : 'Backup Mode: the commissioner is running the league from a spreadsheet for now, so moves are paused.') + '</span>' +
         (boss ? '<a href="#commish/backup">Backup Mode</a>' : bk.url ? '<a href="' + U.esc(bk.url) + '" target="_blank" rel="noopener">Public Sheet</a>' : '') + '</p></div>' : '';
@@ -2252,9 +2255,14 @@ window.LH_CONFIG = {"api":"","product":{"id":"leaguehub","name":"League Hub","sh
   // A page's title with its note under it, and a section heading with its note under it (a list of notes is a line each)
   // A list in plain English, with the Oxford comma: "a", "a and b", "a, b, and c"
   APP.and = (list) => { const a = (list || []).filter(Boolean).map(String); return a.length < 3 ? a.join(' and ') : a.slice(0, -1).join(', ') + ', and ' + a[a.length - 1]; };
+  // The public page's Sign In: the button, with a small "Managers" before it where there's room
+  const ctaHtml = () => '<div class="cta"><span>Managers</span><a class="btn sm gold" href="#login">Sign In</a></div>';
+  const cta = () => { if (!APP.state.cta) return ''; APP.state.cta = false; return ctaHtml(); };
   const notes = (note) => { const n = [].concat(note || []).filter(Boolean).map(U.esc).join('<br>'); return n ? '<p class="lede">' + n + '</p>' : ''; };
-  APP.title = (h, note) => '<div class="ph"><h1>' + U.esc(h) + '</h1>' + notes(note) + '</div>';
+  // (on the public page, the first title also gets the Sign In for managers, in the empty space at its right)
+  APP.title = (h, note) => { const c = cta(); return '<div class="ph' + (c ? ' has-cta' : '') + '"><h1>' + U.esc(h) + '</h1>' + c + notes(note) + '</div>'; };
   // A team's own page starts with its logo beside its name, with a note under the name
+  // (its Sign In, on the public page, goes beside the back link above it, so a long team name keeps the whole line)
   APP.head = (logo, h, note) => '<div class="tw th">' + logo + '<div><h1>' + U.esc(h) + '</h1>' + notes(note) + '</div></div>';
   APP.section = (h, note, tag) => '<div class="sh"><' + (tag || 'h2') + (tag === 'h3' ? ' class="subhead"' : '') + '>' + U.esc(h) + '</' + (tag || 'h2') + '>' + notes(note) + '</div>';
 

@@ -303,9 +303,6 @@ a.match:active{transform:scale(.995)}
 .bk-log p{margin:0 0 4px}
 .bk-log p:last-child{margin:0}
 .banner.bk p{border-color:var(--gold)}
-/* The public page: the Sign In prompt at the top of each page */
-.banner.signin p{border-color:var(--gold);color:var(--text);font-weight:600}
-.banner.signin .btn{flex:none}
 .pay-amt{display:grid;gap:5px;justify-items:end;text-align:right}
 .pay-amt b{font-stretch:75%;font-weight:800;font-size:18px;line-height:1.1;white-space:nowrap}
 .payouts .card{padding:14px 16px}
@@ -605,6 +602,18 @@ h2 + .lede{margin-top:-7px}
 /* A page's title with its note under it, and a section heading with its note under it */
 .ph{margin:0 0 12px}
 .ph .lede{margin:3px 0 0}
+/* The public page: Sign In for managers in the empty space at the right of the page's title, on the title's line; the
+   note under the title keeps the whole width. "Managers" shows before the button where there's room (not on the
+   narrower phones, where the longest titles need the space). A page that starts with a back link (a matchup, a team)
+   has it beside that link instead. */
+.ph.has-cta{display:grid;grid-template-columns:minmax(0,1fr) auto;column-gap:14px;align-items:center}
+.ph.has-cta .lede{grid-column:1/-1}
+.cta{flex:none;display:flex;align-items:center;gap:9px}
+.cta span{font-size:12.5px;font-weight:700;color:var(--muted);white-space:nowrap}
+.cta .btn.sm{padding:5px 16px}
+@media (max-width:399px){.cta span{display:none}}
+.backrow{display:flex;align-items:center;justify-content:space-between;gap:12px;margin:0 0 12px}
+.backrow .back{margin:0}
 .sh{margin:22px 0 9px}
 .sh h2,.sh h3{margin:0}
 .sh .lede{margin:2px 0 0;font-size:13.5px}
