@@ -44,8 +44,13 @@ if (have.length) {
   fs.writeFileSync(path.join(out, 'web/app.js'), appScript(config));
   fs.writeFileSync(path.join(out, 'web/app.css'), read('web/app.css'));
   const html = read('web/index.html').replace(/__NAME__/g, product.name).replace(/__SHORT__/g, product.shortName).replace(/__DESC__/g, product.description)
-    .replace(/__COLOR__/g, product.color).replace(/__VERSION__/g, encodeURIComponent(version));
+    .replace(/__COLOR__/g, product.color).replace(/__VERSION__/g, encodeURIComponent(version))
+    // (an edition can ask search engines not to list its app)
+    .replace('<meta name="description"', (product.noindex ? '<meta name="robots" content="noindex">\n' : '') + '<meta name="description"');
   fs.writeFileSync(path.join(out, 'web/index.html'), html);
+  // (and Netlify tells them the same for every file, pictures included)
+  if (product.noindex) fs.writeFileSync(path.join(out, 'web/_headers'), '/*\n  X-Robots-Tag: noindex\n');
+  else fs.rmSync(path.join(out, 'web/_headers'), { force: true });
   fs.writeFileSync(path.join(out, 'web/sw.js'), read('web/sw.js').replace(/__VERSION__/g, version));
   fs.writeFileSync(path.join(out, 'web/manifest.webmanifest'), JSON.stringify({
     name: product.name, short_name: product.shortName, start_url: './', scope: './', display: 'standalone', background_color: '#161c23', theme_color: '#161c23',

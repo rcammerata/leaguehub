@@ -20,8 +20,10 @@ const out = path.resolve(process.argv[2] || 'demo'), product = process.argv[3];
   fs.mkdirSync(out, { recursive: true });
   ['app.js', 'app.css', 'favicon.svg', 'icon-192.png', 'icon-512.png', 'apple-touch-icon.png'].forEach(f => { if (fs.existsSync(path.join(tmp, 'web', f))) fs.copyFileSync(path.join(tmp, 'web', f), path.join(out, f)); });
   fs.writeFileSync(path.join(out, 'demo-data.js'), '// The made-up league the demo shows (built ' + new Date().toISOString().slice(0, 10) + ')\nwindow.LH_DEMO = ' + JSON.stringify(data) + ';\n');
-  const html = fs.readFileSync(path.join(tmp, 'web', 'index.html'), 'utf8').replace(/\s*<link rel="manifest"[^>]*>/, '')
+  let html = fs.readFileSync(path.join(tmp, 'web', 'index.html'), 'utf8').replace(/\s*<link rel="manifest"[^>]*>/, '')
     .replace(/<title>[^<]*<\/title>/, '<title>League Hub Demo</title>').replace(/<script src="app\.js/, '<script src="demo-data.js"></script>\n<script src="app.js');
+  // (search engines don't list the demo: it's for people who are sent its link)
+  if (!/<meta name="robots"/.test(html)) html = html.replace('<meta name="description"', '<meta name="robots" content="noindex">\n<meta name="description"');
   fs.writeFileSync(path.join(out, 'index.html'), html);
   fs.rmSync(tmp, { recursive: true, force: true });
   console.log('demo saved to ' + out);

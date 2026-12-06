@@ -602,18 +602,6 @@ h2 + .lede{margin-top:-7px}
 /* A page's title with its note under it, and a section heading with its note under it */
 .ph{margin:0 0 12px}
 .ph .lede{margin:3px 0 0}
-/* The public page: Sign In for managers in the empty space at the right of the page's title, on the title's line; the
-   note under the title keeps the whole width. "Managers" shows before the button where there's room (not on the
-   narrower phones, where the longest titles need the space). A page that starts with a back link (a matchup, a team)
-   has it beside that link instead. */
-.ph.has-cta{display:grid;grid-template-columns:minmax(0,1fr) auto;column-gap:14px;align-items:center}
-.ph.has-cta .lede{grid-column:1/-1}
-.cta{flex:none;display:flex;align-items:center;gap:9px}
-.cta span{font-size:12.5px;font-weight:700;color:var(--muted);white-space:nowrap}
-.cta .btn.sm{padding:5px 16px}
-@media (max-width:399px){.cta span{display:none}}
-.backrow{display:flex;align-items:center;justify-content:space-between;gap:12px;margin:0 0 12px}
-.backrow .back{margin:0}
 .sh{margin:22px 0 9px}
 .sh h2,.sh h3{margin:0}
 .sh .lede{margin:2px 0 0;font-size:13.5px}
@@ -761,6 +749,18 @@ img.nfl{width:16px;height:16px;object-fit:contain;flex:none;vertical-align:-3px}
   .season-cols{grid-template-columns:minmax(0,1fr) minmax(0,1fr);gap:12px}
 }
 /* ===== SHARED LAYOUT END ===== */
+/* The public page: Sign In for managers in the empty space at the right of the page's title, on the title's line; the
+   note under the title keeps the whole width. "Managers" shows before the button where there's room (not on the
+   narrower phones, where the longest titles need the space). A page that starts with a back link (a matchup, a team)
+   has it beside that link instead. */
+.ph.has-cta{display:grid;grid-template-columns:minmax(0,1fr) auto;column-gap:14px;align-items:center}
+.ph.has-cta .lede{grid-column:1/-1}
+.cta{flex:none;display:flex;align-items:center;gap:9px}
+.cta span{font-size:12.5px;font-weight:700;color:var(--muted);white-space:nowrap}
+.cta .btn.sm{padding:5px 16px}
+@media (max-width:399px){.cta span{display:none}}
+.backrow{display:flex;align-items:center;justify-content:space-between;gap:12px;margin:0 0 12px}
+.backrow .back{margin:0}
 /* ===== The app's own pieces, at the same sizes ===== */
 .refresh.busy svg{animation:spin .9s linear infinite}
 /* Lists (rosters, players, menus) use the same row as everything else */
