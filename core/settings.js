@@ -44,7 +44,9 @@
       { key: 'league.rolloverDay', label: 'New week starts on', type: 'choice', options: DOW_OPTS, dflt: 2, help: 'After the last game of the week. Waivers and lineups move to the next week then.' },
       { key: 'league.rolloverHour', label: 'At', type: 'choice', options: HOURS, dflt: 3 },
       { key: 'league.champLabel', label: 'The title game is called', type: 'text', max: 24, dflt: 'Championship', help: 'Shown in League History, like “Super Bowl” or “Championship.”' },
-      { key: 'league.founded', label: 'Year the league started', type: 'number', min: 0, max: 2100, dflt: 0, help: 'For League History. Leave 0 if you’d rather not say.' }
+      { key: 'league.founded', label: 'Year the league started', type: 'number', min: 0, max: 2100, dflt: 0, help: 'For League History. Leave 0 if you’d rather not say.' },
+      { key: 'league.public', label: 'Public page', type: 'toggle', dflt: true,
+        help: 'Anyone with the link can see scores, standings, and the league’s pages without signing in. Managers sign in to see their team and make moves. Off: everyone has to sign in to see anything.' }
     ]},
     { id: 'look', title: 'Look & Branding', help: 'Logo, colors, and how names and scores show', fields: [
       { key: 'brand.logo', label: 'League logo', type: 'image', dflt: { type: 'preset', value: 'trophy' }, help: 'It shows in the app, on the browser tab, on the home screen, and in notifications. Square pictures look best.' },

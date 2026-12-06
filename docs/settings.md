@@ -15,6 +15,7 @@ Name, season, and when each week starts.
 | At |  | 3:00 AM |
 | The title game is called | Shown in League History, like “Super Bowl” or “Championship.” | Championship |
 | Year the league started | For League History. Leave 0 if you’d rather not say. | 0 |
+| Public page | Anyone with the link can see scores, standings, and the league’s pages without signing in. Managers sign in to see their team and make moves. Off: everyone has to sign in to see anything. | on |
 
 ## Look & Branding
 

@@ -88,7 +88,7 @@
   // Every team's logo by team name (the league's copy, or the picture link when there's no copy), for another page
   // that shows the league's logos (like a league website). "have" is the version that page already has.
   API.publicLogos = (have) => {
-    const league = G.load(); if (!league) return { ok: true, v: '0', byName: {} };
+    const league = G.load(); if (!league || league.settings.league.public === false) return { ok: true, v: '0', byName: {} };
     const d = ST.get('logos') || { v: 0, t: {} };
     const sig = league.teams.map(t => t.name + '|' + (t.logo ? t.logo.type + ':' + t.logo.value : '')).join('\n');
     let h = 5381; for (let i = 0; i < sig.length; i++) h = ((h * 33) ^ sig.charCodeAt(i)) >>> 0;
@@ -124,12 +124,37 @@
     try { return API.handle(req || {}); }
     catch (err) { console.log('API ' + (req && req.a) + ' failed: ' + (err && err.stack || err)); return { ok: false, error: String(err && err.message || err) }; }
   };
+  // A league with its public page turned off shows nothing to anyone not signed in: just its name and look, for the
+  // sign-in screen (the app asks again with the sign-in, by POST)
+  // (kept beside the cached snapshot, so a visitor's request doesn't load the whole league just to ask)
+  API.isPrivate = () => {
+    let c = null, key = '';
+    try { c = CacheService.getScriptCache(); key = 'LH_PRIV_' + (c.get('LH_BOOT_V') || '0'); const hit = c.get(key); if (hit === '1' || hit === '0') return hit === '1'; } catch (e) { c = null; }
+    const lg = G.load(), shut = !!lg && lg.settings.league.public === false;
+    try { if (c) c.put(key, shut ? '1' : '0', 600); } catch (e) {}
+    return shut;
+  };
+  API.privateBoot = () => {
+    const s = G.load().settings;
+    return { ok: true, v: 2, private: true, at: Date.now(), league: { name: s.league.name, season: s.league.season, mode: s.league.mode }, settings: { league: { name: s.league.name, public: false }, brand: s.brand } };
+  };
+  // The draft's TV board link carries a key while the public page is off, so the TV still needs no sign-in (the key only
+  // opens what a visitor to a public league would see, plus the draft)
+  API.boardKey = () => {
+    const pr = PropertiesService.getScriptProperties();
+    let k = pr.getProperty('LH_BOARD_KEY');
+    if (!k) { k = Utilities.getUuid().replace(/-/g, '').slice(0, 20); pr.setProperty('LH_BOARD_KEY', k); }
+    return k;
+  };
+  API.boardOk = (k) => { if (!k || !/^[0-9a-f]{20}$/.test(String(k))) return false; const saved = PropertiesService.getScriptProperties().getProperty('LH_BOARD_KEY'); return !!saved && saved === String(k); };
+  API.closed = (req) => API.isPrivate() && !A.who(req.t) && !API.boardOk(req.k);
   API.doGet = (e) => {
     const p = (e && e.parameter) || {};
     try {
       if (LH.APP_PAGE && !p.a && !p.callback) return API.appPage(p);
       if (p.a === 'logos') return json(API.publicLogos(p.have), p.callback);
       if (p.a === 'ping') return json({ ok: true, at: Date.now(), version: LH.VERSION || '' }, p.callback);
+      if (API.isPrivate() && !API.boardOk(p.k)) return json(API.privateBoot(), p.callback);
       const text = API.bootCached();
       if (p.callback && /^[A-Za-z_$][\w$]{0,60}$/.test(p.callback)) return ContentService.createTextOutput(p.callback + '(' + text + ');').setMimeType(ContentService.MimeType.JAVASCRIPT);
       return ContentService.createTextOutput(text).setMimeType(ContentService.MimeType.JSON);
@@ -189,7 +214,7 @@
   };
 
   API.HANDLERS = {
-    boot: () => JSON.parse(API.bootCached()),
+    boot: (req) => API.closed(req) ? API.privateBoot() : JSON.parse(API.bootCached()),
 
     // ---- Signing in
     login: (req) => { const s = A.login(req.login, req.password); return { token: s.token, me: meOut(A.who(s.token)) }; },
@@ -267,6 +292,7 @@
 
     // ---- Players, pickups and waivers
     players: (req) => {
+      if (API.isPrivate()) me(req);
       const league = G.load(), st = G.state(), s = league.settings, clk = G.clock(league, Date.now());
       const uni = D.universe(s.league.season).p, ctx = G.ctx(league, st, clk, '');
       const q = String(req.q || '').trim().toLowerCase(), pos = String(req.pos || '');
@@ -305,7 +331,7 @@
     // ---- Draft
     // The draft (anyone may look, like the rest of the league's public data: the TV board uses this too). With the
     // version it already has, the answer is just { same: true } until something changes.
-    draft: (req) => LH.drafting.poll(req),
+    draft: (req) => { if (API.closed(req)) me(req); return LH.drafting.poll(req); },
     draftPick: (req) => LH.drafting.act(req, (d, s, ctx, u) => { const team = myTeam(u, req.team, G.load()); DR.pick(d, s, team, Number(req.player), Object.assign(ctx, { commish: u.role === 'commish' && req.asCommish, n: req.n })); }),
     // Autopick for my team (I'm leaving, or I'm back)
     draftAway: (req) => LH.drafting.act(req, (d, s, ctx, u) => { const team = myTeam(u, req.team, G.load()); DR.setAway(d, team, !!req.on, ctx.now); }),
@@ -436,7 +462,7 @@
     // Team logos kept in the league itself (pictures from ESPN or other sites that don't show everywhere): the
     // Google side fetches the original (with the ESPN codes for ESPN's own pictures), the commissioner's browser makes
     // a small icon, and the league keeps it. Everyone's app gets them once per change.
-    logos: () => { const d = ST.get('logos') || { v: 0, t: {} }; return { v: d.v || 0, logos: d.t || {}, notes: API.logoNotes() }; },
+    logos: (req) => { if (API.closed(req)) return { v: 0, logos: {}, notes: {} }; const d = ST.get('logos') || { v: 0, t: {} }; return { v: d.v || 0, logos: d.t || {}, notes: API.logoNotes() }; },
     logoFetch: (req) => {
       const u = me(req), league = G.load(), t = league.teams.filter(x => x.id === req.team)[0];
       if (!t) fail('That team doesn’t exist.');
@@ -464,6 +490,7 @@
     },
     draftSetup: (req) => LH.drafting.setup(req, commish(req)),
     draftControl: (req) => LH.drafting.control(req, commish(req)),
+    boardLink: (req) => { commish(req); return { key: API.isPrivate() ? API.boardKey() : '' }; },
     status: (req) => { commish(req); return { status: LH.jobs.status() }; }
   };
   // A league that plays on ESPN makes its moves there (this app copies them in within minutes)

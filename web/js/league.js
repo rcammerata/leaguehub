@@ -212,7 +212,8 @@
   APP.views.backupNote = () => {
     const b = APP.state.boot, bk = b.backup || {};
     return APP.title(b.league.name + ' Is in Backup Mode') + '<div class="card form"><p>The commissioner is running the league from a spreadsheet for now. Moves are paused until it’s back.</p>' +
-      (bk.url ? '<div class="btns"><a class="btn gold" href="' + esc(bk.url) + '" target="_blank" rel="noopener">See Standings, Scores, and Rosters</a></div>' : '') + '</div>';
+      (bk.url ? '<div class="btns"><a class="btn gold" href="' + esc(bk.url) + '" target="_blank" rel="noopener">See Standings, Scores, and Rosters</a></div>' : '') + '</div>' +
+      (!APP.state.token ? '<p class="sub">Commissioner: <a href="#login">sign in</a> to manage the league here.</p>' : '');
   };
 
   // ---- Payment options and payout choices (from the Google side, only for people signed in; never in what the app
@@ -353,7 +354,15 @@
     return APP.title('League Rules') + '<div class="seg" role="group" aria-label="Choose a part">' + [['rules', 'How it Works'], ['scoring', 'Scoring'], ['lineup', 'Lineup']]
       .map(x => '<button type="button" data-go="#rules/' + x[0] + '" aria-pressed="' + (part === x[0]) + '">' + x[1] + '</button>').join('') + '</div>' + parts[part];
   };
-  APP.views.league = () => APP.views.rules();
+  // League: for anyone not signed in, the league's other pages (its history, rules, and moves); signed in, More
+  APP.views.league = () => {
+    if (!APP.visitor()) return APP.views.more();
+    const b = APP.state.boot, s = APP.settings(), tabs = APP.visitorTabs().map(t => t[0]);
+    const items = [['#history', 'League History', 'Champions, past seasons, and the leaderboard'], ['#rules', 'League Rules', 'How the league works, and what every stat is worth'], ['#activity', 'Activity', 'Every pickup, drop, and trade'],
+      b.bracket ? ['#playoffs', 'Playoffs', 'The bracket'] : null, b.money && tabs.indexOf('money') < 0 ? ['#money', 'Money', 'Dues, fees, and winnings'] : null,
+      b.draft && b.draft.status === 'live' ? ['#board', 'Draft Board', 'Every pick, live'] : null, ['#install', 'Put the App on Your Phone', 'It opens like any other app']].filter(Boolean);
+    return APP.title('League', s.league.name) + '<div class="card list says">' + items.map(i => '<a class="item two" href="' + i[0] + '"><div><div class="tn">' + esc(i[1]) + '</div><div class="t2">' + esc(i[2]) + '</div></div>' + chev() + '</a>').join('') + '</div>';
+  };
 
   // ---- More
   APP.views.more = () => {

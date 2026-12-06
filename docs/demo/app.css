@@ -303,6 +303,9 @@ a.match:active{transform:scale(.995)}
 .bk-log p{margin:0 0 4px}
 .bk-log p:last-child{margin:0}
 .banner.bk p{border-color:var(--gold)}
+/* The public page: the Sign In prompt at the top of each page */
+.banner.signin p{border-color:var(--gold);color:var(--text);font-weight:600}
+.banner.signin .btn{flex:none}
 .pay-amt{display:grid;gap:5px;justify-items:end;text-align:right}
 .pay-amt b{font-stretch:75%;font-weight:800;font-size:18px;line-height:1.1;white-space:nowrap}
 .payouts .card{padding:14px 16px}
@@ -981,6 +984,7 @@ a.tile:hover{border-color:var(--gold)}
 /* The TV board: the whole screen, sized by the screen so it reads across a room */
 body.tv-on{padding:0}
 .tv{min-height:100vh;padding:2vh 1.5vw;background:var(--bg);display:flex;flex-direction:column;gap:1.2vh}
+.tv-shut{margin:auto;max-width:640px;text-align:center;display:flex;flex-direction:column;align-items:center;gap:2vh}.tv-shut h1{font-size:clamp(28px,4vw,56px);margin:0}.tv-shut p{font-size:clamp(16px,1.8vw,26px);color:var(--muted);margin:0}
 .tv-top{display:flex;align-items:center;gap:2vw}
 .tv-name{font-weight:900;font-stretch:75%;font-size:3.4vh;flex:1;min-width:0}
 .tv-now{display:flex;align-items:center;gap:1.2vw;font-size:2.4vh;flex-wrap:wrap}

@@ -15,7 +15,7 @@ const read = (p) => fs.readFileSync(path.join(ROOT, p), 'utf8');
 let version = new Date().toISOString().slice(0, 16).replace('T', ' ');
 try { version += ' ' + execFileSync('git', ['rev-parse', '--short', 'HEAD'], { cwd: ROOT, stdio: ['ignore', 'pipe', 'ignore'] }).toString().trim(); } catch (e) {}
 
-const productInfo = { id: product.id, name: product.name, shortName: product.shortName, color: product.color, logo: product.logo, marks: product.marks || {}, defaults: product.defaults, appUrl: product.appUrl, docsUrl: product.docsUrl || '', history: product.history || [], iconUrl: product.iconUrl || '', oneTime: product.oneTime || [], selfHost: !!product.selfHost };
+const productInfo = { id: product.id, name: product.name, shortName: product.shortName, color: product.color, logo: product.logo, marks: product.marks || {}, defaults: product.defaults, appUrl: product.appUrl, docsUrl: product.docsUrl || '', history: product.history || [], publicTabs: product.publicTabs || null, iconUrl: product.iconUrl || '', oneTime: product.oneTime || [], selfHost: !!product.selfHost };
 const CLIENT_FILES = CLIENT.filter(f => fs.existsSync(path.join(ROOT, 'web/js/' + f + '.js')));
 // The app as one page (styles and code inside), for editions whose league's own Google web app serves it
 const appScript = (config) => ['/* ' + product.name + ' app, built ' + version + ' */', 'window.LH_CONFIG = ' + JSON.stringify(config) + ';']

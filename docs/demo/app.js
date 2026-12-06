@@ -1,6 +1,6 @@
-/* League Hub app, built 2026-12-05 18:03 */
+/* League Hub app, built 2026-12-06 05:08 */
 ;
-window.LH_CONFIG = {"api":"","product":{"id":"leaguehub","name":"League Hub","shortName":"League Hub","color":"#2f81f7","logo":{"type":"preset","value":"football","color":"#2f81f7"},"marks":{},"defaults":{"brand.color":"#2f81f7","brand.logo":{"type":"preset","value":"football","color":"#2f81f7"}},"appUrl":"","docsUrl":"https://github.com/rcammerata/leaguehub/blob/main/docs/setup.md","history":[],"iconUrl":"https://raw.githubusercontent.com/rcammerata/leaguehub/main/docs/images/icon-192.png","oneTime":[],"selfHost":true},"version":"2026-12-05 18:03","demo":true};
+window.LH_CONFIG = {"api":"","product":{"id":"leaguehub","name":"League Hub","shortName":"League Hub","color":"#2f81f7","logo":{"type":"preset","value":"football","color":"#2f81f7"},"marks":{},"defaults":{"brand.color":"#2f81f7","brand.logo":{"type":"preset","value":"football","color":"#2f81f7"}},"appUrl":"","docsUrl":"https://github.com/rcammerata/leaguehub/blob/main/docs/setup.md","history":[],"publicTabs":null,"iconUrl":"https://raw.githubusercontent.com/rcammerata/leaguehub/main/docs/images/icon-192.png","oneTime":[],"selfHost":true},"version":"2026-12-06 05:08","demo":true};
 ;
 /*
  * League engine, part 1: shared helpers.
@@ -368,7 +368,9 @@ window.LH_CONFIG = {"api":"","product":{"id":"leaguehub","name":"League Hub","sh
       { key: 'league.rolloverDay', label: 'New week starts on', type: 'choice', options: DOW_OPTS, dflt: 2, help: 'After the last game of the week. Waivers and lineups move to the next week then.' },
       { key: 'league.rolloverHour', label: 'At', type: 'choice', options: HOURS, dflt: 3 },
       { key: 'league.champLabel', label: 'The title game is called', type: 'text', max: 24, dflt: 'Championship', help: 'Shown in League History, like “Super Bowl” or “Championship.”' },
-      { key: 'league.founded', label: 'Year the league started', type: 'number', min: 0, max: 2100, dflt: 0, help: 'For League History. Leave 0 if you’d rather not say.' }
+      { key: 'league.founded', label: 'Year the league started', type: 'number', min: 0, max: 2100, dflt: 0, help: 'For League History. Leave 0 if you’d rather not say.' },
+      { key: 'league.public', label: 'Public page', type: 'toggle', dflt: true,
+        help: 'Anyone with the link can see scores, standings, and the league’s pages without signing in. Managers sign in to see their team and make moves. Off: everyone has to sign in to see anything.' }
     ]},
     { id: 'look', title: 'Look & Branding', help: 'Logo, colors, and how names and scores show', fields: [
       { key: 'brand.logo', label: 'League logo', type: 'image', dflt: { type: 'preset', value: 'trophy' }, help: 'It shows in the app, on the browser tab, on the home screen, and in notifications. Square pictures look best.' },
@@ -1978,7 +1980,7 @@ window.LH_CONFIG = {"api":"","product":{"id":"leaguehub","name":"League Hub","sh
   };
   APP.api = (a, body) => {
     if (!APP.apiUrl()) return Promise.reject(new Error('This app isn’t connected to a league yet.'));
-    return APP.send(Object.assign({ a, t: APP.state.token }, body || {}))
+    return APP.send(Object.assign({ a, t: APP.state.token }, APP.boardKey() ? { k: APP.boardKey() } : {}, body || {}))
       .then(r => { if (!r.ok) { if (/sign in again/.test(r.error || '')) APP.signedOut(); throw new Error(r.error || 'Something went wrong.'); } return r; });
   };
   // The league snapshot: fetch, with a JSONP fallback for browsers that block the normal request
@@ -1989,12 +1991,15 @@ window.LH_CONFIG = {"api":"","product":{"id":"leaguehub","name":"League Hub","sh
     s.src = url + (url.indexOf('?') > -1 ? '&' : '?') + 'a=boot&callback=' + cb;
     document.head.appendChild(s);
   });
+  // The TV board's own link (#board/key) opens the draft without signing in while the league's public page is off
+  APP.boardKey = () => { const m = /^#board\/([0-9a-f]{20})$/.exec(location.hash); return m ? m[1] : ''; };
   APP.refresh = (quiet) => {
-    const url = APP.apiUrl();
+    const url = APP.apiUrl(), bk = APP.boardKey(), q = 'a=boot' + (bk ? '&k=' + bk : '');
     if (!url) { APP.render(); return Promise.resolve(); }
     APP.state.busy = true; if (!quiet) APP.paintStatus();
-    const get = APP.selfHosted || APP.demo ? APP.send({ a: 'boot' }) : fetch(url + (url.indexOf('?') > -1 ? '&' : '?') + 'a=boot', { redirect: 'follow' }).then(r => r.json()).catch(() => jsonp(url));
+    const get = APP.selfHosted || APP.demo ? APP.send(bk ? { a: 'boot', k: bk } : { a: 'boot' }) : fetch(url + (url.indexOf('?') > -1 ? '&' : '?') + q, { redirect: 'follow' }).then(r => r.json()).catch(() => jsonp(bk ? url + (url.indexOf('?') > -1 ? '&' : '?') + 'k=' + bk : url));
     return get
+      .then(d => d && d.private && APP.state.token ? APP.send({ a: 'boot', t: APP.state.token }) : d)
       .then(d => { if (d && d.ok) { APP.state.boot = d; APP.state.fetched = Date.now(); APP.save('boot', d); APP.state.err = ''; } else if (d && d.error) APP.state.err = d.error; })
       .catch(e => { APP.state.err = e.message; })
       .then(() => APP.state.token ? APP.api('me').then(r => { APP.state.me = r.me; APP.save('me', r.me); }).catch(() => {}) : null)
@@ -2120,12 +2125,29 @@ window.LH_CONFIG = {"api":"","product":{"id":"leaguehub","name":"League Hub","sh
   const OPEN = { login: 1, join: 1, forgot: 1, setup: 1, connect: 1, install: 1, board: 1 };
   APP.MORE = ['more', 'trades', 'draft', 'activity', 'money', 'settings', 'commish', 'install', 'history', 'rules', 'keepers', 'league'];
   const SECTION = { m: 'home', teamview: 'standings', points: 'standings', playoffs: 'standings', claims: 'team' };
+  // The public page: anyone not signed in sees these pages (when the league's public page is on), with their own tabs
+  // and a Sign In prompt. An edition can give them its own tabs (publicTabs in its products file).
+  const PUBLIC = { home: 1, m: 1, standings: 1, points: 1, playoffs: 1, teamview: 1, money: 1, history: 1, rules: 1, activity: 1, league: 1 };
+  APP.publicOn = () => { const b = APP.state.boot; return !!(b && !b.setup && !b.private && U.deepGet(b, 'settings.league.public') !== false); };
+  APP.visitor = () => !APP.state.token && APP.publicOn();
+  APP.visitorTabs = () => {
+    const b = APP.state.boot || {}, own = (C.product || {}).publicTabs;
+    if (own) return own.filter(t => t[0] !== 'money' || b.money);
+    return [['home', 'This Week', 'week'], ['standings', 'Standings', 'standings']].concat(b.money ? [['money', 'Money', 'money']] : [], [['league', 'League', 'league']]);
+  };
+  const visitorSection = (name) => {
+    const tabs = APP.visitorTabs().map(t => t[0]);
+    if (tabs.indexOf(name) > -1) return name;
+    return { m: 'home', teamview: 'standings', playoffs: 'standings', points: 'standings', money: 'league', history: 'league', rules: 'league', activity: 'league' }[name] || name;
+  };
   APP.route = () => { const h = location.hash.replace(/^#/, ''); const parts = h.split('/'); return { name: parts[0] || 'home', args: parts.slice(1).map(decodeURIComponent) }; };
   APP.go = (hash) => { if (location.hash === hash) APP.render(); else location.hash = hash; };
   // A new page starts at the top; switching between the standings' divisions stays where you are
   let lastPage = APP.route().name;
   window.addEventListener('hashchange', () => {
     APP.closeDialog && APP.closeDialog(); APP.closeCard && APP.closeCard(); APP.render();
+    // (the TV board's own link opened while the app is already open: load the league again with its key)
+    if (APP.boardKey() && APP.state.boot && APP.state.boot.private) APP.refresh(true);
     const page = APP.route().name;
     if (!(page === 'standings' && lastPage === 'standings')) window.scrollTo(0, 0);
     lastPage = page;
@@ -2149,11 +2171,24 @@ window.LH_CONFIG = {"api":"","product":{"id":"leaguehub","name":"League Hub","sh
     APP.after = [];
     if (!APP.apiUrl() && r.name !== 'setup') return show(APP.views.connect());
     // the draft's TV board: the whole screen, no header or tabs, nobody signed in
-    if (r.name === 'board') { document.body.classList.add('tv-on'); el.innerHTML = b ? APP.views.board() : '<div class="tv"><div class="loading"><span class="spin"></span>Loading the league…</div></div>'; if (APP.fitAll) APP.fitAll(); return; }
+    if (r.name === 'board') {
+      document.body.classList.add('tv-on');
+      // (a league with its public page off: the board needs its own link from the draft room, or a sign-in on this screen)
+      if (b && b.private && !APP.state.token) APP.state.afterLogin = location.hash;
+      el.innerHTML = b && b.private ? '<div class="tv"><div class="tv-shut"><h1>' + U.esc(U.deepGet(b, 'settings.league.name') || 'The League') + '</h1><p>This league’s page is only for its members. Open the TV Board Link from the commissioner’s draft room, or sign in on this screen.</p><a class="btn gold" href="#login">Sign In</a></div></div>'
+        : b ? APP.views.board() : '<div class="tv"><div class="loading"><span class="spin"></span>Loading the league…</div></div>';
+      if (APP.fitAll) APP.fitAll(); return;
+    }
     document.body.classList.remove('tv-on');
     if (!b && !OPEN[r.name]) return show(APP.state.err ? '<div class="err">' + U.esc(APP.state.err) + '</div><button class="btn gold" data-act="reload">Try Again</button>' : '<div class="loading"><span class="spin"></span>Loading the league…</div>');
     if (b && b.setup && r.name !== 'setup') return show(APP.title('Almost Ready') + '<p class="sub intro">This league hasn’t been created yet. In the spreadsheet, click League, then Set Up, to create it.</p>');
-    if (!APP.state.token && !OPEN[r.name]) return show(APP.views.login());
+    APP.state.loginShown = false;
+    if (!APP.state.token && !OPEN[r.name] && !(APP.publicOn() && PUBLIC[r.name])) {
+      if (r.name !== 'login') APP.state.afterLogin = location.hash;
+      APP.state.loginShown = true;
+      return show(APP.views.login(r.name));
+    }
+    if (b && b.private) return show('<div class="loading"><span class="spin"></span>Loading the league…</div>');
     if (APP.state.me && APP.state.me.mustChange && r.name !== 'settings') return show(APP.views.mustChange());
     // Backup Mode with the app turned off: a note (and the public sheet, when there is one) instead, except for the
     // commissioner, who keeps the app to manage it
@@ -2162,7 +2197,7 @@ window.LH_CONFIG = {"api":"","product":{"id":"leaguehub","name":"League Hub","sh
     let html;
     APP.state.title = '';
     try { html = view.apply(null, r.args); } catch (e) { console.error(e); html = '<div class="err">This page had a problem: ' + U.esc(e.message) + '</div>'; }
-    show(html, SECTION[r.name] || (APP.MORE.indexOf(r.name) > -1 ? 'more' : r.name));
+    show(html, APP.visitor() ? visitorSection(r.name) : SECTION[r.name] || (APP.MORE.indexOf(r.name) > -1 ? 'more' : r.name));
   };
   const unreadCount = () => { const u = (APP.state.me || {}).unread || {}; return (u.board || 0) + (u.dms || 0); };
   const dot = (n) => n ? '<span class="dot" aria-label="' + n + ' new">' + (n > 99 ? '99+' : n) + '</span>' : '';
@@ -2171,17 +2206,23 @@ window.LH_CONFIG = {"api":"","product":{"id":"leaguehub","name":"League Hub","sh
     const color = s ? s.brand.color : P.color;
     const logo = s ? s.brand.logo : P.logo;
     const name = s ? s.league.name : P.name || 'League';
-    const signed = !!(APP.state.token && b && !b.setup);
+    const signed = !!(APP.state.token && b && !b.setup && !b.private), visitor = !signed && APP.visitor(), VT = visitor ? APP.visitorTabs() : null;
     const n = signed ? unreadCount() : 0;
     const wk = b && b.week, draftLive = b && b.draft && b.draft.status === 'live';
-    const title = !b || b.setup ? '' : draftLive ? 'Draft' : wk && wk.shown ? 'Week ' + wk.shown : 'Offseason';
-    const updated = b && b.at ? 'Updated ' + APP.ago(b.at) : '';
+    // (a league with its public page off shows only its name until someone signs in, so no week either)
+    const title = !b || b.setup || b.private ? '' : draftLive ? 'Draft' : wk && wk.shown ? 'Week ' + wk.shown : 'Offseason';
+    const updated = b && b.at && !b.private ? 'Updated ' + APP.ago(b.at) : '';
     const cur = (t) => tab === t ? ' aria-current="page"' : '';
-    const desk = signed ? '<nav class="desk-nav" aria-label="Pages">' + DESK.map(t => '<a href="#' + t[0] + '"' + cur(t[0]) + '>' + t[1] + (t[0] === 'messages' ? dot(n) : '') + '</a>').join('') + '</nav>' : '';
-    const bar = signed ? '<nav class="tabbar" aria-label="Pages">' + TABS.map(t => '<a href="#' + t[0] + '"' + (tab === t[0] || (t[0] === 'more' && tab === 'messages') ? ' aria-current="page"' : '') + '>' + APP.icon(t[2]) + t[1] + (t[0] === 'more' ? dot(n) : '') + '</a>').join('') + '</nav>' : '';
+    const desk = signed ? '<nav class="desk-nav" aria-label="Pages">' + DESK.map(t => '<a href="#' + t[0] + '"' + cur(t[0]) + '>' + t[1] + (t[0] === 'messages' ? dot(n) : '') + '</a>').join('') + '</nav>'
+      : visitor ? '<nav class="desk-nav" aria-label="Pages">' + VT.map(t => '<a href="#' + t[0] + '"' + cur(t[0]) + '>' + t[1] + '</a>').join('') + '</nav>' : '';
+    const bar = visitor ? '<nav class="tabbar" aria-label="Pages">' + VT.map(t => '<a href="#' + t[0] + '"' + (tab === t[0] ? ' aria-current="page"' : '') + '>' + APP.icon(t[2]) + t[1] + '</a>').join('') + '</nav>'
+      : signed ? '<nav class="tabbar" aria-label="Pages">' + TABS.map(t => '<a href="#' + t[0] + '"' + (tab === t[0] || (t[0] === 'more' && tab === 'messages') ? ' aria-current="page"' : '') + '>' + APP.icon(t[2]) + t[1] + (t[0] === 'more' ? dot(n) : '') + '</a>').join('') + '</nav>' : '';
     const bk = b && b.backup, boss = APP.isCommish();
     const banner = APP.demo ? '<div class="banner"><p><span>A demo with a made-up league. Nothing you change is saved.</span>' + (P.docsUrl ? '<a href="' + U.esc(P.docsUrl) + '" target="_blank" rel="noopener">Set Up Your Own League</a>' : '') + '</p></div>'
       : APP.state.err && b ? '<div class="banner"><p><span>Couldn’t reach the league. Showing the scores from ' + U.esc(U.when(b.at)) + '.' + (boss && !APP.onEspn() ? ' If this lasts, you can run the league from your spreadsheet’s Backup Mode tab.' : '') + '</span><button type="button" data-act="reload">Try Again</button></p></div>'
+      // the public page: a Sign In prompt at the top of every page
+      // (in Backup Mode with the app turned off, the Backup Mode note says it all)
+      : visitor && !APP.state.loginShown && !/^#(login|join|forgot)/.test(location.hash) && !(bk && bk.on && !bk.app) ? '<div class="banner signin"><p><span>' + (bk && bk.on ? 'Backup Mode: the commissioner is running the league from a spreadsheet for now, so moves are paused.' : 'Managers: sign in to set your lineup, make moves, and see everything.') + '</span><a class="btn sm gold" href="#login">Sign In</a></p></div>'
       // Backup Mode: everyone sees that moves are paused; the commissioner gets a way to it
       : bk && bk.on && signed && (bk.app || boss) && !(boss && /^#commish\/backup/.test(location.hash)) ? '<div class="banner bk"><p><span>' + (boss ? 'Backup Mode is on: you’re running the league from the spreadsheet.' : 'Backup Mode: the commissioner is running the league from a spreadsheet for now, so moves are paused.') + '</span>' +
         (boss ? '<a href="#commish/backup">Backup Mode</a>' : bk.url ? '<a href="' + U.esc(bk.url) + '" target="_blank" rel="noopener">Public Sheet</a>' : '') + '</p></div>' : '';
@@ -3538,7 +3579,8 @@ window.LH_CONFIG = {"api":"","product":{"id":"leaguehub","name":"League Hub","sh
   APP.views.backupNote = () => {
     const b = APP.state.boot, bk = b.backup || {};
     return APP.title(b.league.name + ' Is in Backup Mode') + '<div class="card form"><p>The commissioner is running the league from a spreadsheet for now. Moves are paused until it’s back.</p>' +
-      (bk.url ? '<div class="btns"><a class="btn gold" href="' + esc(bk.url) + '" target="_blank" rel="noopener">See Standings, Scores, and Rosters</a></div>' : '') + '</div>';
+      (bk.url ? '<div class="btns"><a class="btn gold" href="' + esc(bk.url) + '" target="_blank" rel="noopener">See Standings, Scores, and Rosters</a></div>' : '') + '</div>' +
+      (!APP.state.token ? '<p class="sub">Commissioner: <a href="#login">sign in</a> to manage the league here.</p>' : '');
   };
 
   // ---- Payment options and payout choices (from the Google side, only for people signed in; never in what the app
@@ -3679,7 +3721,15 @@ window.LH_CONFIG = {"api":"","product":{"id":"leaguehub","name":"League Hub","sh
     return APP.title('League Rules') + '<div class="seg" role="group" aria-label="Choose a part">' + [['rules', 'How it Works'], ['scoring', 'Scoring'], ['lineup', 'Lineup']]
       .map(x => '<button type="button" data-go="#rules/' + x[0] + '" aria-pressed="' + (part === x[0]) + '">' + x[1] + '</button>').join('') + '</div>' + parts[part];
   };
-  APP.views.league = () => APP.views.rules();
+  // League: for anyone not signed in, the league's other pages (its history, rules, and moves); signed in, More
+  APP.views.league = () => {
+    if (!APP.visitor()) return APP.views.more();
+    const b = APP.state.boot, s = APP.settings(), tabs = APP.visitorTabs().map(t => t[0]);
+    const items = [['#history', 'League History', 'Champions, past seasons, and the leaderboard'], ['#rules', 'League Rules', 'How the league works, and what every stat is worth'], ['#activity', 'Activity', 'Every pickup, drop, and trade'],
+      b.bracket ? ['#playoffs', 'Playoffs', 'The bracket'] : null, b.money && tabs.indexOf('money') < 0 ? ['#money', 'Money', 'Dues, fees, and winnings'] : null,
+      b.draft && b.draft.status === 'live' ? ['#board', 'Draft Board', 'Every pick, live'] : null, ['#install', 'Put the App on Your Phone', 'It opens like any other app']].filter(Boolean);
+    return APP.title('League', s.league.name) + '<div class="card list says">' + items.map(i => '<a class="item two" href="' + i[0] + '"><div><div class="tn">' + esc(i[1]) + '</div><div class="t2">' + esc(i[2]) + '</div></div>' + chev() + '</a>').join('') + '</div>';
+  };
 
   // ---- More
   APP.views.more = () => {
@@ -3948,10 +3998,15 @@ window.LH_CONFIG = {"api":"","product":{"id":"leaguehub","name":"League Hub","sh
       opts.map(p => '<option value="' + p.id + '">' + esc(p.n + ', ' + APP.pos(p.pos) + ', ' + (p.tm || 'FA')) + '</option>').join('') + '</select><div class="btns"><button class="btn gold" type="submit">Change the Pick</button></div></form>');
   };
   APP.forms.dFixSave = (f) => { APP.closeDialog(); act('draftControl', { action: 'fix', n: Number(f.n.value), player: Number(f.player.value) }, 'The pick was changed.'); };
-  // The board for the TV: a link that opens it full screen, no sign-in needed
+  // The board for the TV: a link that opens it full screen, no sign-in needed (with the league's public page off, the
+  // link carries a key that opens the board)
   APP.actions.dTv = () => {
-    const url = location.href.split('#')[0] + '#board';
-    APP.dialog('TV Board Link', '<p class="muted">Open this on the TV (or any computer connected to it). It shows the whole board, who’s on the clock, and the countdown, and it keeps itself up to date. Nobody needs to sign in.</p><input class="input" readonly value="' + esc(url) + '" onclick="this.select()"><div class="btns"><button class="btn gold" data-act="dTvCopy" data-url="' + esc(url) + '">Copy the Link</button><a class="btn" href="#board" target="_blank" rel="noopener">Open It</a></div>', { noFocus: true });
+    const shut = U.deepGet(APP.state.boot, 'settings.league.public') === false;
+    (shut ? APP.api('boardLink') : Promise.resolve({})).then(r => {
+      const hash = '#board' + (r.key ? '/' + r.key : ''), url = location.href.split('#')[0] + hash;
+      APP.dialog('TV Board Link', '<p class="muted">Open this on the TV (or any computer connected to it). It shows the whole board, who’s on the clock, and the countdown, and it keeps itself up to date. Nobody needs to sign in.' +
+        (r.key ? ' Your league’s public page is off, so share this link only with the league: anyone who has it can see the draft.' : '') + '</p><input class="input" readonly value="' + esc(url) + '" onclick="this.select()"><div class="btns"><button class="btn gold" data-act="dTvCopy" data-url="' + esc(url) + '">Copy the Link</button><a class="btn" href="' + esc(hash) + '" target="_blank" rel="noopener">Open It</a></div>', { noFocus: true });
+    }).catch(e => APP.toast(e.message));
   };
   APP.actions.dTvCopy = (el) => { const u = el.getAttribute('data-url'); (navigator.clipboard ? navigator.clipboard.writeText(u) : Promise.reject()).then(() => APP.toast('Copied.'), () => APP.toast('Select the link and copy it.')); };
   // Setting up: the order (drag-free: move teams up), then start
@@ -4137,14 +4192,18 @@ window.LH_CONFIG = {"api":"","product":{"id":"leaguehub","name":"League Hub","sh
 
   APP.views.connect = () => APP.title('Welcome') + '<p class="sub intro">This app isn’t connected to a league yet. Open the link your commissioner sent you.</p>' +
     ((APP.C.product || {}).docsUrl ? '<div class="card form"><p><b>Starting a league?</b> It’s free and takes about 10 minutes with a Google account.</p><a class="btn gold" href="' + U.esc(APP.C.product.docsUrl) + '">How to Set it Up</a></div>' : '');
-  APP.views.login = () => {
+  // (page: a members-only page someone tried to open; with the public page on, a way back to it)
+  const FOR = { team: 'your team', claims: 'your claims', players: 'the players', trades: 'trades', messages: 'messages', settings: 'your settings', commish: 'Commissioner Tools', draft: 'the draft room', keepers: 'keepers', more: 'everything' };
+  APP.views.login = (page) => {
     if (APP.param('join')) return APP.views.join(APP.param('join'));
-    return APP.title('Sign In') + '<p class="sub intro">Use the username and password you made. New here? Open the invite link from your commissioner.</p>' +
+    const pub = APP.publicOn && APP.publicOn(), b = APP.state.boot;
+    return (pub ? APP.back('#home', b.league.name) : '') + APP.title('Sign In') + '<p class="sub intro">' + (FOR[page] ? 'Sign in to see ' + FOR[page] + '. ' : '') + 'Use the username and password you made. New here? Open the invite link from your commissioner.</p>' +
       '<form data-form="login" class="card form">' + field('login', 'Username or email', 'text', ' autocomplete="username" autocapitalize="none" required') + field('password', 'Password', 'password', ' autocomplete="current-password" required') +
       '<label class="check"><input type="checkbox" name="keep" value="1" checked><span>Keep me signed in on this device<small>Turn this off on a shared or public computer.</small></span></label>' +
       '<button class="btn gold block" type="submit">Sign In</button></form><p><a class="link" href="#forgot">Forgot your password?</a></p>';
   };
-  APP.forms.login = (f) => { const btn = f.querySelector('button'), d = APP.formData(f); btn.disabled = true; APP.api('login', { login: d.login, password: d.password }).then(r => { APP.signedIn(r, !!d.keep); APP.refresh(); APP.go('#home'); }).catch(e => { APP.toast(e.message); btn.disabled = false; }); };
+  // signed in: back to the page they were trying to open (or This Week)
+  APP.forms.login = (f) => { const btn = f.querySelector('button'), d = APP.formData(f); btn.disabled = true; APP.api('login', { login: d.login, password: d.password }).then(r => { APP.signedIn(r, !!d.keep); APP.refresh(); const to = APP.state.afterLogin; APP.state.afterLogin = ''; APP.go(to && to !== '#login' ? to : '#home'); }).catch(e => { APP.toast(e.message); btn.disabled = false; }); };
   APP.views.join = (code) => {
     code = code || APP.route().args[0] || APP.param('join');
     if (!APP.state.joinTeam && !APP.state.joinAsked) { APP.state.joinAsked = true; APP.api('invitedTeam', { code }).then(r => { APP.state.joinTeam = r.team; APP.render(); }).catch(e => { APP.state.joinTeam = '!' + e.message; APP.render(); }); }
@@ -4410,7 +4469,7 @@ window.LH_CONFIG = {"api":"","product":{"id":"leaguehub","name":"League Hub","sh
   APP.views.c_share = () => {
     const s = APP.settings(), full = APP.homeUrl(), short = s.data.shortUrl || '';
     const box = (url, label) => '<div class="card form"><h3 style="margin:0 0 8px">' + label + '</h3><input class="input" readonly value="' + U.esc(url) + '" onclick="this.select()"><div class="btns"><button class="btn sm" data-act="cCopy" data-v="' + U.esc(url) + '">Copy</button></div></div>';
-    return APP.back('#commish', 'Commissioner Tools') + APP.title('Share the App') + '<p class="sub intro">Anyone with the link can see scores and standings. Making changes needs a login, so send each manager their invite link from Managers.</p>' +
+    return APP.back('#commish', 'Commissioner Tools') + APP.title('Share the App') + '<p class="sub intro">' + (s.league.public !== false ? 'Anyone with the link can see scores, standings, and the league’s pages without signing in. Managers sign in to see their team and make moves, so send each manager their invite link from Managers.' : 'Everyone has to sign in to see the league (the public page is off in League Settings, League). Send each manager their invite link from Managers.') + '</p>' +
       box(full, 'Your League’s Link') + (short ? box(short, 'Short Link') : '') +
       '<form data-form="cShort" class="card form"><h3 style="margin:0 0 4px">' + (short ? 'Make a Different Short Link' : 'Make a Short Link') + '</h3><p class="muted small" style="margin:0 0 8px">Uses TinyURL, which is free and needs no account. Pick a name, or leave it blank for random letters.</p><label class="field"><span>tinyurl.com/</span><input class="input" name="alias" placeholder="ourleague" autocapitalize="none" maxlength="30"></label><button class="btn gold" type="submit">Make the Short Link</button></form>' +
       '<p><a class="link" href="#install">How to Put the App on a Phone</a></p>';

@@ -349,6 +349,31 @@ check('backup mode: off again, what the commissioner entered stays', () => {
   call('drop', { t: M2, team: 't2', player: LH.league.state().rosters.t2.slice(-1)[0].id });   // moves work again
 });
 // ---- Keepers
+check('public page: on, anyone sees the league; off, only its name until someone signs in (or opens the TV board link)', () => {
+  const open = JSON.parse(LH.api.doGet({ parameter: { a: 'boot' } }).getContent());
+  assert.ok(open.teams && !open.private && open.settings.league.public !== false, 'the public page starts on');
+  assert.strictEqual(call('boardLink', { t: T }).key, '', 'a public league’s TV link needs no key');
+  call('settings', { t: T, changes: { 'league.public': false } });
+  try {
+    const shut = JSON.parse(LH.api.doGet({ parameter: { a: 'boot' } }).getContent());
+    assert.ok(shut.private && !shut.teams && !shut.scores && !shut.rosters && !shut.standings, Object.keys(shut).join(' '));
+    assert.deepStrictEqual(Object.keys(shut.settings).sort(), ['brand', 'league']);
+    assert.ok(!/"teams"|"rosters"|"scores"/.test(JSON.stringify(shut)), 'nothing of the league’s in it');
+    const viaPost = tryCall('boot', {}); assert.ok(viaPost.private && !viaPost.teams);
+    assert.ok(call('boot', { t: T }).teams, 'signed in, it all comes back');
+    assert.match(tryCall('players', {}).error, /sign in/i); assert.match(tryCall('draft', {}).error, /sign in/i);
+    assert.deepStrictEqual(tryCall('logos', {}).logos, {}); assert.deepStrictEqual(LH.api.publicLogos().byName, {});
+    // the TV board's link: a key that opens the snapshot and the draft, and nothing a manager does
+    const key = call('boardLink', { t: T }).key; assert.match(key, /^[0-9a-f]{20}$/);
+    assert.strictEqual(call('boardLink', { t: T }).key, key, 'the same link every time');
+    assert.match(tryCall('boardLink', {}).error || '', /sign in|commissioner/i);
+    assert.ok(JSON.parse(LH.api.doGet({ parameter: { a: 'boot', k: key } }).getContent()).teams, 'the board link opens the snapshot');
+    assert.ok(call('draft', { k: key }).v != null, 'and the draft');
+    assert.ok(JSON.parse(LH.api.doGet({ parameter: { a: 'boot', k: key.replace(/.$/, c => c === 'a' ? 'b' : 'a') } }).getContent()).private, 'a wrong key opens nothing');
+    assert.match(tryCall('lineup', { k: key, team: 1, slots: {} }).error, /sign in/i);
+  } finally { call('settings', { t: T, changes: { 'league.public': true } }); }
+  assert.ok(JSON.parse(LH.api.doGet({ parameter: { a: 'boot' } }).getContent()).teams, 'back on, the public page is back');
+});
 check('keepers: costs from this season’s draft, picking waits for the season to end, the commissioner can set one', () => {
   LH.store.locked(() => { const lg = LH.league.load(); lg.settings = LH.settings.apply(lg.settings, { 'keepers.max': 1, 'keepers.noRepeat': true, 'money.enabled': true, 'money.keeperFees': [50, 40, 30, 20, 10] }); LH.store.put('league', lg); });
   const sd = LH.league.seasonDoc(), roster = LH.league.state().rosters.t2.map(e => e.id);

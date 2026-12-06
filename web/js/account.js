@@ -9,14 +9,18 @@
 
   APP.views.connect = () => APP.title('Welcome') + '<p class="sub intro">This app isn’t connected to a league yet. Open the link your commissioner sent you.</p>' +
     ((APP.C.product || {}).docsUrl ? '<div class="card form"><p><b>Starting a league?</b> It’s free and takes about 10 minutes with a Google account.</p><a class="btn gold" href="' + U.esc(APP.C.product.docsUrl) + '">How to Set it Up</a></div>' : '');
-  APP.views.login = () => {
+  // (page: a members-only page someone tried to open; with the public page on, a way back to it)
+  const FOR = { team: 'your team', claims: 'your claims', players: 'the players', trades: 'trades', messages: 'messages', settings: 'your settings', commish: 'Commissioner Tools', draft: 'the draft room', keepers: 'keepers', more: 'everything' };
+  APP.views.login = (page) => {
     if (APP.param('join')) return APP.views.join(APP.param('join'));
-    return APP.title('Sign In') + '<p class="sub intro">Use the username and password you made. New here? Open the invite link from your commissioner.</p>' +
+    const pub = APP.publicOn && APP.publicOn(), b = APP.state.boot;
+    return (pub ? APP.back('#home', b.league.name) : '') + APP.title('Sign In') + '<p class="sub intro">' + (FOR[page] ? 'Sign in to see ' + FOR[page] + '. ' : '') + 'Use the username and password you made. New here? Open the invite link from your commissioner.</p>' +
       '<form data-form="login" class="card form">' + field('login', 'Username or email', 'text', ' autocomplete="username" autocapitalize="none" required') + field('password', 'Password', 'password', ' autocomplete="current-password" required') +
       '<label class="check"><input type="checkbox" name="keep" value="1" checked><span>Keep me signed in on this device<small>Turn this off on a shared or public computer.</small></span></label>' +
       '<button class="btn gold block" type="submit">Sign In</button></form><p><a class="link" href="#forgot">Forgot your password?</a></p>';
   };
-  APP.forms.login = (f) => { const btn = f.querySelector('button'), d = APP.formData(f); btn.disabled = true; APP.api('login', { login: d.login, password: d.password }).then(r => { APP.signedIn(r, !!d.keep); APP.refresh(); APP.go('#home'); }).catch(e => { APP.toast(e.message); btn.disabled = false; }); };
+  // signed in: back to the page they were trying to open (or This Week)
+  APP.forms.login = (f) => { const btn = f.querySelector('button'), d = APP.formData(f); btn.disabled = true; APP.api('login', { login: d.login, password: d.password }).then(r => { APP.signedIn(r, !!d.keep); APP.refresh(); const to = APP.state.afterLogin; APP.state.afterLogin = ''; APP.go(to && to !== '#login' ? to : '#home'); }).catch(e => { APP.toast(e.message); btn.disabled = false; }); };
   APP.views.join = (code) => {
     code = code || APP.route().args[0] || APP.param('join');
     if (!APP.state.joinTeam && !APP.state.joinAsked) { APP.state.joinAsked = true; APP.api('invitedTeam', { code }).then(r => { APP.state.joinTeam = r.team; APP.render(); }).catch(e => { APP.state.joinTeam = '!' + e.message; APP.render(); }); }

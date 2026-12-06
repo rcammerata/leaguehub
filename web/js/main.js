@@ -44,7 +44,7 @@
   };
   APP.api = (a, body) => {
     if (!APP.apiUrl()) return Promise.reject(new Error('This app isn’t connected to a league yet.'));
-    return APP.send(Object.assign({ a, t: APP.state.token }, body || {}))
+    return APP.send(Object.assign({ a, t: APP.state.token }, APP.boardKey() ? { k: APP.boardKey() } : {}, body || {}))
       .then(r => { if (!r.ok) { if (/sign in again/.test(r.error || '')) APP.signedOut(); throw new Error(r.error || 'Something went wrong.'); } return r; });
   };
   // The league snapshot: fetch, with a JSONP fallback for browsers that block the normal request
@@ -55,12 +55,15 @@
     s.src = url + (url.indexOf('?') > -1 ? '&' : '?') + 'a=boot&callback=' + cb;
     document.head.appendChild(s);
   });
+  // The TV board's own link (#board/key) opens the draft without signing in while the league's public page is off
+  APP.boardKey = () => { const m = /^#board\/([0-9a-f]{20})$/.exec(location.hash); return m ? m[1] : ''; };
   APP.refresh = (quiet) => {
-    const url = APP.apiUrl();
+    const url = APP.apiUrl(), bk = APP.boardKey(), q = 'a=boot' + (bk ? '&k=' + bk : '');
     if (!url) { APP.render(); return Promise.resolve(); }
     APP.state.busy = true; if (!quiet) APP.paintStatus();
-    const get = APP.selfHosted || APP.demo ? APP.send({ a: 'boot' }) : fetch(url + (url.indexOf('?') > -1 ? '&' : '?') + 'a=boot', { redirect: 'follow' }).then(r => r.json()).catch(() => jsonp(url));
+    const get = APP.selfHosted || APP.demo ? APP.send(bk ? { a: 'boot', k: bk } : { a: 'boot' }) : fetch(url + (url.indexOf('?') > -1 ? '&' : '?') + q, { redirect: 'follow' }).then(r => r.json()).catch(() => jsonp(bk ? url + (url.indexOf('?') > -1 ? '&' : '?') + 'k=' + bk : url));
     return get
+      .then(d => d && d.private && APP.state.token ? APP.send({ a: 'boot', t: APP.state.token }) : d)
       .then(d => { if (d && d.ok) { APP.state.boot = d; APP.state.fetched = Date.now(); APP.save('boot', d); APP.state.err = ''; } else if (d && d.error) APP.state.err = d.error; })
       .catch(e => { APP.state.err = e.message; })
       .then(() => APP.state.token ? APP.api('me').then(r => { APP.state.me = r.me; APP.save('me', r.me); }).catch(() => {}) : null)
@@ -186,12 +189,29 @@
   const OPEN = { login: 1, join: 1, forgot: 1, setup: 1, connect: 1, install: 1, board: 1 };
   APP.MORE = ['more', 'trades', 'draft', 'activity', 'money', 'settings', 'commish', 'install', 'history', 'rules', 'keepers', 'league'];
   const SECTION = { m: 'home', teamview: 'standings', points: 'standings', playoffs: 'standings', claims: 'team' };
+  // The public page: anyone not signed in sees these pages (when the league's public page is on), with their own tabs
+  // and a Sign In prompt. An edition can give them its own tabs (publicTabs in its products file).
+  const PUBLIC = { home: 1, m: 1, standings: 1, points: 1, playoffs: 1, teamview: 1, money: 1, history: 1, rules: 1, activity: 1, league: 1 };
+  APP.publicOn = () => { const b = APP.state.boot; return !!(b && !b.setup && !b.private && U.deepGet(b, 'settings.league.public') !== false); };
+  APP.visitor = () => !APP.state.token && APP.publicOn();
+  APP.visitorTabs = () => {
+    const b = APP.state.boot || {}, own = (C.product || {}).publicTabs;
+    if (own) return own.filter(t => t[0] !== 'money' || b.money);
+    return [['home', 'This Week', 'week'], ['standings', 'Standings', 'standings']].concat(b.money ? [['money', 'Money', 'money']] : [], [['league', 'League', 'league']]);
+  };
+  const visitorSection = (name) => {
+    const tabs = APP.visitorTabs().map(t => t[0]);
+    if (tabs.indexOf(name) > -1) return name;
+    return { m: 'home', teamview: 'standings', playoffs: 'standings', points: 'standings', money: 'league', history: 'league', rules: 'league', activity: 'league' }[name] || name;
+  };
   APP.route = () => { const h = location.hash.replace(/^#/, ''); const parts = h.split('/'); return { name: parts[0] || 'home', args: parts.slice(1).map(decodeURIComponent) }; };
   APP.go = (hash) => { if (location.hash === hash) APP.render(); else location.hash = hash; };
   // A new page starts at the top; switching between the standings' divisions stays where you are
   let lastPage = APP.route().name;
   window.addEventListener('hashchange', () => {
     APP.closeDialog && APP.closeDialog(); APP.closeCard && APP.closeCard(); APP.render();
+    // (the TV board's own link opened while the app is already open: load the league again with its key)
+    if (APP.boardKey() && APP.state.boot && APP.state.boot.private) APP.refresh(true);
     const page = APP.route().name;
     if (!(page === 'standings' && lastPage === 'standings')) window.scrollTo(0, 0);
     lastPage = page;
@@ -215,11 +235,24 @@
     APP.after = [];
     if (!APP.apiUrl() && r.name !== 'setup') return show(APP.views.connect());
     // the draft's TV board: the whole screen, no header or tabs, nobody signed in
-    if (r.name === 'board') { document.body.classList.add('tv-on'); el.innerHTML = b ? APP.views.board() : '<div class="tv"><div class="loading"><span class="spin"></span>Loading the league…</div></div>'; if (APP.fitAll) APP.fitAll(); return; }
+    if (r.name === 'board') {
+      document.body.classList.add('tv-on');
+      // (a league with its public page off: the board needs its own link from the draft room, or a sign-in on this screen)
+      if (b && b.private && !APP.state.token) APP.state.afterLogin = location.hash;
+      el.innerHTML = b && b.private ? '<div class="tv"><div class="tv-shut"><h1>' + U.esc(U.deepGet(b, 'settings.league.name') || 'The League') + '</h1><p>This league’s page is only for its members. Open the TV Board Link from the commissioner’s draft room, or sign in on this screen.</p><a class="btn gold" href="#login">Sign In</a></div></div>'
+        : b ? APP.views.board() : '<div class="tv"><div class="loading"><span class="spin"></span>Loading the league…</div></div>';
+      if (APP.fitAll) APP.fitAll(); return;
+    }
     document.body.classList.remove('tv-on');
     if (!b && !OPEN[r.name]) return show(APP.state.err ? '<div class="err">' + U.esc(APP.state.err) + '</div><button class="btn gold" data-act="reload">Try Again</button>' : '<div class="loading"><span class="spin"></span>Loading the league…</div>');
     if (b && b.setup && r.name !== 'setup') return show(APP.title('Almost Ready') + '<p class="sub intro">This league hasn’t been created yet. In the spreadsheet, click League, then Set Up, to create it.</p>');
-    if (!APP.state.token && !OPEN[r.name]) return show(APP.views.login());
+    APP.state.loginShown = false;
+    if (!APP.state.token && !OPEN[r.name] && !(APP.publicOn() && PUBLIC[r.name])) {
+      if (r.name !== 'login') APP.state.afterLogin = location.hash;
+      APP.state.loginShown = true;
+      return show(APP.views.login(r.name));
+    }
+    if (b && b.private) return show('<div class="loading"><span class="spin"></span>Loading the league…</div>');
     if (APP.state.me && APP.state.me.mustChange && r.name !== 'settings') return show(APP.views.mustChange());
     // Backup Mode with the app turned off: a note (and the public sheet, when there is one) instead, except for the
     // commissioner, who keeps the app to manage it
@@ -228,7 +261,7 @@
     let html;
     APP.state.title = '';
     try { html = view.apply(null, r.args); } catch (e) { console.error(e); html = '<div class="err">This page had a problem: ' + U.esc(e.message) + '</div>'; }
-    show(html, SECTION[r.name] || (APP.MORE.indexOf(r.name) > -1 ? 'more' : r.name));
+    show(html, APP.visitor() ? visitorSection(r.name) : SECTION[r.name] || (APP.MORE.indexOf(r.name) > -1 ? 'more' : r.name));
   };
   const unreadCount = () => { const u = (APP.state.me || {}).unread || {}; return (u.board || 0) + (u.dms || 0); };
   const dot = (n) => n ? '<span class="dot" aria-label="' + n + ' new">' + (n > 99 ? '99+' : n) + '</span>' : '';
@@ -237,17 +270,23 @@
     const color = s ? s.brand.color : P.color;
     const logo = s ? s.brand.logo : P.logo;
     const name = s ? s.league.name : P.name || 'League';
-    const signed = !!(APP.state.token && b && !b.setup);
+    const signed = !!(APP.state.token && b && !b.setup && !b.private), visitor = !signed && APP.visitor(), VT = visitor ? APP.visitorTabs() : null;
     const n = signed ? unreadCount() : 0;
     const wk = b && b.week, draftLive = b && b.draft && b.draft.status === 'live';
-    const title = !b || b.setup ? '' : draftLive ? 'Draft' : wk && wk.shown ? 'Week ' + wk.shown : 'Offseason';
-    const updated = b && b.at ? 'Updated ' + APP.ago(b.at) : '';
+    // (a league with its public page off shows only its name until someone signs in, so no week either)
+    const title = !b || b.setup || b.private ? '' : draftLive ? 'Draft' : wk && wk.shown ? 'Week ' + wk.shown : 'Offseason';
+    const updated = b && b.at && !b.private ? 'Updated ' + APP.ago(b.at) : '';
     const cur = (t) => tab === t ? ' aria-current="page"' : '';
-    const desk = signed ? '<nav class="desk-nav" aria-label="Pages">' + DESK.map(t => '<a href="#' + t[0] + '"' + cur(t[0]) + '>' + t[1] + (t[0] === 'messages' ? dot(n) : '') + '</a>').join('') + '</nav>' : '';
-    const bar = signed ? '<nav class="tabbar" aria-label="Pages">' + TABS.map(t => '<a href="#' + t[0] + '"' + (tab === t[0] || (t[0] === 'more' && tab === 'messages') ? ' aria-current="page"' : '') + '>' + APP.icon(t[2]) + t[1] + (t[0] === 'more' ? dot(n) : '') + '</a>').join('') + '</nav>' : '';
+    const desk = signed ? '<nav class="desk-nav" aria-label="Pages">' + DESK.map(t => '<a href="#' + t[0] + '"' + cur(t[0]) + '>' + t[1] + (t[0] === 'messages' ? dot(n) : '') + '</a>').join('') + '</nav>'
+      : visitor ? '<nav class="desk-nav" aria-label="Pages">' + VT.map(t => '<a href="#' + t[0] + '"' + cur(t[0]) + '>' + t[1] + '</a>').join('') + '</nav>' : '';
+    const bar = visitor ? '<nav class="tabbar" aria-label="Pages">' + VT.map(t => '<a href="#' + t[0] + '"' + (tab === t[0] ? ' aria-current="page"' : '') + '>' + APP.icon(t[2]) + t[1] + '</a>').join('') + '</nav>'
+      : signed ? '<nav class="tabbar" aria-label="Pages">' + TABS.map(t => '<a href="#' + t[0] + '"' + (tab === t[0] || (t[0] === 'more' && tab === 'messages') ? ' aria-current="page"' : '') + '>' + APP.icon(t[2]) + t[1] + (t[0] === 'more' ? dot(n) : '') + '</a>').join('') + '</nav>' : '';
     const bk = b && b.backup, boss = APP.isCommish();
     const banner = APP.demo ? '<div class="banner"><p><span>A demo with a made-up league. Nothing you change is saved.</span>' + (P.docsUrl ? '<a href="' + U.esc(P.docsUrl) + '" target="_blank" rel="noopener">Set Up Your Own League</a>' : '') + '</p></div>'
       : APP.state.err && b ? '<div class="banner"><p><span>Couldn’t reach the league. Showing the scores from ' + U.esc(U.when(b.at)) + '.' + (boss && !APP.onEspn() ? ' If this lasts, you can run the league from your spreadsheet’s Backup Mode tab.' : '') + '</span><button type="button" data-act="reload">Try Again</button></p></div>'
+      // the public page: a Sign In prompt at the top of every page
+      // (in Backup Mode with the app turned off, the Backup Mode note says it all)
+      : visitor && !APP.state.loginShown && !/^#(login|join|forgot)/.test(location.hash) && !(bk && bk.on && !bk.app) ? '<div class="banner signin"><p><span>' + (bk && bk.on ? 'Backup Mode: the commissioner is running the league from a spreadsheet for now, so moves are paused.' : 'Managers: sign in to set your lineup, make moves, and see everything.') + '</span><a class="btn sm gold" href="#login">Sign In</a></p></div>'
       // Backup Mode: everyone sees that moves are paused; the commissioner gets a way to it
       : bk && bk.on && signed && (bk.app || boss) && !(boss && /^#commish\/backup/.test(location.hash)) ? '<div class="banner bk"><p><span>' + (boss ? 'Backup Mode is on: you’re running the league from the spreadsheet.' : 'Backup Mode: the commissioner is running the league from a spreadsheet for now, so moves are paused.') + '</span>' +
         (boss ? '<a href="#commish/backup">Backup Mode</a>' : bk.url ? '<a href="' + U.esc(bk.url) + '" target="_blank" rel="noopener">Public Sheet</a>' : '') + '</p></div>' : '';

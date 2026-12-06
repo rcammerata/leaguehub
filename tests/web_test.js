@@ -151,6 +151,41 @@ const check = async (label, fn) => { try { await fn(); console.log('ok  ' + labe
   });
 
   // ---- A computer-sized screen
+  // The public page: someone not signed in sees the league's public pages with a Sign In prompt; members-only pages ask
+  // them to sign in and come back after; with the public page off, nothing shows until they sign in
+  await check('public page: scores and standings without signing in, a Sign In prompt, members-only pages ask to sign in', async () => {
+    const cv = await browser.newContext({ viewport: { width: 390, height: 844 } }); const pv = await cv.newPage(); watch(pv, 'visitor');
+    await pv.goto(s.url); await settle(pv);
+    for (const h of ['#home', '#standings', '#points', '#league', '#history', '#rules', '#activity']) {
+      const info = await visit(pv, h, 'visitor-' + h.slice(1));
+      assert.ok(!/^Sign In$/.test(info.h1), h + ' is public');
+      assert.ok(await pv.$('.banner.signin a[href="#login"]'), h + ' has the Sign In prompt');
+    }
+    const tabs = await pv.$$eval('.tabbar a', a => a.map(x => x.getAttribute('href')));
+    assert.deepStrictEqual(tabs.slice(0, 2), ['#home', '#standings']); assert.strictEqual(tabs[tabs.length - 1], '#league');
+    assert.ok(tabs.indexOf('#team') < 0 && tabs.indexOf('#players') < 0, 'no members-only tabs: ' + tabs.join(' '));
+    for (const h of ['#team', '#players', '#commish', '#messages']) {
+      const info = await visit(pv, h, 'visitor-locked-' + h.slice(1));
+      assert.strictEqual(info.h1, 'Sign In', h + ' asks to sign in'); assert.ok(!(await pv.$('.banner.signin')), 'no second prompt on the sign-in page');
+    }
+    // signing in goes back to the page they tried to open
+    await visit(pv, '#players', 'visitor-to-players');
+    await pv.fill('[name=login]', 'mgr2'); await pv.fill('[name=password]', 'newpass2'); await pv.click('form[data-form="login"] button');
+    await pv.waitForFunction(() => location.hash === '#players' && !document.querySelector('form[data-form="login"]'), null, { timeout: 30000 }); await settle(pv);
+    assert.ok(!(await pv.$('.banner.signin')), 'signed in, the Sign In prompt goes away');
+    await cv.close();
+    // the public page off: nothing until signing in, and the league's data isn't handed out
+    call('settings', { t: T, changes: { 'league.public': false } }); LH.api.changed();
+    const cp = await browser.newContext({ viewport: { width: 390, height: 844 } }); const pp = await cp.newPage(); watch(pp, 'private');
+    await pp.goto(s.url); await settle(pp);
+    const info = await visit(pp, '#standings', 'private-standings');
+    assert.strictEqual(info.h1, 'Sign In', 'the public page is off');
+    const boot = JSON.parse(LH.api.doGet({ parameter: { a: 'boot' } }).getContent());
+    assert.ok(boot.private && !boot.teams && !boot.scores, 'no league data without a sign-in');
+    assert.ok(call('boot', { t: T }).teams, 'signed in, it all comes back');
+    await cp.close();
+    call('settings', { t: T, changes: { 'league.public': true } }); LH.api.changed();
+  });
   const desk = await browser.newContext({ viewport: { width: 1280, height: 900 } });
   const dp = await desk.newPage(); watch(dp, 'desktop');
   await dp.goto(s.url); await dp.evaluate(([k, t]) => { localStorage.setItem(k, JSON.stringify(t)); }, ['lh2_' + PRODUCT.id + '_token', T]); await dp.reload(); await settle(dp);
@@ -198,7 +233,10 @@ const check = async (label, fn) => { try { await fn(); console.log('ok  ' + labe
     });
     const html = LH.api.doGet({ parameter: { go: 'standings' } }).getContent();
     await p4.route('https://selfhost.test/**', r => r.fulfill({ status: 200, contentType: 'text/html', body: html }));
-    await p4.goto('https://selfhost.test/exec'); await p4.waitForSelector('form[data-form="login"]', { timeout: 20000 });
+    // (the public page is on: the standings show first, with the Sign In prompt)
+    await p4.goto('https://selfhost.test/exec'); await p4.waitForSelector('.banner.signin a[href="#login"]', { timeout: 20000 });
+    assert.ok(await p4.$('#main table, #main .standings, #main .card'), 'the standings show without signing in');
+    await p4.click('.banner.signin a[href="#login"]'); await p4.waitForSelector('form[data-form="login"]', { timeout: 20000 });
     await p4.fill('[name=login]', 'mgr2'); await p4.fill('[name=password]', 'newpass2'); await p4.click('form[data-form="login"] button');
     await p4.waitForSelector('#main a.match', { timeout: 30000 }); await shot(p4, '50-selfhost');
     assert.ok(await p4.evaluate(() => window.APP.selfHosted), 'it knows it runs inside the Google web app');

@@ -252,10 +252,15 @@
       opts.map(p => '<option value="' + p.id + '">' + esc(p.n + ', ' + APP.pos(p.pos) + ', ' + (p.tm || 'FA')) + '</option>').join('') + '</select><div class="btns"><button class="btn gold" type="submit">Change the Pick</button></div></form>');
   };
   APP.forms.dFixSave = (f) => { APP.closeDialog(); act('draftControl', { action: 'fix', n: Number(f.n.value), player: Number(f.player.value) }, 'The pick was changed.'); };
-  // The board for the TV: a link that opens it full screen, no sign-in needed
+  // The board for the TV: a link that opens it full screen, no sign-in needed (with the league's public page off, the
+  // link carries a key that opens the board)
   APP.actions.dTv = () => {
-    const url = location.href.split('#')[0] + '#board';
-    APP.dialog('TV Board Link', '<p class="muted">Open this on the TV (or any computer connected to it). It shows the whole board, who’s on the clock, and the countdown, and it keeps itself up to date. Nobody needs to sign in.</p><input class="input" readonly value="' + esc(url) + '" onclick="this.select()"><div class="btns"><button class="btn gold" data-act="dTvCopy" data-url="' + esc(url) + '">Copy the Link</button><a class="btn" href="#board" target="_blank" rel="noopener">Open It</a></div>', { noFocus: true });
+    const shut = U.deepGet(APP.state.boot, 'settings.league.public') === false;
+    (shut ? APP.api('boardLink') : Promise.resolve({})).then(r => {
+      const hash = '#board' + (r.key ? '/' + r.key : ''), url = location.href.split('#')[0] + hash;
+      APP.dialog('TV Board Link', '<p class="muted">Open this on the TV (or any computer connected to it). It shows the whole board, who’s on the clock, and the countdown, and it keeps itself up to date. Nobody needs to sign in.' +
+        (r.key ? ' Your league’s public page is off, so share this link only with the league: anyone who has it can see the draft.' : '') + '</p><input class="input" readonly value="' + esc(url) + '" onclick="this.select()"><div class="btns"><button class="btn gold" data-act="dTvCopy" data-url="' + esc(url) + '">Copy the Link</button><a class="btn" href="' + esc(hash) + '" target="_blank" rel="noopener">Open It</a></div>', { noFocus: true });
+    }).catch(e => APP.toast(e.message));
   };
   APP.actions.dTvCopy = (el) => { const u = el.getAttribute('data-url'); (navigator.clipboard ? navigator.clipboard.writeText(u) : Promise.reject()).then(() => APP.toast('Copied.'), () => APP.toast('Select the link and copy it.')); };
   // Setting up: the order (drag-free: move teams up), then start
