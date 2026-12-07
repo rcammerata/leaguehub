@@ -9,7 +9,8 @@ let fake = null, sawCookie = '';
 const real = makeGas().UrlFetchApp.fetch;
 const fetch = (url, o) => {
   if (/mystique-api\.fantasy\.espn\.com\/apis\/v1\/domains\/lm\/images\/abc/.test(url)) {
-    const png = Buffer.from('89504e470d0a1a0a0000000d49484452000000010000000108060000001f15c4890000000d4944415478da63f8ffff3f0005fe02fea7d6a4a70000000049454e44ae426082', 'hex');
+    // (a 32 by 32 picture: a 1 by 1 one is a blank, which isn't kept)
+    const png = Buffer.from('89504e470d0a1a0a0000000d4948445200000020000000200806000000737a7af40000002f4944415478daedce210100000803301a9191d44888713331bfead94b2a01010101010101010101010101018174e001c5389897ea4d67c20000000049454e44ae426082', 'hex');
     const ok = /espn_s2=/.test(((o || {}).headers || {}).Cookie || '');
     return { getResponseCode: () => ok ? 200 : 401, getContentText: () => '', getHeaders: () => ({ 'Content-Type': 'image/png' }), getContent: () => [...png].map(b => (b > 127 ? b - 256 : b)), getBlob: () => ({ getContentType: () => 'image/png' }) };
   }

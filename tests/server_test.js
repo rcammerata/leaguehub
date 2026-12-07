@@ -249,6 +249,37 @@ check('payments: recorded with how they were paid, counted in the balances, and 
 const tabRows = (name, from) => (g.__.sheets[name] ? g.__.sheets[name].rows : []).slice((from || 3) - 1).filter(r => r && r.some(v => v !== '' && v != null));
 const setRow = (name, rowNumber, vals) => { const sh = g.__.sheets[name]; sh.rows[rowNumber - 1] = vals; };
 const bootNow = () => { LH.api.changed(); return JSON.parse(LH.api.doGet({ parameter: { a: 'boot' } }).getContent()); };
+check('team pictures: a blank one (ESPN once sent a 1 by 1 picture) is taken out and never kept again; the league’s site keeps its own', () => {
+  const PX = 'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNkYPhfDwAChwGA60e6kgAAAABJRU5ErkJggg==';
+  const png = (w, h) => { const b = Buffer.alloc(33); b.set([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a], 0); b.writeUInt32BE(13, 8); b.write('IHDR', 12); b.writeUInt32BE(w, 16); b.writeUInt32BE(h, 20); return b; };
+  const answers = { 'https://pics.test/blank.png': png(1, 1), 'https://pics.test/new.png': png(96, 96) }, real = g.UrlFetchApp.fetch;
+  g.UrlFetchApp.fetch = (url, o) => answers[url] ? { getResponseCode: () => 200, getHeaders: () => ({ 'Content-Type': 'image/png' }), getContent: () => [...answers[url]].map(x => (x > 127 ? x - 256 : x)), getContentText: () => '' } : real(url, o);
+  try {
+    assert.deepStrictEqual(LH.api.picSize([...png(300, 200)].map(x => (x > 127 ? x - 256 : x))), { w: 300, h: 200 });
+    // a team's kept copy is blank (what happened to one team's picture on Dec 5)
+    LH.store.locked(() => {
+      const lg = LH.league.load(), t = lg.teams[3], d = LH.store.get('logos') || { v: 0, t: {} }; d.t = d.t || {};
+      d.t[t.id] = 'data:image/png;base64,' + PX; d.v = 5; t.logo = { type: 'stored', value: '5' }; t.logoFrom = 'https://pics.test/blank.png'; lg.logoV = 5;
+      LH.store.put('logos', d); LH.store.put('league', lg); LH.api.changed();
+    });
+    const id = LH.league.load().teams[3].id, name = LH.league.load().teams[3].name.toLowerCase();
+    assert.ok(!(name in LH.api.publicLogos().byName), 'the league’s site never gets the blank picture');
+    LH.api.collectLogos();
+    assert.ok(!(LH.store.get('logos').t || {})[id], 'the blank copy is gone');
+    // copied again, still blank: not kept, the reason is noted, the app shows the team's initials, and the league's site
+    // keeps its own picture
+    assert.deepStrictEqual(LH.league.load().teams[3].logo, { type: 'url', value: 'https://pics.test/blank.png' });
+    assert.match(LH.api.logoNotes()[id] || '', /blank picture \(1 by 1 pixels\)/);
+    assert.ok(!(name in LH.api.publicLogos().byName), 'the league’s site keeps its own picture');
+    assert.strictEqual(JSON.parse(LH.api.bootCached()).teams.filter(x => x.id === id)[0].logo, null, 'the app shows the team’s initials');
+    assert.match(tryCall('logoStore', { t: T, team: id, data: 'data:image/png;base64,' + PX }).error, /blank/, 'a blank upload isn’t saved');
+    // ESPN's picture comes through right: it's kept, and the league's site gets it
+    LH.store.locked(() => { const lg = LH.league.load(); lg.teams[3].logo = { type: 'url', value: 'https://pics.test/new.png' }; LH.store.put('league', lg); LH.api.changed(); });
+    LH.api.collectLogos();
+    assert.strictEqual(LH.league.load().teams[3].logo.type, 'stored');
+    assert.ok(LH.api.publicLogos().byName[name], 'the league’s site gets the new picture');
+  } finally { g.UrlFetchApp.fetch = real; }
+});
 check('backup mode: the tabs are made, filled in, and kept up to date while it’s off', () => {
   LH.backup.sync();
   ['Backup Mode', 'Scores', 'Standings', 'Rosters', 'Waivers', 'Moves', 'Public View'].forEach(n => assert.ok(g.__.sheets[n], n + ' tab'));
@@ -289,8 +320,13 @@ check('backup mode: on, managers can’t make moves, and what the commissioner c
   const uni = LH.data.universe(lg.settings.league.season).p, free = Object.keys(uni).filter(id => !owned[id] && uni[id][1] === 'WR').sort((a, b) => uni[b][3] - uni[a][3])[0];
   ro.push([name('t4'), 'Bench', uni[free][0], '', '', '']);
   const r5 = rowOf('t5', 4), dropped = ro[r5][5]; ro.splice(r5, 1);
-  const r6 = rowOf('t6', 0), benchRow = ro.map((x, i) => [x, i]).filter(x => x[1] >= 2 && x[0] && x[0][0] === name('t6') && x[0][1] === 'Bench')[0][1];
-  const starter = ro[r6][1]; const benchId = ro[benchRow][5]; ro[benchRow][1] = starter; ro[r6][1] = 'Bench';
+  // (the lineup change: a bench player into a starting spot the league has for his position, swapped with its starter
+  // when there is one; on a Monday a team drafted that day has nobody starting, since Sunday's players are locked)
+  const t6rows = ro.map((x, i) => [x, i]).filter(x => x[1] >= 2 && x[0] && x[0][0] === name('t6'));
+  const spotFor = (pos) => LH.settings.SLOTS.filter(sl => sl.fits && sl.fits.indexOf(pos) > -1 && lg.settings.roster.slots[sl.key] > 0)[0];
+  const benchRow = t6rows.filter(x => x[0][1] === 'Bench' && /^(RB|WR)$/.test(x[0][3]) && spotFor(x[0][3]))[0][1], benchId = ro[benchRow][5];
+  const spot6 = LH.settings.slotLabel(lg.settings, spotFor(ro[benchRow][3]).key), start6 = t6rows.filter(x => x[0][1] === spot6)[0];
+  ro[benchRow][1] = spot6; if (start6) ro[start6[1]][1] = 'Bench';
   // the waiver order: the last team first
   const wv = g.__.sheets.Waivers.rows, lastRow = tabRows('Waivers').length + 1; const top = wv[2][1]; wv[2][1] = wv[lastRow][1]; wv[lastRow][1] = top;
   // and something the league changed after the sheet was copied (a lineup change on t8, not in the sheet): it stays,
@@ -331,10 +367,18 @@ check('backup mode: a week filled in from ESPN (the app’s own numbers) and fro
   const rows = tabRows('Scores').filter(x => x[0] === w);
   assert.ok(rows.length && rows.every(x => typeof x[2] === 'number' && typeof x[4] === 'number'), 'every game that week has points');
   if (/ESPN/.test(r.message)) assert.ok(!(LH.league.seasonDoc().manual || {})[w], 'ESPN’s numbers aren’t the commissioner’s');
-  const r2 = LH.backup.fill(w, 'sleeper'); assert.strictEqual(r2.from, 'Sleeper');
+  const byTeam = () => { const o = {}; tabRows('Scores').filter(x => x[0] === w).forEach(x => { o[x[1]] = x[2]; o[x[3]] = x[4]; }); return o; };
+  const own = byTeam(), r2 = LH.backup.fill(w, 'sleeper'); assert.strictEqual(r2.from, 'Sleeper');
+  const sl = byTeam();
   LH.backup.sync();
-  const man = (LH.league.seasonDoc().manual || {})[w] || {};
-  assert.ok(Object.keys(man).length >= 1 || tabRows('Scores').filter(x => x[0] === w).every(x => x[2] === 0), 'Sleeper’s numbers count once saved');
+  // saved: a team whose Sleeper number differs from the app's own gets Sleeper's, as the commissioner's; the same number
+  // needs nothing kept (once ESPN's stat corrections are in, every team's usually matches)
+  const man = (LH.league.seasonDoc().manual || {})[w] || {}, idOf = (n) => lg.teams.filter(t => t.name === n)[0].id;
+  if (/ESPN/.test(r.message)) Object.keys(sl).forEach(n => {
+    if (sl[n] !== own[n]) assert.strictEqual(man[idOf(n)], sl[n], n + ': Sleeper’s number counts once saved');
+    else assert.ok(man[idOf(n)] == null, n + ': the same as the app’s own, so nothing is kept');
+  });
+  else assert.ok(Object.keys(man).length >= 1, 'Sleeper’s numbers count once saved');
   // clear that week again (a blank goes back to the app's own number)
   tabRows('Scores').forEach((x, i) => { if (x[0] === w) { const sh = g.__.sheets.Scores.rows; const k = sh.indexOf(x); sh[k][2] = ''; sh[k][4] = ''; } });
   LH.backup.sync(); assert.ok(!(LH.league.seasonDoc().manual || {})[w], 'cleared');

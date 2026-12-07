@@ -67,6 +67,7 @@ function makeGas(opts) {
       computeDigest: (alg, value) => signed(crypto.createHash('sha256').update(String(value), 'utf8').digest()),
       base64EncodeWebSafe: (bytes) => unsigned(bytes).toString('base64').replace(/\+/g, '-').replace(/\//g, '_'),
       base64Encode: (bytes) => (typeof bytes === 'string' ? Buffer.from(bytes, 'utf8') : unsigned(bytes)).toString('base64'),
+      base64Decode: (text) => signed(Buffer.from(String(text), 'base64')),
       getUuid: () => crypto.randomUUID(), DigestAlgorithm: { SHA_256: 'sha256' }, sleep: () => {},
       formatDate: (d, tz, pat) => d.toISOString()
     },

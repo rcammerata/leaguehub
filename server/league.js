@@ -218,7 +218,8 @@
       // when the 10-minute job last ran (so anyone can see the league is being kept up to date)
       ticked: (() => { try { return (JSON.parse(PropertiesService.getScriptProperties().getProperty('LH_JOB_last') || '{}').at) || 0; } catch (e) { return 0; } })(),
       settings: s, divisions: league.divisions || [],
-      teams: league.teams.map(t => ({ id: t.id, name: t.name, abbrev: t.abbrev || '', logo: t.logo || null, division: t.division || '', manager: manager(t.id) })),
+      // (a picture link that only gave a blank picture shows as no picture: the team's initials)
+      teams: league.teams.map(t => ({ id: t.id, name: t.name, abbrev: t.abbrev || '', logo: t.logo && !(LH.api && LH.api.blankLink && LH.api.blankLink(t)) ? t.logo : null, division: t.division || '', manager: manager(t.id) })),
       week: { current: clk.current, shown: week, playoff: !!inPlayoffs, bestBall: !!week && S.bestBallWeek(s, week), cal: clk.cal, first: s.schedule.startWeek },
       nfl: { games: nflGames, byes: clk.nfl.byes },
       players, rosters: st.rosters, scores, games, standings, bracket,

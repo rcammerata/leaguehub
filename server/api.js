@@ -24,6 +24,33 @@
     return text;
   };
   // A picture from the web (ESPN's own pictures need the ESPN codes): { type, bytes }, or an error in plain words
+  // A picture's width and height from its first bytes (PNG, GIF, JPEG, WebP; null for anything else, like SVG)
+  API.picSize = (bytes) => {
+    const b = (i) => ((bytes[i] || 0) + 256) % 256, be16 = (i) => b(i) * 256 + b(i + 1), le16 = (i) => b(i) + b(i + 1) * 256;
+    const n = bytes.length;
+    if (n > 24 && b(0) === 0x89 && b(1) === 0x50) return { w: be16(16) * 65536 + be16(18), h: be16(20) * 65536 + be16(22) };
+    if (n > 10 && b(0) === 0x47 && b(1) === 0x49) return { w: le16(6), h: le16(8) };
+    if (n > 30 && b(0) === 0x52 && b(8) === 0x57) {
+      const kind = String.fromCharCode(b(12), b(13), b(14), b(15));
+      if (kind === 'VP8 ') return { w: le16(26) & 0x3fff, h: le16(28) & 0x3fff };
+      if (kind === 'VP8L') return { w: 1 + (((b(22) & 0x3f) << 8) | b(21)), h: 1 + (((b(24) & 0x0f) << 10) | (b(23) << 2) | ((b(22) & 0xc0) >> 6)) };
+      if (kind === 'VP8X') return { w: 1 + (b(24) | (b(25) << 8) | (b(26) << 16)), h: 1 + (b(27) | (b(28) << 8) | (b(29) << 16)) };
+      return null;
+    }
+    if (n > 4 && b(0) === 0xff && b(1) === 0xd8) {
+      for (let i = 2; i + 9 < n;) {
+        if (b(i) !== 0xff) { i++; continue; }
+        const m = b(i + 1);
+        if (m === 0xd8 || m === 0x01 || (m >= 0xd0 && m <= 0xd7)) { i += 2; continue; }
+        if (m >= 0xc0 && m <= 0xcf && m !== 0xc4 && m !== 0xc8 && m !== 0xcc) return { w: be16(i + 7), h: be16(i + 5) };
+        i += 2 + be16(i + 2);
+      }
+    }
+    return null;
+  };
+  API.blankPicture = (bytes) => { const z = API.picSize(bytes); return !!z && (z.w <= 8 || z.h <= 8); };
+  // a kept picture (a data: link) that's blank
+  const blankData = (src) => { const m = /^data:image\/[a-z+.-]+;base64,(.*)$/.exec(String(src || '')); if (!m || src.length > 2000) return false; try { return API.blankPicture(Utilities.base64Decode(m[1])); } catch (e) { return false; } };
   API.fetchPicture = (url) => {
     const headers = { 'User-Agent': 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/130.0 Safari/537.36', Accept: 'image/*,*/*;q=0.8' };
     const espn = /^https?:\/\/[^\/]*espn\.com\//.test(url), s2 = espn ? ST.secret('espn_s2') : '', swid = espn ? ST.secret('SWID') : '';
@@ -55,6 +82,7 @@
       head[0] === 0x52 && head[8] === 0x57 ? 'image/webp' : /^\s*<(\?xml|svg)/.test(String.fromCharCode.apply(null, head)) ? 'image/svg+xml' : '';
     if (!type) fail('That link isn’t a picture.');
     if (bytes.length > 4e6) fail('That picture is too big (over 4 MB).');
+    if (API.blankPicture(bytes)) { const z = API.picSize(bytes); fail('That link gave a blank picture (' + z.w + ' by ' + z.h + ' pixels), so it wasn’t kept.'); }
     return { type, bytes };
   };
   // The 10-minute job keeps a copy of each team's picture in the league (a few per run), so it shows for everyone
@@ -62,10 +90,25 @@
   // couldn't be copied is tried again 6 hours later (3 tries), and why it failed shows in the commissioner's screens.
   //   LH_LOGO_TRIED: { team: { u: picture link, n: tries, at, r: 'ok' or why not } }
   const logoTried = () => { try { const t = JSON.parse(PropertiesService.getScriptProperties().getProperty('LH_LOGO_TRIED') || '{}'); return t && typeof t === 'object' ? t : {}; } catch (e) { return {}; } };
+  // a team whose picture link gave a blank picture the last time it was copied (shown as no picture until it's fixed)
+  API.blankLink = (t) => { const lg = t && t.logo, x = lg && lg.type === 'url' ? logoTried()[t.id] : null; return !!(x && typeof x === 'object' && x.u === lg.value && /blank/.test(x.r || '')); };
   API.logoNotes = () => { const t = logoTried(), out = {}; Object.keys(t).forEach(k => { if (t[k] && typeof t[k] === 'object' && t[k].r !== 'ok') out[k] = t[k].r; }); return out; };
   API.collectLogos = () => ST.locked(() => {
     const league = G.load(); if (!league) return 0;
     const P = PropertiesService.getScriptProperties(), tried = logoTried(), now = Date.now();
+    // A copy that turned out blank (ESPN once sent a 1 by 1 picture for a team's new logo): it goes, and the team's
+    // picture link is copied again (a blank answer is then refused, and the league's site keeps its own picture)
+    const kept = ST.get('logos');
+    if (kept && kept.t) {
+      let fixed = 0;
+      league.teams.forEach(t => {
+        if (!t.logo || t.logo.type !== 'stored' || !blankData(kept.t[t.id])) return;
+        delete kept.t[t.id]; delete tried[t.id];
+        t.logo = t.logoFrom && /^https?:\/\//.test(t.logoFrom) ? { type: 'url', value: t.logoFrom } : null;
+        console.log('Logo for ' + t.name + ': the kept copy was blank, so it was taken out'); fixed++;
+      });
+      if (fixed) { kept.v = now; league.logoV = now; ST.put('logos', kept); ST.put('league', league); P.setProperty('LH_LOGO_TRIED', JSON.stringify(tried)); API.changed(); }
+    }
     const due = (t) => { const x = tried[t.id]; if (!x || typeof x !== 'object' || x.u !== t.logo.value) return true; return x.r !== 'ok' && (x.n || 0) < 3 && now - (x.at || 0) > 6 * U.HOUR; };
     const todo = league.teams.filter(t => t.logo && t.logo.type === 'url' && /^https?:\/\//.test(t.logo.value) && due(t)).slice(0, 4);
     if (!todo.length) return 0;
@@ -97,7 +140,7 @@
     const byName = {};
     league.teams.forEach(t => {
       const lg = t.logo, src = !lg ? '' : lg.type === 'stored' ? (d.t || {})[t.id] || '' : lg.type === 'url' ? lg.value : '';
-      if (src) byName[t.name.toLowerCase()] = src;
+      if (src && !API.blankLink(t) && !blankData(src)) byName[t.name.toLowerCase()] = src;
     });
     return { ok: true, v, byName };
   };
@@ -475,6 +518,7 @@
     logoStore: (req) => {
       const u = me(req), data = String(req.data || '');
       if (!/^data:image\/(png|jpeg|webp);base64,[A-Za-z0-9+\/=]+$/.test(data) || data.length > 160000) fail('That picture couldn’t be saved.');
+      if (blankData(data)) fail('That picture is blank, so it wasn’t saved.');
       // (a smaller icon of a picture the league already keeps is welcome too)
       return ST.locked(() => {
         const league = G.load(), t = league.teams.filter(x => x.id === req.team)[0];
