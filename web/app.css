@@ -80,6 +80,8 @@ h2 + .lede{margin-top:-6px}
 .tk{display:grid;grid-template-columns:auto auto;column-gap:5px;padding:11px 18px 12px;text-decoration:none;color:inherit;white-space:nowrap;-webkit-user-drag:none;-webkit-tap-highlight-color:transparent}
 .tk-r,.tk-n{font-weight:700;font-size:15px;line-height:1.25}
 .tk-r{color:var(--muted)}
+/* (each team's picture sits beside its rank, so the score line under it starts right under the team's name) */
+.tk-r .tl.xs{margin:0 1px 0 5px}
 .tk-s{grid-column:2;font-size:14px;color:var(--muted);margin-top:3px}
 .tk-s b{font-weight:800;color:var(--text)}
 .crown{display:inline-block;width:24px;height:15px;margin-left:5px;vertical-align:-2px;overflow:visible}

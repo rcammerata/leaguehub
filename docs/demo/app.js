@@ -1,6 +1,6 @@
-/* League Hub app, built 2026-12-07 05:31 */
+/* League Hub app, built 2026-12-08 21:34 */
 ;
-window.LH_CONFIG = {"api":"","product":{"id":"leaguehub","name":"League Hub","shortName":"League Hub","color":"#2f81f7","logo":{"type":"preset","value":"football","color":"#2f81f7"},"marks":{},"defaults":{"brand.color":"#2f81f7","brand.logo":{"type":"preset","value":"football","color":"#2f81f7"}},"appUrl":"","docsUrl":"https://github.com/rcammerata/leaguehub/blob/main/docs/setup.md","history":[],"publicTabs":null,"iconUrl":"https://raw.githubusercontent.com/rcammerata/leaguehub/main/docs/images/icon-192.png","oneTime":[],"selfHost":true},"version":"2026-12-07 05:31","demo":true};
+window.LH_CONFIG = {"api":"","product":{"id":"leaguehub","name":"League Hub","shortName":"League Hub","color":"#2f81f7","logo":{"type":"preset","value":"football","color":"#2f81f7"},"marks":{},"defaults":{"brand.color":"#2f81f7","brand.logo":{"type":"preset","value":"football","color":"#2f81f7"}},"appUrl":"","docsUrl":"https://github.com/rcammerata/leaguehub/blob/main/docs/setup.md","history":[],"publicTabs":null,"iconUrl":"https://raw.githubusercontent.com/rcammerata/leaguehub/main/docs/images/icon-192.png","oneTime":[],"selfHost":true},"version":"2026-12-08 21:34","demo":true};
 ;
 /*
  * League engine, part 1: shared helpers.
@@ -2710,7 +2710,7 @@ window.LH_CONFIG = {"api":"","product":{"id":"leaguehub","name":"League Hub","sh
     const all = ids.every(id => isDone(score(id)));
     const order = ids.slice().sort((x, y) => all ? score(y).actual - score(x).actual : score(y).proj - score(x).proj);
     const copy = (hidden) => order.map((id, i) => '<a class="tk" draggable="false" href="#m/' + esc(id) + '"' + (hidden ? ' tabindex="-1" aria-hidden="true"' : '') + '>' +
-      '<span class="tk-r">' + (i + 1) + '.</span><span class="tk-n">' + APP.logo(id, 'xs') + esc(APP.team(id).name) + '</span><span class="tk-s"><b>' + APP.pts(score(id).actual) + '</b>' +
+      '<span class="tk-r">' + (i + 1) + '.' + APP.logo(id, 'xs') + '</span><span class="tk-n">' + esc(APP.team(id).name) + '</span><span class="tk-s"><b>' + APP.pts(score(id).actual) + '</b>' +
       (isDone(score(id)) ? '' : ' (Proj: ' + APP.projPts(score(id).proj, score(id).actual) + APP.trend(score(id)) + ')') + '</span></a>').join('');
     APP.onScreen(APP.tickerStart);
     return APP.section('Top Scores', all ? 'Sorted by score' : 'Sorted by projection') + '<div class="card ticker" id="ticker"><div class="tk-track">' + copy(false) + copy(true) + '</div></div>';

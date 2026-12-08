@@ -235,10 +235,11 @@
         });
         if (st.tx.length > 2000) st.tx = st.tx.slice(-2000);
       } else {
-      // Players in a bye-week swap are left alone while it's on and for a week after this app brought the kicker (or
-      // defense) back, so the manager has time to do the same on ESPN
-      const swapHold = {};
-      (st.swaps || []).forEach(w => { if (w.status === 'active' || (w.status === 'done' && clk.now - (w.backAt || 0) < 8 * U.DAY)) [w.original, w.temp].forEach(id => { if (id) swapHold[w.team + ':' + id] = true; }); });
+      // Players in a bye-week swap are left alone while it's on and for 2 days after this app brought the kicker (or
+      // defense) back (Tuesday's waiver run, so until Thursday morning, before the week's games), so the manager has
+      // time to do the same on ESPN; after that ESPN's roster wins (see 1b)
+      const swapHold = {}, HOLD = 2 * U.DAY;
+      (st.swaps || []).forEach(w => { if (w.status === 'active' || (w.status === 'done' && clk.now - (w.backAt || 0) < HOLD)) [w.original, w.temp].forEach(id => { if (id) swapHold[w.team + ':' + id] = true; }); });
       const held = (team, id) => !!swapHold[team + ':' + id];
       // 1. Players who changed teams on ESPN (trades), as commissioner moves so both sides stay in step
       Object.keys(espnRoster).forEach(team => espnRoster[team].forEach(e => {
@@ -246,6 +247,20 @@
         if (owner && (held(owner, e.id) || held(team, e.id))) return;
         if (owner && owner !== team) { M.commishMove(st, s, team, [e.id], [], ctx(team), 'Copied from ESPN (trade with ' + tname(owner) + ')'); log.push({ at: clk.now, team, kind: 'move', text: nm(e.id) + ' moved from ' + tname(owner) + ' (trade on ESPN)' }); }
       }));
+      // 1b. A bye-week swap that ended here while the manager kept the stand-in on ESPN (he didn't pick his own kicker back
+      // up, or hasn't yet; many managers had used their kicker/defense move before this trial began): once the hold is
+      // over, this app matches ESPN, free (no fee, no waiver-order change), the way the commissioner would fix it by hand.
+      // If he picks his own kicker back up later, that's copied as an ordinary move.
+      (st.swaps || []).filter(w => w.status === 'done' && !w.matched && clk.now - (w.backAt || 0) >= HOLD).forEach(w => {
+        const onEspn = U.byKey(espnRoster[w.team] || [], 'id'), temp = Number(w.temp), orig = Number(w.original);
+        if (!espnRoster[w.team] || !onEspn[temp] || onEspn[orig]) { w.matched = true; return; }
+        const owner = M.owner(st, temp);
+        if (owner && owner !== w.team) { w.matched = true; return; }
+        const drops = M.owner(st, orig) === w.team ? [orig] : [];
+        M.commishMove(st, s, w.team, owner === w.team ? [] : [temp], drops, ctx(w.team), 'Matched ESPN after the bye-week swap: ' + tname(w.team) + ' kept ' + nm(temp) + ' there');
+        w.matched = true;
+        log.push({ at: clk.now, team: w.team, kind: 'move', text: 'Matched ESPN after the bye-week swap: kept ' + nm(temp) + (drops.length ? ', dropped ' + nm(orig) : '') + ' (free)' });
+      });
       // 2. Adds and drops, made the way the manager would make them here: a kicker (or defense) dropped on its bye for
       // another one is this app's bye-week swap; a player still on waivers here is the manager's claim, decided at once
       // (ESPN's waivers already ran); anyone else is a free-agent pickup. If this app's rules say no, it's noted and

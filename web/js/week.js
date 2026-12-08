@@ -103,7 +103,7 @@
     const all = ids.every(id => isDone(score(id)));
     const order = ids.slice().sort((x, y) => all ? score(y).actual - score(x).actual : score(y).proj - score(x).proj);
     const copy = (hidden) => order.map((id, i) => '<a class="tk" draggable="false" href="#m/' + esc(id) + '"' + (hidden ? ' tabindex="-1" aria-hidden="true"' : '') + '>' +
-      '<span class="tk-r">' + (i + 1) + '.</span><span class="tk-n">' + APP.logo(id, 'xs') + esc(APP.team(id).name) + '</span><span class="tk-s"><b>' + APP.pts(score(id).actual) + '</b>' +
+      '<span class="tk-r">' + (i + 1) + '.' + APP.logo(id, 'xs') + '</span><span class="tk-n">' + esc(APP.team(id).name) + '</span><span class="tk-s"><b>' + APP.pts(score(id).actual) + '</b>' +
       (isDone(score(id)) ? '' : ' (Proj: ' + APP.projPts(score(id).proj, score(id).actual) + APP.trend(score(id)) + ')') + '</span></a>').join('');
     APP.onScreen(APP.tickerStart);
     return APP.section('Top Scores', all ? 'Sorted by score' : 'Sorted by projection') + '<div class="card ticker" id="ticker"><div class="tk-track">' + copy(false) + copy(true) + '</div></div>';

@@ -148,6 +148,41 @@ check('mirror: a kicker dropped on his bye for another one is the bye-week swap 
     assert.strictEqual(LH.league.state().swaps.filter(x => x.team === 't10')[0].status, 'active', 'the next copy leaves it alone');
   } finally { done(); call('settings', { t: T, changes: { 'waivers.byeSwap': false } }); }
 });
+check('mirror: after a bye-week swap ends here, a manager who kept the stand-in on ESPN is matched, free, two days later', () => {
+  call('settings', { t: T, changes: { 'waivers.byeSwap': true } });
+  const done = unlocked();
+  try {
+    // the swap from the last check (team 10's kicker on its bye) ends here at the waiver run after its week: his own
+    // kicker comes back here, but on ESPN the manager keeps the stand-in
+    let w;
+    LH.store.locked(() => {
+      const lg = LH.league.load(), st = LH.league.state(), c = LH.league.ctx(lg, st, LH.league.clock(lg, Date.now()), 'test');
+      w = st.swaps.filter(x => x.team === 't10' && x.status === 'active')[0];
+      LH.moves.swapBacks(st, lg.settings, Object.assign(c, { week: w.week + 1 }));
+      LH.store.put('state', st);
+    });
+    let st = LH.league.state();
+    assert.ok(st.rosters.t10.some(e => e.id === w.original) && !st.rosters.t10.some(e => e.id === w.temp), 'his own kicker is back here');
+    const order0 = st.order.slice(), money0 = JSON.stringify(st.tx.filter(x => x.team === 't10').map(x => x.fee || 0));
+    // within the two days: left alone, so the manager can pick his own kicker back up on ESPN
+    call('mirror', { t: T, run: true });
+    st = LH.league.state();
+    assert.ok(st.rosters.t10.some(e => e.id === w.original), 'left alone during the hold');
+    // two days later, ESPN still has the stand-in: matched, free (no fee, no waiver-order change), noted, once
+    LH.store.locked(() => { const st2 = LH.league.state(); st2.swaps.filter(x => x.id === w.id)[0].backAt -= 2 * 864e5 + 1000; LH.store.put('state', st2); });
+    const r = call('mirror', { t: T, run: true });
+    st = LH.league.state();
+    assert.ok(st.rosters.t10.some(e => e.id === w.temp) && !st.rosters.t10.some(e => e.id === w.original), 'matches ESPN: the stand-in stays, his own kicker goes');
+    const fix = st.tx.filter(x => x.team === 't10' && /Matched ESPN after the bye-week swap/.test(x.note || ''))[0];
+    assert.ok(fix && fix.type === 'commish' && fix.fee === 0, JSON.stringify(fix));
+    assert.deepStrictEqual(st.order, order0, 'no waiver-order change');
+    assert.ok(r.log.some(x => /Matched ESPN after the bye-week swap/.test(x.text) && /\(free\)/.test(x.text)));
+    assert.ok(st.swaps.filter(x => x.id === w.id)[0].matched);
+    call('mirror', { t: T, run: true });
+    assert.strictEqual(LH.league.state().tx.filter(x => x.team === 't10' && /Matched ESPN after the bye-week swap/.test(x.note || '')).length, 1, 'only once');
+    assert.strictEqual(JSON.stringify(LH.league.state().tx.filter(x => x.team === 't10' && x.type !== 'commish').map(x => x.fee || 0)), money0, 'no fee anywhere');
+  } finally { done(); call('settings', { t: T, changes: { 'waivers.byeSwap': false } }); }
+});
 check('a league that plays on ESPN: copied exactly, and managers are sent to ESPN for changes', () => {
   call('settings', { t: T, changes: { 'league.mode': 'espn' } });
   const t6 = teams[5].roster.entries, t7 = teams[6].roster.entries;

@@ -302,11 +302,13 @@ check('backup mode: the tabs are made, filled in, and kept up to date while it�
   assert.ok(JSON.stringify(b).indexOf('sheet-1/edit') < 0, 'the spreadsheet’s own link isn’t in what everyone loads');
 });
 let bk = {};
+const lg0 = () => LH.league.load();
 check('backup mode: on, managers can’t make moves, and what the commissioner changes in the sheet is saved and wins', () => {
   assert.match(tryCall('backupSet', { t: M2, on: true }).error, /Only the commissioner/);
   const r = call('backupSet', { t: T, on: true }); assert.ok(r.backup.on); assert.ok(r.backup.sheet);
   assert.strictEqual(bootNow().backup.on, true);
-  const lg = LH.league.load(), st0 = LH.league.state(), name = (id) => lg.teams.filter(t => t.id === id)[0].name, week = LH.league.clock(lg, Date.now()).current;
+  // (the week This Week shows: on a Tuesday before 5 PM that's still last week, while the new week has begun)
+  const clk0 = LH.league.clock(lg0(), Date.now()), lg = LH.league.load(), st0 = LH.league.state(), name = (id) => lg.teams.filter(t => t.id === id)[0].name, week = clk0.shown || clk0.current;
   assert.match(tryCall('drop', { t: M2, team: 't2', player: st0.rosters.t2[0].id }).error, /Backup Mode/);
   assert.match(tryCall('commishMove', { t: T, team: 't2', drops: [st0.rosters.t2[0].id] }).error, /spreadsheet/);
   // scores: this week's first game, typed in
