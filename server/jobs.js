@@ -38,7 +38,8 @@
         if (G.rollover(lg, st, sd, clk).length) { dirty = true; done.push('new week ' + clk.current); }
         if (G.recheck(lg, st, sd, clk)) { dirty = true; done.push('stat corrections'); }
         // (in Backup Mode the commissioner makes every move: no waivers, trades, or automatic lineups here)
-        if (!backup && ((st.claims || []).some(c => c.status === 'pending') || (st.swaps || []).some(w => w.status === 'pending' || (w.status === 'active' && clk.current > w.week)))) {
+        const swapCtx = () => G.ctx(lg, st, clk, 'waivers');
+        if (!backup && ((st.claims || []).some(c => c.status === 'pending') || (st.swaps || []).some(w => w.status === 'pending' || (w.status === 'active' && clk.current > w.week && M.swapDue(s, w, swapCtx()))))) {
           const res = M.processWaivers(st, s, G.ctx(lg, st, clk, 'waivers'));
           if (res.length) { dirty = true; done.push('waivers: ' + res.length); N.waiverNews(lg, res); }
         }

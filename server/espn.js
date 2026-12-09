@@ -235,10 +235,11 @@
         });
         if (st.tx.length > 2000) st.tx = st.tx.slice(-2000);
       } else {
-      // Players in a bye-week swap are left alone while it's on and for 2 days after this app brought the kicker (or
-      // defense) back (Tuesday's waiver run, so until Thursday morning, before the week's games), so the manager has
-      // time to do the same on ESPN; after that ESPN's roster wins (see 1b)
-      const swapHold = {}, HOLD = 2 * U.DAY;
+      // Players in a bye-week swap are left alone while it's on and for a day and 3 hours after this app brought the
+      // kicker (or defense) back with Wednesday's 3 AM waivers (ESPN runs its waivers between 3 and 5 AM, so a claim to
+      // get him back there shows up first), until Thursday about 6 AM, before the week's games; after that ESPN's roster
+      // wins (see 1b)
+      const swapHold = {}, HOLD = U.DAY + 3 * U.HOUR;
       (st.swaps || []).forEach(w => { if (w.status === 'active' || (w.status === 'done' && clk.now - (w.backAt || 0) < HOLD)) [w.original, w.temp].forEach(id => { if (id) swapHold[w.team + ':' + id] = true; }); });
       const held = (team, id) => !!swapHold[team + ':' + id];
       // 1. Players who changed teams on ESPN (trades), as commissioner moves so both sides stay in step
@@ -249,7 +250,8 @@
       }));
       // 1b. A bye-week swap that ended here while the manager kept the stand-in on ESPN (he didn't pick his own kicker back
       // up, or hasn't yet; many managers had used their kicker/defense move before this trial began): once the hold is
-      // over, this app matches ESPN, free (no fee, no waiver-order change), the way the commissioner would fix it by hand.
+      // over (a day after Wednesday's waivers), this app matches ESPN, free (no fee, no waiver-order change), the way the
+      // commissioner would fix it by hand.
       // If he picks his own kicker back up later, that's copied as an ordinary move.
       (st.swaps || []).filter(w => w.status === 'done' && !w.matched && clk.now - (w.backAt || 0) >= HOLD).forEach(w => {
         const onEspn = U.byKey(espnRoster[w.team] || [], 'id'), temp = Number(w.temp), orig = Number(w.original);

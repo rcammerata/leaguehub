@@ -88,10 +88,10 @@ Waiver order, bidding, and pickup limits.
 | Who gets a player when two teams want him | Choices: Waiver order (Starts in reverse draft order. Whoever gets a player moves to the back of the line); Reverse standings each week (Each week the order resets to the reverse of the standings. Whoever gets a player moves to the back for the rest of the week); Reverse total points each week (Each week the order resets so the team with the fewest total points goes first. Whoever gets a player moves to the back for the rest of the week); Blind bidding (FAAB) (Each team has a budget for the season. The highest bid wins). | Waiver order |
 | Bidding budget for the season |  | $100 |
 | Allow $0 bids |  | on |
-| Days a dropped player stays on waivers |  | 2 |
+| Days a dropped player stays on waivers | Also how long every player nobody has stays on waivers after each week ends. 1 day (ESPN’s default): players clear at Wednesday’s waiver run; 2 days: Thursday’s. 0: no waivers. | 1 |
 | Waivers are processed at | Eastern time. | 3:00 AM |
-| Free agents go on waivers once their game starts | So nobody can pick up a player after he’s already scored. He stays on waivers until the first waiver run a waiver period after the new week starts (Wednesday with the usual settings). | on |
-| Kicker and defense bye-week swap | Once a season each, a team whose kicker or defense is on a bye picks up a stand-in for free. Its own player is held for it (nobody else can take him) and comes back automatically at the first waiver run after that week. It doesn’t count as a pickup, costs nothing, and doesn’t change the waiver order. | off |
+| Free agents go on waivers once their game starts | So nobody can pick up a player after he’s already scored. He stays on waivers until the first waiver run a waiver period after the week ends (Wednesday with the usual settings). | on |
+| Kicker and defense bye-week swap | Once a season each, a team whose kicker or defense is on a bye picks up a stand-in for free. Its own player is held for it (nobody else can take him) and comes back automatically with the first waivers after that week (Wednesday’s run with the usual settings), ahead of the claims. It doesn’t count as a pickup, costs nothing, and doesn’t change the waiver order. | off |
 | Bye-week drop protection for K and D/ST | If you drop your kicker or defense during their bye week, you get first priority to pick them back up for the following week. | off |
 | Most pickups per week | 0 means no limit. | 0 |
 | Most pickups per season | 0 means no limit. | 0 |

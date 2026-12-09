@@ -1,6 +1,6 @@
-/* League Hub app, built 2026-12-08 21:34 */
+/* League Hub app, built 2026-12-09 03:41 */
 ;
-window.LH_CONFIG = {"api":"","product":{"id":"leaguehub","name":"League Hub","shortName":"League Hub","color":"#2f81f7","logo":{"type":"preset","value":"football","color":"#2f81f7"},"marks":{},"defaults":{"brand.color":"#2f81f7","brand.logo":{"type":"preset","value":"football","color":"#2f81f7"}},"appUrl":"","docsUrl":"https://github.com/rcammerata/leaguehub/blob/main/docs/setup.md","history":[],"publicTabs":null,"iconUrl":"https://raw.githubusercontent.com/rcammerata/leaguehub/main/docs/images/icon-192.png","oneTime":[],"selfHost":true},"version":"2026-12-08 21:34","demo":true};
+window.LH_CONFIG = {"api":"","product":{"id":"leaguehub","name":"League Hub","shortName":"League Hub","color":"#2f81f7","logo":{"type":"preset","value":"football","color":"#2f81f7"},"marks":{},"defaults":{"brand.color":"#2f81f7","brand.logo":{"type":"preset","value":"football","color":"#2f81f7"}},"appUrl":"","docsUrl":"https://github.com/rcammerata/leaguehub/blob/main/docs/setup.md","history":[],"publicTabs":null,"iconUrl":"https://raw.githubusercontent.com/rcammerata/leaguehub/main/docs/images/icon-192.png","oneTime":[],"selfHost":true},"version":"2026-12-09 03:41","demo":true};
 ;
 /*
  * League engine, part 1: shared helpers.
@@ -429,11 +429,12 @@ window.LH_CONFIG = {"api":"","product":{"id":"leaguehub","name":"League Hub","sh
         ['faab', 'Blind bidding (FAAB)', 'Each team has a budget for the season. The highest bid wins.']] },
       { key: 'waivers.budget', label: 'Bidding budget for the season', type: 'money', dflt: 100, when: 'waivers.type=faab' },
       { key: 'waivers.zeroBids', label: 'Allow $0 bids', type: 'toggle', dflt: true, when: 'waivers.type=faab' },
-      { key: 'waivers.days', label: 'Days a dropped player stays on waivers', type: 'number', min: 0, max: 7, dflt: 2 },
+      { key: 'waivers.days', label: 'Days a dropped player stays on waivers', type: 'number', min: 0, max: 7, dflt: 1,
+        help: 'Also how long every player nobody has stays on waivers after each week ends. 1 day (ESPN’s default): players clear at Wednesday’s waiver run; 2 days: Thursday’s. 0: no waivers.' },
       { key: 'waivers.hour', label: 'Waivers are processed at', type: 'choice', options: HOURS, dflt: 3, help: 'Eastern time.' },
-      { key: 'waivers.gameLock', label: 'Free agents go on waivers once their game starts', type: 'toggle', dflt: true, help: 'So nobody can pick up a player after he’s already scored. He stays on waivers until the first waiver run a waiver period after the new week starts (Wednesday with the usual settings).' },
+      { key: 'waivers.gameLock', label: 'Free agents go on waivers once their game starts', type: 'toggle', dflt: true, help: 'So nobody can pick up a player after he’s already scored. He stays on waivers until the first waiver run a waiver period after the week ends (Wednesday with the usual settings).' },
       { key: 'waivers.byeSwap', label: 'Kicker and defense bye-week swap', type: 'toggle', dflt: false,
-        help: 'Once a season each, a team whose kicker or defense is on a bye picks up a stand-in for free. Its own player is held for it (nobody else can take him) and comes back automatically at the first waiver run after that week. It doesn’t count as a pickup, costs nothing, and doesn’t change the waiver order.' },
+        help: 'Once a season each, a team whose kicker or defense is on a bye picks up a stand-in for free. Its own player is held for it (nobody else can take him) and comes back automatically with the first waivers after that week (Wednesday’s run with the usual settings), ahead of the claims. It doesn’t count as a pickup, costs nothing, and doesn’t change the waiver order.' },
       { key: 'waivers.byeDrop', label: 'Bye-week drop protection for K and D/ST', type: 'toggle', dflt: false,
         help: 'If you drop your kicker or defense during their bye week, you get first priority to pick them back up for the following week.' },
       { key: 'waivers.addsPerWeek', label: 'Most pickups per week', type: 'number', min: 0, max: 50, dflt: 0, help: '0 means no limit.' },
@@ -1045,16 +1046,18 @@ window.LH_CONFIG = {"api":"","product":{"id":"leaguehub","name":"League Hub","sh
   // The next time waivers are processed, at or after `ms` (every day at the league's hour, Eastern time)
   M.nextRun = (s, ms) => { const p = U.et(ms); let t = U.etToMs(p.y, p.m, p.d, s.waivers.hour, 0); if (t < ms) t += U.DAY; return t; };
   // 'free', 'waivers' or the team that has him
-  // A player whose game has started is on waivers (no picking him up after he scored) until the first run a waiver
-  // period after the week rolls over, like ESPN: with the new week on Tuesday at 3 AM and a 1-day period, that's
-  // Wednesday's 3 AM run, so players who played Monday night are still on waivers all Tuesday. ctx.rollover(week)
-  // and ctx.playedIn(id, week) come from the NFL calendar; without them, the next run.
+  // Waivers by the week, like ESPN (its defaults: a 1-day waiver period, run each morning about 3 AM Eastern): when a
+  // week rolls over (Tuesday 3 AM), every player nobody has is on waivers until the first run a waiver period later,
+  // Wednesday's 3 AM run with the usual settings, whether or not he played that week (a kicker on his bye too), so
+  // every team gets a fair shot at them. And a player whose game has started is on waivers (no picking him up after he
+  // scored) until that same run after his week. ctx.rollover(week) comes from the NFL calendar; without it, the next run.
+  M.clearsAfter = (s, week, ctx) => {
+    const days = Math.max(0, Number(s.waivers.days) || 0), r = ctx.rollover ? ctx.rollover(week) : 0;
+    return r ? M.nextRun(s, r + days * U.DAY) : 0;
+  };
   M.lockUntil = (s, pid, ctx) => {
-    if (!s.waivers.gameLock) return 0;
-    const days = Math.max(0, Number(s.waivers.days) || 0);
-    const clears = (week) => { const r = ctx.rollover ? ctx.rollover(week) : 0; return r ? M.nextRun(s, r + days * U.DAY) : M.nextRun(s, ctx.now); };
-    if (ctx.locked(pid)) return clears(ctx.week);
-    if (ctx.rollover && ctx.playedIn && ctx.week > 1 && ctx.playedIn(pid, ctx.week - 1)) { const t = clears(ctx.week - 1); if (t > ctx.now) return t; }
+    if (s.waivers.gameLock && ctx.locked(pid)) return M.clearsAfter(s, ctx.week, ctx) || M.nextRun(s, ctx.now);
+    if (Number(s.waivers.days) > 0 && ctx.week > 1) { const t = M.clearsAfter(s, ctx.week - 1, ctx); if (t > ctx.now) return t; }
     return 0;
   };
   M.status = (st, s, pid, ctx) => {
@@ -1249,10 +1252,15 @@ window.LH_CONFIG = {"api":"","product":{"id":"leaguehub","name":"League Hub","sh
     return w;
   };
   M.cancelSwap = (st, team, id) => { const w = (st.swaps || []).filter(x => x.id === id && x.team === team && x.status === 'pending')[0]; if (!w) fail('That swap already went through.'); w.status = 'cancelled'; return w; };
+  // A bye-week swap ends with the new week's first waivers (Wednesday's 3 AM run with the usual settings, the run that
+  // decides the week's claims), not when the week rolls over: the team's own player comes back then, ahead of the
+  // claims. Without a calendar (tests), at the first run after the week.
+  M.swapBackAt = (s, w, ctx) => M.clearsAfter(s, w.week, ctx);
+  M.swapDue = (s, w, ctx) => w.status === 'active' && ctx.week > w.week && ctx.now >= M.swapBackAt(s, w, ctx);
   // At each waiver run: swaps whose week is over come back first; then pending swaps are tried (see processWaivers)
   M.swapBacks = (st, s, ctx) => {
     const out = [];
-    (st.swaps || []).filter(w => w.status === 'active' && ctx.week > w.week).forEach(w => {
+    (st.swaps || []).filter(w => M.swapDue(s, w, ctx)).forEach(w => {
       const r = st.rosters[w.team] || [], temp = r.filter(e => String(e.id) === String(w.temp))[0];
       const slot = temp ? temp.slot : 'BN';
       if (temp) release(st, s, w.team, w.temp, ctx);
@@ -1908,14 +1916,14 @@ window.LH_CONFIG = {"api":"","product":{"id":"leaguehub","name":"League Hub","sh
       reverseTotal: 'The waiver order resets each week by total points, so the team with the fewest goes first.',
       faab: 'Waivers use blind bidding: each team has ' + U.money(s.waivers.budget) + ' to spend for the season, and the highest bid wins.' }[s.waivers.type];
     out.push((s.waivers.days ? 'Dropped players are on waivers for ' + U.plural(s.waivers.days, 'day') + '. ' : '') + order);
-    if (s.waivers.gameLock) {
-      // the day the game lock's waivers clear: the new week's day plus the waiver period (a day later if waivers run
-      // earlier in the day than the week rolls over)
-      const day = (Number(s.league.rolloverDay) + (Number(s.waivers.days) || 0) + (Number(s.waivers.hour) < Number(s.league.rolloverHour) ? 1 : 0)) % 7;
-      out.push('Once a player’s game starts, he’s on waivers until the ' + ['Sunday', 'Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday'][day] + ' waiver run after the week.');
-    }
+    // the day the week's waivers clear: the new week's day plus the waiver period (a day later if waivers run earlier in
+    // the day than the week rolls over)
+    const DAYS = ['Sunday', 'Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday'];
+    const clearDay = DAYS[(Number(s.league.rolloverDay) + (Number(s.waivers.days) || 0) + (Number(s.waivers.hour) < Number(s.league.rolloverHour) ? 1 : 0)) % 7];
+    if (s.waivers.days) out.push('When a week ends, every player not on a team is on waivers until the ' + clearDay + ' waiver run, so every team gets a fair shot at them.');
+    if (s.waivers.gameLock) out.push('Once a player’s game starts, he’s on waivers until the ' + clearDay + ' waiver run after the week.');
     if (s.waivers.byeDrop) out.push('If you drop your kicker or defense during their bye week, you get first priority to pick them back up for the following week.');
-    if (s.waivers.byeSwap) out.push('Once a season each, while your kicker or defense is on a bye, you can pick up a stand-in for free. Yours is held for you and comes back after the week.');
+    if (s.waivers.byeSwap) out.push('Once a season each, while your kicker or defense is on a bye, you can pick up a stand-in for free. Yours is held for you and comes back with the ' + clearDay + ' waivers after the week.');
     if (s.waivers.addsPerWeek || s.waivers.addsPerSeason) out.push('Pickup limits: ' + [s.waivers.addsPerWeek ? s.waivers.addsPerWeek + ' a week' : '', s.waivers.addsPerSeason ? s.waivers.addsPerSeason + ' a season' : ''].filter(Boolean).join(' and ') + '.');
     if (s.trades.allowed) out.push('Trades ' + { none: 'go through as soon as they’re accepted', commish: 'go through once the commissioner approves them', vote: 'can be vetoed by the league: ' + s.trades.vetoVotes + ' votes within ' + s.trades.reviewHours + ' hours' }[s.trades.review] + (s.trades.deadlineWeek ? ', and the deadline is week ' + s.trades.deadlineWeek : '') + '.');
     else out.push('No trades.');

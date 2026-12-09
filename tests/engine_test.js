@@ -178,7 +178,7 @@ check('FAAB: highest bid wins and pays', () => {
 check('a free agent whose game started is on waivers', () => {
   const st = fresh(); assert.strictEqual(LH.moves.status(st, ws, 5, ctx({ locked: id => id === 5 })), 'waivers');
 });
-check('game lock, like ESPN: a player who played is on waivers until Wednesday’s 3 AM run (Tuesday included), then free', () => {
+check('waivers by the week, like ESPN: everyone nobody has is on waivers from Tuesday’s rollover until Wednesday’s 3 AM run, then free', () => {
   // week 13 rolls over Tuesday Dec 1 at 3 AM Eastern; waivers run at 3 AM with a 1-day period
   const lw = S.apply(ws, { 'waivers.gameLock': true, 'waivers.hour': 3 }), roll = U.etToMs(2026, 12, 1, 3, 0), wed = U.etToMs(2026, 12, 2, 3, 0);
   const cal = (more) => ctx(Object.assign({ rollover: w => (w === 13 ? roll : 0), playedIn: (id, w) => w === 13 && id === 5 }, more));
@@ -188,7 +188,11 @@ check('game lock, like ESPN: a player who played is on waivers until Wednesday�
   const tuesday = cal({ now: U.etToMs(2026, 12, 1, 10, 0), week: 14 });
   assert.strictEqual(LH.moves.status(st, lw, 5, tuesday), 'waivers', 'Tuesday after the rollover: still on waivers');
   assert.strictEqual(LH.moves.waiverUntil(st, lw, 5, tuesday), wed);
-  assert.strictEqual(LH.moves.status(st, lw, 2, tuesday), 'free', 'a player who didn’t play that week (bye) is free');
+  assert.strictEqual(LH.moves.status(st, lw, 2, tuesday), 'waivers', 'a player who didn’t play that week (a bye) is on waivers too (like ESPN: until Wednesday’s run)');
+  assert.strictEqual(LH.moves.waiverUntil(st, lw, 2, tuesday), wed);
+  assert.throws(() => LH.moves.addFree(st, lw, 't1', 2, null, tuesday), /waivers/i, 'no free pickups on Tuesday');
+  assert.strictEqual(LH.moves.status(st, lw, 2, cal({ now: U.etToMs(2026, 12, 1, 2, 0), week: 13 })), 'free', 'before the rollover he was free');
+  assert.strictEqual(LH.moves.status(st, S.apply(lw, { 'waivers.days': 0 }), 2, tuesday), 'free', 'a league with no waivers: free');
   assert.strictEqual(LH.moves.status(st, lw, 5, cal({ now: wed + 5 * U.MIN, week: 14 })), 'free', 'free after Wednesday’s run');
   // a claim put in on Sunday waits for Wednesday's run (Monday's and Tuesday's runs leave it)
   LH.moves.claim(st, lw, 't1', 5, null, 0, sunday);
@@ -276,6 +280,19 @@ check('bye swap: at the first waiver run after the week the kicker comes back an
   assert.ok(!(st.held || {})[1]); assert.ok(res.some(r => r.swapBack));
   assert.strictEqual(st.swaps[0].status, 'done');
   assert.ok(st.tx.filter(t => t.type === 'swap').every(t => t.fee === 0));
+});
+check('bye swap: it ends with the new week’s first waivers (Wednesday’s 3 AM run), not when the week rolls over Tuesday', () => {
+  const roll = U.etToMs(2026, 12, 1, 3, 0), wed = U.etToMs(2026, 12, 2, 3, 0);
+  const cal = (more) => swCtx(Object.assign({ rollover: w => (w === 13 ? roll : 0) }, more));
+  const st = swapTeam(); LH.moves.byeSwap(st, sw, 't1', 'K', 1, [4], false, cal({ week: 13, now: U.etToMs(2026, 11, 28, 12, 0) }));
+  assert.strictEqual(st.swaps[0].status, 'active');
+  assert.strictEqual(LH.moves.swapBackAt(sw, st.swaps[0], cal({ week: 14 })), wed);
+  LH.moves.processWaivers(st, sw, cal({ week: 14, now: roll + 5 * U.MIN }));
+  assert.strictEqual(st.swaps[0].status, 'active', 'Tuesday 3:05 AM: still the stand-in');
+  assert.ok(st.rosters.t1.some(e => e.id === 4) && (st.held || {})[1], 'the stand-in plays on, his own kicker still held');
+  const res = LH.moves.processWaivers(st, sw, cal({ week: 14, now: wed + 5 * U.MIN }));
+  assert.strictEqual(st.swaps[0].status, 'done', 'Wednesday 3:05 AM: back');
+  assert.ok(res.some(r => r.swapBack)); assert.deepStrictEqual(st.rosters.t1.map(e => e.id), [1]);
 });
 check('roster limit: adding without a drop when full is refused in plain words', () => {
   const small = S.apply(ws, { 'roster.slots': { QB: 1, RB: 0, RBWR: 0, WR: 0, WRTE: 0, TE: 0, FLEX: 0, OP: 0, DST: 0, K: 0, BN: 0, IR: 0 } });

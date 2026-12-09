@@ -87,12 +87,17 @@ check('players: free agents with status, projection and bye', () => {
   assert.ok(fa.length > 10); assert.ok(fa.every(p => p.pos === 'RB' && (p.status === 'free' || p.status === 'waivers')));
 });
 check('pickup: a free agent (dropping someone, since the roster is full)', () => {
-  const free = fa.filter(p => p.status === 'free' && !(p.game && p.game.at < Date.now()))[0];
-  assert.match(tryCall('add', { t: M2, team: 't2', add: free.id }).error, /pick someone to drop/);
-  const league = LH.league.load(), st = LH.league.state(), ctx = LH.league.ctx(league, st, LH.league.clock(league, Date.now()), 'test');
-  const drop = st.rosters.t2.filter(e => !ctx.locked(e.id) && e.slot === 'BN')[0] || st.rosters.t2.filter(e => !ctx.locked(e.id))[0];
-  const res = tryCall('add', { t: M2, team: 't2', add: free.id, drop: drop.id });
-  assert.ok(res.ok, res.error);
+  // (from the week's rollover, Tuesday 3 AM, until Wednesday's waiver run everyone is on waivers, like ESPN, so this is
+  // tried as if outside that time; the engine test checks that time itself)
+  const real = LH.league.ctx; LH.league.ctx = function () { return Object.assign(real.apply(null, arguments), { rollover: () => 0 }); };
+  try {
+    const free = call('players', { t: M2, pos: 'RB' }).players.filter(p => p.status === 'free' && !(p.game && p.game.at < Date.now()))[0];
+    assert.match(tryCall('add', { t: M2, team: 't2', add: free.id }).error, /pick someone to drop/);
+    const league = LH.league.load(), st = LH.league.state(), ctx = LH.league.ctx(league, st, LH.league.clock(league, Date.now()), 'test');
+    const drop = st.rosters.t2.filter(e => !ctx.locked(e.id) && e.slot === 'BN')[0] || st.rosters.t2.filter(e => !ctx.locked(e.id))[0];
+    const res = tryCall('add', { t: M2, team: 't2', add: free.id, drop: drop.id });
+    assert.ok(res.ok, res.error);
+  } finally { LH.league.ctx = real; }
 });
 check('claim: a player on waivers', () => {
   const st = LH.league.state();

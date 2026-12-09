@@ -23,16 +23,18 @@
   // The next time waivers are processed, at or after `ms` (every day at the league's hour, Eastern time)
   M.nextRun = (s, ms) => { const p = U.et(ms); let t = U.etToMs(p.y, p.m, p.d, s.waivers.hour, 0); if (t < ms) t += U.DAY; return t; };
   // 'free', 'waivers' or the team that has him
-  // A player whose game has started is on waivers (no picking him up after he scored) until the first run a waiver
-  // period after the week rolls over, like ESPN: with the new week on Tuesday at 3 AM and a 1-day period, that's
-  // Wednesday's 3 AM run, so players who played Monday night are still on waivers all Tuesday. ctx.rollover(week)
-  // and ctx.playedIn(id, week) come from the NFL calendar; without them, the next run.
+  // Waivers by the week, like ESPN (its defaults: a 1-day waiver period, run each morning about 3 AM Eastern): when a
+  // week rolls over (Tuesday 3 AM), every player nobody has is on waivers until the first run a waiver period later,
+  // Wednesday's 3 AM run with the usual settings, whether or not he played that week (a kicker on his bye too), so
+  // every team gets a fair shot at them. And a player whose game has started is on waivers (no picking him up after he
+  // scored) until that same run after his week. ctx.rollover(week) comes from the NFL calendar; without it, the next run.
+  M.clearsAfter = (s, week, ctx) => {
+    const days = Math.max(0, Number(s.waivers.days) || 0), r = ctx.rollover ? ctx.rollover(week) : 0;
+    return r ? M.nextRun(s, r + days * U.DAY) : 0;
+  };
   M.lockUntil = (s, pid, ctx) => {
-    if (!s.waivers.gameLock) return 0;
-    const days = Math.max(0, Number(s.waivers.days) || 0);
-    const clears = (week) => { const r = ctx.rollover ? ctx.rollover(week) : 0; return r ? M.nextRun(s, r + days * U.DAY) : M.nextRun(s, ctx.now); };
-    if (ctx.locked(pid)) return clears(ctx.week);
-    if (ctx.rollover && ctx.playedIn && ctx.week > 1 && ctx.playedIn(pid, ctx.week - 1)) { const t = clears(ctx.week - 1); if (t > ctx.now) return t; }
+    if (s.waivers.gameLock && ctx.locked(pid)) return M.clearsAfter(s, ctx.week, ctx) || M.nextRun(s, ctx.now);
+    if (Number(s.waivers.days) > 0 && ctx.week > 1) { const t = M.clearsAfter(s, ctx.week - 1, ctx); if (t > ctx.now) return t; }
     return 0;
   };
   M.status = (st, s, pid, ctx) => {
@@ -227,10 +229,15 @@
     return w;
   };
   M.cancelSwap = (st, team, id) => { const w = (st.swaps || []).filter(x => x.id === id && x.team === team && x.status === 'pending')[0]; if (!w) fail('That swap already went through.'); w.status = 'cancelled'; return w; };
+  // A bye-week swap ends with the new week's first waivers (Wednesday's 3 AM run with the usual settings, the run that
+  // decides the week's claims), not when the week rolls over: the team's own player comes back then, ahead of the
+  // claims. Without a calendar (tests), at the first run after the week.
+  M.swapBackAt = (s, w, ctx) => M.clearsAfter(s, w.week, ctx);
+  M.swapDue = (s, w, ctx) => w.status === 'active' && ctx.week > w.week && ctx.now >= M.swapBackAt(s, w, ctx);
   // At each waiver run: swaps whose week is over come back first; then pending swaps are tried (see processWaivers)
   M.swapBacks = (st, s, ctx) => {
     const out = [];
-    (st.swaps || []).filter(w => w.status === 'active' && ctx.week > w.week).forEach(w => {
+    (st.swaps || []).filter(w => M.swapDue(s, w, ctx)).forEach(w => {
       const r = st.rosters[w.team] || [], temp = r.filter(e => String(e.id) === String(w.temp))[0];
       const slot = temp ? temp.slot : 'BN';
       if (temp) release(st, s, w.team, w.temp, ctx);
