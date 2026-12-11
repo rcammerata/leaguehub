@@ -702,6 +702,9 @@ img.nfl{width:16px;height:16px;object-fit:contain;flex:none;vertical-align:-3px}
 .pr .bar i{border-radius:0}
 .pr .bar i.lv{opacity:.45}
 .pr-d .chev{width:16px;height:16px}
+/* Total Points: the column headings, like a table's (the last column leaves room for the arrow) */
+.pr-h{display:grid;grid-template-columns:24px minmax(0,1fr) auto;column-gap:10px;padding:6px 14px 9px;border-bottom:1px solid var(--line);font-size:12px;font-weight:600;color:var(--muted)}
+.pr-h.ch{padding-right:40px}
 .wkl{padding:0 14px 12px 48px}
 .wk .v{overflow-wrap:normal;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
 /* Money: the pot beside what's in it, and each balance on one line */
@@ -751,6 +754,22 @@ img.nfl{width:16px;height:16px;object-fit:contain;flex:none;vertical-align:-3px}
   .season-cols{grid-template-columns:minmax(0,1fr) minmax(0,1fr);gap:12px}
 }
 /* ===== SHARED LAYOUT END ===== */
+/* Week pickers (My Team, Past Weeks): grey for a finished week, the league's color for this week, green for a week ahead */
+.shx{display:flex;align-items:flex-end;justify-content:space-between;gap:12px}
+.shx > div{min-width:0}
+.wkpick{--wkc:var(--gold-text);position:relative;display:inline-flex;flex:0 0 auto}
+.wkpick.past{--wkc:var(--muted)}
+.wkpick.next{--wkc:var(--up)}
+.wkv{font-size:14px;font-weight:700;line-height:20px;color:var(--wkc);background:var(--panel);border:1.5px solid var(--wkc);border-radius:999px;padding:6px 30px 6px 13px;white-space:nowrap}
+.wkpick select{position:absolute;inset:0;width:100%;height:100%;opacity:0;cursor:pointer;font-size:16px;appearance:none;-webkit-appearance:none}
+.wkpick:focus-within .wkv{outline:2px solid var(--gold);outline-offset:2px}
+.wkfinal{margin-left:auto;font-size:12px;font-weight:800;letter-spacing:.06em;text-transform:uppercase;color:var(--muted);border:1px solid var(--line);border-radius:999px;padding:4px 10px}
+.wkpick::after{content:"";position:absolute;right:12px;top:50%;width:7px;height:7px;border-right:2px solid var(--wkc);border-bottom:2px solid var(--wkc);transform:translateY(-70%) rotate(45deg);pointer-events:none}
+.wknav{display:flex;align-items:center;gap:8px;margin:0 0 6px}
+.wkstep{width:36px;height:36px;border-radius:50%;border:1px solid var(--line);background:var(--panel);display:grid;place-items:center;padding:0;cursor:pointer}
+.wkstep svg{width:18px;height:18px}
+.wkstep.nx svg{transform:rotate(180deg)}
+.wkstep:disabled{opacity:.35;cursor:default}
 /* The public page: Sign In for managers in the empty space at the right of the page's title, on the title's line; the
    note under the title keeps the whole width. "Managers" shows before the button where there's room (not on the
    narrower phones, where the longest titles need the space). A page that starts with a back link (a matchup, a team)

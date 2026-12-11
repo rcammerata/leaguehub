@@ -7,7 +7,7 @@ const out = fs.mkdtempSync(path.join(os.tmpdir(), 'lh-'));
 const PRODUCT = require('./product');
 execFileSync('node', [path.join(__dirname, '..', 'build.js'), PRODUCT.id, out]);
 const g = loadServer(fs.readFileSync(path.join(out, 'server.js'), 'utf8'), { verbose: !!process.env.VERBOSE });
-const LH = g.LH;
+const LH = g.LH, U = LH.util;
 let failed = 0;
 const check = (label, fn) => { try { fn(); console.log('ok  ' + label); } catch (e) { failed++; console.log('FAIL ' + label + '\n     ' + String(e.stack || e.message).split('\n').slice(0, 4).join('\n     ')); } };
 const call = (a, body) => { const r = JSON.parse(LH.api.doPost({ postData: { contents: JSON.stringify(Object.assign({ a }, body || {})) } }).getContent()); if (!r.ok) { const e = new Error(r.error); e.answer = r; throw e; } return r; };
@@ -121,6 +121,35 @@ check('boot after all that: scores for the week, standings, activity', () => {
   assert.ok(b.ok, b.error); assert.strictEqual(Object.keys(b.scores).length, 12); assert.ok(b.tx.length > 0);
   const sc = b.scores.t1; assert.strictEqual(sc.starters.length, LH.settings.starterSlots(LH.league.load().settings).length); assert.ok(typeof sc.proj === 'number');
   assert.ok(b.games.length === 6, 'six matchups this week');
+});
+check('any week: a finished week’s matchups and scores; a later week only its matchups, plus your own lineup set ahead', () => {
+  // (this check sets a lineup for next week, so the bench can't count that week: the setting goes back after)
+  const bb = LH.league.load().settings.lineup.bestBall; call('settings', { t: T, changes: { 'lineup.bestBall': 'off' } });
+  const league = LH.league.load(), cur = LH.league.clock(league, Date.now()).current, s = league.settings;
+  const past = call('week', { week: cur - 1 });
+  assert.strictEqual(Object.keys(past.scores).length, 12); assert.strictEqual(past.games.length, 6); assert.ok(past.final, 'a week before this one is final');
+  assert.ok(Object.keys(past.nfl).length > 20 && Object.keys(past.nfl).every(tm => past.nfl[tm].s === 'post'), 'its NFL games are over');
+  assert.ok(Object.keys(past.players).length > 100, 'names for everyone in its lineups');
+  assert.match(tryCall('week', { week: 99 }).error, /isn.t part of this season/);
+  const later = call('week', { week: cur + 1, team: 't2', t: M2 });
+  assert.deepStrictEqual(later.scores, {}); assert.ok(later.games.length > 0, 'its matchups (a playoff week has fewer)'); assert.strictEqual(later.plan, null); assert.ok(!later.final);
+  // a lineup for next week: a bench player swapped with a starter who plays his position
+  const roster = LH.league.state().rosters.t2.map(e => ({ id: e.id, slot: e.slot })), info = (id) => LH.data.universe(s.league.season).p[id] || [];
+  const bn = roster.filter(e => e.slot === 'BN' && roster.some(x => LH.lineup.isStarter(x.slot) && x.slot !== 'FLEX' && info(x.id)[1] === info(e.id)[1]))[0];
+  assert.ok(bn, 'a bench player with a starter at his position');
+  const starter = roster.filter(x => LH.lineup.isStarter(x.slot) && x.slot !== 'FLEX' && info(x.id)[1] === info(bn.id)[1])[0];
+  const plan = roster.map(e => ({ id: e.id, slot: e.id === bn.id ? starter.slot : e.id === starter.id ? 'BN' : e.slot }));
+  call('lineupPlan', { t: M2, team: 't2', week: cur + 1, roster: plan });
+  assert.deepStrictEqual(call('week', { week: cur + 1, team: 't2', t: M2 }).plan, plan);
+  assert.strictEqual(call('week', { week: cur + 1, team: 't2' }).plan, undefined, 'nobody else sees it');
+  assert.match(tryCall('lineupPlan', { t: M2, team: 't2', week: cur, roster: plan }).error, /hasn.t started/);
+  assert.match(tryCall('lineupPlan', { t: M2, team: 't3', week: cur + 1, roster: plan }).error, /isn.t your team/);
+  // that week begins: the lineup set for it takes over (and the plan is used up)
+  const st = LH.league.state(), clk = Object.assign({}, LH.league.clock(league, Date.now()), { current: cur + 1 });
+  LH.league.applyPlans(league, st, clk);
+  const now = U.byKey(st.rosters.t2, 'id');
+  assert.strictEqual(now[bn.id].slot, starter.slot); assert.strictEqual(now[starter.id].slot, 'BN'); assert.ok(!(st.plans || {})[cur + 1]);
+  call('settings', { t: T, changes: { 'lineup.bestBall': bb } });
 });
 check('new scoring: the week’s saved stats are fetched again (they only keep the stats the scoring uses)', () => {
   const lg = LH.league.load(), clk = LH.league.clock(lg, Date.now());

@@ -7,13 +7,25 @@
 (function () {
   const LH = window.LH, U = LH.util, APP = window.APP, S = LH.settings, esc = U.esc;
 
+  // My Team's week picker: the week on This Week by default; a finished week shows its final lineup, a later week
+  // the lineup you've set for it (it becomes your lineup when that week begins)
+  const nowWeek = () => { const b = APP.state.realBoot || APP.state.boot; return b.week.shown || b.week.current || 0; };
+  const planning = () => { const w = APP.state.teamWk; return w && w > nowWeek() && !APP.onEspn() ? w : 0; };
+  const planData = (team) => { const w = planning(); return w ? APP.weekData(w, team) : null; };
   const rosterRows = (team) => {
-    const b = APP.state.boot, sc = (b.scores || {})[team] || { starters: [], bench: [] };
+    const b = APP.state.boot, w = planning();
+    if (w) {
+      // a later week: everyone on the team now, in the spot set for that week (anyone added since: the bench)
+      const d = planData(team) || {}, plan = d.plan ? U.byKey(d.plan, 'id') : null;
+      return (b.rosters[team] || []).map(e => Object.assign({}, APP.player(e.id), { id: Number(e.id), slot: plan ? (plan[e.id] ? plan[e.id].slot : e.slot === 'IR' ? 'IR' : 'BN') : e.slot }));
+    }
+    const sc = (b.scores || {})[team] || { starters: [], bench: [] };
     const byId = {}; sc.starters.concat(sc.bench).forEach(p => { if (p && p.id) byId[p.id] = p; });
     return (b.rosters[team] || []).map(e => Object.assign({ slot: e.slot }, APP.player(e.id), byId[e.id] || {}, { id: Number(e.id), slot: e.slot }));
   };
   APP.rosterRows = rosterRows;
   const locked = (p) => {
+    if (planning()) return false;
     const b = APP.state.boot, s = APP.settings(), g = ((b.nfl || {}).games || {})[p.tm];
     if (s.lineup.lock === 'week') { const c = (b.week.cal || {})[b.week.current]; return !!c && Date.now() >= c.first; }
     return !!g && Date.now() >= g.at && b.week.shown === b.week.current;
@@ -30,7 +42,7 @@
   // and the points over the projection
   const row = (p, slotKey, opts) => {
     opts = opts || {};
-    const k = slotKey || (p && p.slot), espn = APP.onEspn();
+    const k = slotKey || (p && p.slot), espn = APP.onEspn() || opts.ro;
     const pill = (lk) => espn ? '<span class="spot">' + esc(slotName(k)) + '</span>'
       : '<button type="button" class="spot' + (lk ? ' lk' : '') + (opts.on ? ' on' : '') + '" data-act="' + (opts.act || 'spotTap') + '" data-slot="' + esc(k) + '"' + (p ? ' data-id="' + p.id + '"' : '') + ' aria-label="' + esc(slotName(k)) + (p ? ': change ' + esc(p.n) + '’s spot' : ': fill this spot') + '">' + (lk ? APP.icon('lock', 'lock') : '') + esc(slotName(k)) + '</button>';
     if (!p) return '<div class="rrow empty">' + pill(false) + '<span class="phc"></span><div class="who"><div class="tn faint">Empty</div><div class="t2">' + (k === 'BN' ? 'An open bench spot' : 'Nobody in this spot') + '</div><div class="t3">–</div></div><div class="val"><b>–</b><small>&nbsp;</small></div></div>';
@@ -39,7 +51,34 @@
       '<div class="rtap" data-act="' + (opts.pick ? 'sheetPick' : 'card') + '" data-id="' + p.id + '"' + (opts.pick ? ' data-slot="' + esc(k) + '"' : '') + ' role="button" tabindex="0" aria-label="' + esc(p.n) + (opts.pick ? ': move here' : ': player details') + '">' + APP.photo(p) +
       '<div class="who"><div class="tn"><span class="pnn">' + esc(APP.short(p.n, p.pos)) + '</span>' + APP.nflLogo(p.tm) + APP.injTag(p.inj) + '</div>' +
       '<div class="t2' + (g && g !== 'BYE' && g.s === 'in' ? ' on' : '') + '">' + (APP.gameLine(g) || '–') + '</div><div class="t3">' + (opts.why ? esc(opts.why) : stats || '–') + '</div></div>' +
-      '<div class="val"><b>' + (p.started ? APP.pts(p.a) : '–') + '</b><small>' + APP.projPts(APP.projNum(p), p.started ? p.a : null) + '</small></div></div></div>';
+      '<div class="val"><b>' + (p.started ? APP.pts(p.a) : '–') + '</b><small>' + (planning() ? '&nbsp;' : APP.projPts(APP.projNum(p), p.started ? p.a : null)) + '</small></div></div></div>';
+  };
+  // The picker: grey for a finished week, the league's color for this week, green for a week ahead
+  const weekPicker = (cur, w) => {
+    const b = APP.state.realBoot || APP.state.boot, s = APP.settings(), first = s.schedule.startWeek || 1, last = S.lastWeek(s), done = b.results || {};
+    const opts = [], label = (x) => 'Week ' + x + (x < cur ? ' (Final)' : x === cur ? '' : ' (Upcoming)');
+    for (let x = first; x <= last; x++) {
+      if (x < cur && done[x] == null) continue;
+      if (x > cur && (APP.onEspn() || b.week.current == null)) continue;
+      opts.push('<option value="' + x + '"' + (x === w ? ' selected' : '') + '>' + label(x) + '</option>');
+    }
+    if (opts.length < 2) return '';
+    // (the week shows in the pill; the list itself opens over it, so the pill is only as wide as its words)
+    return '<label class="wkpick ' + (w < cur ? 'past' : w > cur ? 'next' : 'now') + '"><span class="wkv" aria-hidden="true">' + label(w) + '</span><select data-change="teamWeek" aria-label="Week">' + opts.join('') + '</select></label>';
+  };
+  APP.actions.teamWeek = (el) => { const w = Number(el.value); APP.state.teamWk = w === nowWeek() ? 0 : w; APP.render(); };
+  const startersHead = (note, picker) => picker ? '<div class="sh shx"><div><h2>Starters</h2>' + (note ? '<p class="lede">' + esc(note) + '</p>' : '') + '</div>' + picker + '</div>' : APP.section('Starters', note);
+  // A finished week: the lineup and points as the week ended (nothing to change)
+  const pastWeek = (team, w, picker) => {
+    const d = APP.weekData(w);
+    if (!d) return startersHead('', picker) + '<div class="loading"><span class="spin"></span>Loading the week…</div>';
+    if (d.error) return startersHead('', picker) + '<div class="err">' + esc(d.error) + '</div><button class="btn" data-act="weekRetry">Try Again</button>';
+    return APP.withWeek(d, () => {
+      const sc = (d.scores || {})[team] || { starters: [], bench: [] };
+      const st = sc.starters.map(p => row(p && p.id ? p : null, p.slot, { ro: true })).join(''), bench = sc.bench.filter(p => p.slot !== 'IR').map(p => row(p, 'BN', { ro: true })).join('');
+      return startersHead('Final: ' + APP.pts(sc.actual) + ' points', picker) + '<div class="card list rlist">' + (st || '<div class="item two"><div class="faint">No lineup that week.</div><div></div></div>') + '</div>' +
+        APP.section('Bench') + '<div class="card list rlist">' + (bench || '<div class="item two"><div class="faint">Nobody on the bench.</div><div></div></div>') + '</div>';
+    });
   };
 
   APP.views.team = (pick) => {
@@ -49,6 +88,9 @@
     if (!team) return APP.title('My Team') + '<div class="card empty"><p><b>You don’t have a team in this league yet.</b></p><p class="sub">Ask the commissioner to add you to one.</p></div>';
     const mine = me.teams && me.teams.length ? me.teams : (me.role === 'commish' ? b.teams.map(t => t.id) : []);
     const switcher = mine.length > 1 ? '<label class="field" style="margin:0 0 12px;max-width:340px"><span>Showing</span><select class="input" data-change="pickTeam">' + mine.map(id => '<option value="' + id + '"' + (id === team ? ' selected' : '') + '>' + esc(APP.team(id).name) + '</option>').join('') + '</select></label>' : '';
+    const cur = nowWeek();
+    if (APP.state.teamWk && (APP.state.teamWk === cur || (APP.state.teamWk > cur && (APP.onEspn() || b.week.current == null)))) APP.state.teamWk = 0;
+    const wSel = APP.state.teamWk || cur, picker = cur ? weekPicker(cur, wSel) : '', plan = planning();
     const roster = rosterRows(team);
     const starters = LH.lineup.ordered(s, roster.reduce((o, p) => { if (LH.lineup.isStarter(p.slot)) o[p.id] = p.slot; return o; }, {}));
     const byId = U.byKey(roster, 'id');
@@ -58,28 +100,36 @@
     const info = APP.joinLine([t.manager, r && r.w + r.l + r.t ? r.w + '-' + r.l + (r.t ? '-' + r.t : '') + ', ' + APP.ordinal(r.rank) : '']);
     const claims = ((me || {}).claims || []).filter(c => c.team === team && c.status === 'pending');
     const head = '<div class="th th2">' + APP.logo(team, 'md') + '<div class="thn"><h1>' + esc(t.name) + '</h1>' + (info ? '<p class="lede">' + esc(info) + '</p>' : '') + '</div>' +
-      (b.week.shown ? '<div class="ths"><b>' + APP.pts(sc.actual) + '</b><small>' + (sc.final ? 'Final' : 'Proj. ' + APP.projPts(sc.proj, sc.actual) + (APP.trend ? APP.trend(sc) : '')) + '</small></div>' : '') + '</div>';
+      (b.week.shown && wSel === cur ? '<div class="ths"><b>' + APP.pts(sc.actual) + '</b><small>' + (sc.final ? 'Final' : 'Proj. ' + APP.projPts(sc.proj, sc.actual) + (APP.trend ? APP.trend(sc) : '')) + '</small></div>' : '') + '</div>';
     // Left: claims and waiver priority (small cards). Right: Set Best Lineup, and the switch to set it automatically.
     const claimsCard = '<a class="tile sm" href="#claims"><b>' + claims.length + '</b><small>Pending Claims</small></a>';
     const prioCard = b.faab ? '<div class="tile sm"><b>' + U.money(b.faab[team]) + '</b><small>Bidding Budget</small></div>' : '<div class="tile sm"><b>' + (prio ? prio + ' of ' + b.teams.length : '–') + '</b><small>Waiver Priority</small></div>';
     const best = bestBall ? '<span></span>' : '<button class="btn gold tbest" data-act="bestLineup">Set Best Lineup</button>';
     const auto = !bestBall && s.lineup.autoAllowed ? '<label class="tsw"><span>Set Automatically Every Week</span><input type="checkbox" class="sw" data-change="autoLineup"' + ((me.auto || {})[team] ? ' checked' : '') + ' aria-label="Set my best lineup automatically every week"></label>' : '<span></span>';
     const tiles = espn ? '' : '<div class="tgrid">' + claimsCard + best + prioCard + auto + '</div>';
-    const st = starters.map(x => row(x.id ? byId[x.id] : null, x.slot)).join('');
-    const bench = roster.filter(p => p.slot === 'BN').map(p => row(p, 'BN')).join('');
-    const irList = roster.filter(p => p.slot === 'IR');
-    const ir = irList.map(p => row(p, 'IR')).join('');
+    if (wSel < cur) return head + switcher + pastWeek(team, wSel, picker);
+    if (plan) {
+      const d = planData(team);
+      if (!d || d.error) return head + switcher + startersHead('', picker) + (d ? '<div class="err">' + esc(d.error) + '</div><button class="btn" data-act="weekRetry">Try Again</button>' : '<div class="loading"><span class="spin"></span>Loading the week…</div>');
+    }
+    const st = (plan ? (fn) => APP.withWeek(planData(team), fn) : (fn) => fn())(() => starters.map(x => row(x.id ? byId[x.id] : null, x.slot)).join('') + '\u0000' + roster.filter(p => p.slot === 'BN').map(p => row(p, 'BN')).join('') + '\u0000' + roster.filter(p => p.slot === 'IR').map(p => row(p, 'IR')).join('')).split('\u0000');
+    if (plan) return head + switcher + startersHead(S.bestBallWeek(s, plan) ? 'Your bench counts that week' : 'Tap a spot to plan ahead', picker) + '<div class="card list rlist">' + st[0] + '</div>' +
+      APP.section('Bench') + '<div class="card list rlist">' + (st[1] || '<div class="item two"><div class="faint">Nobody on the bench.</div><div></div></div>') + '</div>' +
+      (s.roster.slots.IR ? APP.section('IR') + '<div class="card list rlist">' + (st[2] || '<div class="item two"><div class="faint">Nobody on IR.</div><div></div></div>') + '</div>' : '');
+    const bench = st[1], ir = st[2];
     return head + switcher + tiles +
       (espn ? APP.espnNote('set your lineup') : bestBall ? '<div class="notice">Your bench counts this week, so there’s no lineup to set: your best possible lineup is what counts.</div>' : '') +
       (APP.byeSwapCard ? APP.byeSwapCard(team) : '') +
-      APP.section('Starters', espn || bestBall ? '' : 'Tap a spot to change your lineup') + '<div class="card list rlist">' + st + '</div>' + APP.section('Bench') + '<div class="card list rlist">' + (bench || '<div class="item two"><div class="faint">Nobody on the bench.</div><div></div></div>') + '</div>' +
+      startersHead(espn || bestBall ? '' : 'Tap a spot to change your lineup', picker) + '<div class="card list rlist">' + st[0] + '</div>' + APP.section('Bench') + '<div class="card list rlist">' + (bench || '<div class="item two"><div class="faint">Nobody on the bench.</div><div></div></div>') + '</div>' +
       (s.roster.slots.IR ? APP.section('IR') + '<div class="card list rlist">' + (ir || '<div class="item two"><div class="faint">Nobody on IR.</div><div></div></div>') + '</div>' : '') +
       (espn ? '' : '<div class="btns row4" style="margin-top:12px"><button class="btn" data-go="#players">Add a Player</button><button class="btn" data-act="dropPick">Drop a Player</button><button class="btn" data-go="#claims">My Claims</button><button class="btn" data-go="#trades">Trades</button></div>');
   };
   APP.actions.pickTeam = (el) => { APP.save('team', el.value); APP.render(); };
 
   // ---- Edit Lineup: tap a spot, and a sheet shows every move it can make
-  APP.actions.spotTap = (el) => {
+  // (a later week's sheet shows that week's games)
+  APP.actions.spotTap = (el) => { const d = planning() && planData(APP.myTeam()); return d && !d.error ? APP.withWeek(d, () => spotTap(el)) : spotTap(el); };
+  const spotTap = (el) => {
     const team = APP.myTeam(), roster = rosterRows(team), s = APP.settings();
     const id = Number(el.getAttribute('data-id')) || 0, slot = el.getAttribute('data-slot'), p = roster.filter(x => x.id === id)[0] || null;
     if (p && locked(p)) return APP.dialog('Edit Lineup', '<div class="card list rlist">' + row(p, p.slot, { on: true, act: 'noop', why: 'Locked' }) + '</div><p class="sheet-why">' + esc(lockWhy(p)) + '</p>', { cls: 'sheet', noFocus: true });
@@ -128,6 +178,11 @@
     else if (other) next = roster.map(p => ({ id: p.id, slot: p.id === other.id ? sh.slot : p.slot }));
     else return;
     APP.closeDialog(); APP.state.sheet = null;
+    const w = planning();
+    if (w) {
+      const k = w + ':' + team, have = APP.state.weeks[k];
+      return APP.api('lineupPlan', { team, week: w, roster: next }).then(() => { if (have && have.d) have.d.plan = next; APP.toast('Week ' + w + ' lineup saved.'); APP.render(); }).catch(e => APP.toast(e.message));
+    }
     APP.run(null, 'lineup', { team, roster: next }, 'Lineup saved.').catch(() => APP.render());
   };
   APP.actions.bestLineup = (el) => APP.run(el, 'bestLineup', { team: APP.myTeam() }, 'Your best lineup is set.');

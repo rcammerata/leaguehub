@@ -92,7 +92,7 @@
       return { id: t.id, total: U.round(regular + playoffs, 2), regular, playoffs, running: live ? U.round(regular + playoffs + U.num(live.scores[t.id]), 2) : 0 };
     }).sort((x, y) => y.total - x.total || y.running - x.running);
     const top = list.length ? list[0].total : 0, paid = (s.money.enabled ? (s.money.payouts.points || []).filter(x => x > 0).length : 3) || 3;
-    let html = APP.title('Total Points', 'Every point from week 1 through the playoffs') + sub('points') + '<div class="card race-list">';
+    let html = APP.title('Total Points', 'Every point from week 1 through the playoffs') + sub('points') + '<div class="card race-list"><div class="pr-h ch"><span>#</span><span>Team</span><span>Points</span></div>';
     // the bars leave room for this week's points so far (the lighter part of each bar)
     const scale = list.reduce((m, t) => Math.max(m, t.total, t.running), 0);
     list.forEach((t, i) => {
@@ -117,7 +117,12 @@
     }
     return html;
   };
-  APP.actions.ptToggle = (el, e) => { if (e && e.target.closest('summary')) { const o = APP.state.ptOpen; const id = el.getAttribute('data-id'); setTimeout(() => { o[id] = el.open; }, 0); } };
+  // A tap on a team opens its weekly scores (the app's click handler stops the browser's own toggle, so it's done here)
+  APP.actions.ptToggle = (el, e) => {
+    const sm = e && e.target.closest('summary');
+    if (!sm || sm.parentNode !== el) return;
+    el.open = !el.open; APP.state.ptOpen[el.getAttribute('data-id')] = el.open;
+  };
 
   // ---- Playoffs
   // The bracket: its own page (for links), and part of the Standings page once the playoffs start
@@ -358,7 +363,7 @@
   APP.views.league = () => {
     if (!APP.visitor()) return APP.views.more();
     const b = APP.state.boot, s = APP.settings(), tabs = APP.visitorTabs().map(t => t[0]);
-    const items = [['#history', 'League History', 'Champions, past seasons, and the leaderboard'], ['#rules', 'League Rules', 'How the league works, and what every stat is worth'], ['#activity', 'Activity', 'Every pickup, drop, and trade'],
+    const items = [['#week', 'Past Weeks', 'Every finished week’s matchups and scores'], ['#history', 'League History', 'Champions, past seasons, and the leaderboard'], ['#rules', 'League Rules', 'How the league works, and what every stat is worth'], ['#activity', 'Activity', 'Every pickup, drop, and trade'],
       b.bracket ? ['#playoffs', 'Playoffs', 'The bracket'] : null, b.money && tabs.indexOf('money') < 0 ? ['#money', 'Money', 'Dues, fees, and winnings'] : null,
       b.draft && b.draft.status === 'live' ? ['#board', 'Draft Board', 'Every pick, live'] : null, ['#install', 'Put the App on Your Phone', 'It opens like any other app']].filter(Boolean);
     return APP.title('League', s.league.name) + '<div class="card list says">' + items.map(i => '<a class="item two" href="' + i[0] + '"><div><div class="tn">' + esc(i[1]) + '</div><div class="t2">' + esc(i[2]) + '</div></div>' + chev() + '</a>').join('') + '</div>';
@@ -368,7 +373,7 @@
   APP.views.more = () => {
     const b = APP.state.boot, s = APP.settings(), espn = APP.onEspn(), me = APP.state.me || {}, u = me.unread || {};
     const n = (u.board || 0) + (u.dms || 0);
-    const items = [['#messages', 'Messages', n], espn ? null : ['#trades', 'Trades'], ['#draft', b.draft && b.draft.status === 'live' ? 'Draft (Live Now)' : 'Draft'],
+    const items = [['#messages', 'Messages', n], ['#week', 'Past Weeks'], espn ? null : ['#trades', 'Trades'], ['#draft', b.draft && b.draft.status === 'live' ? 'Draft (Live Now)' : 'Draft'],
       s.keepers.max ? ['#keepers', 'Keepers'] : null, ['#activity', 'Activity'], b.money ? ['#money', 'Money'] : null, ['#history', 'League History'], ['#rules', 'League Rules'],
       ['#settings', 'My Settings'], ['#install', 'Put the App on Your Phone'], APP.isCommish() ? ['#commish', 'Commissioner Tools'] : null].filter(Boolean);
     return APP.title('More') + '<div class="card list">' + items.map(i => '<a class="item two" href="' + i[0] + '"><div class="tn">' + esc(i[1]) + (i[2] ? '<span class="dot">' + i[2] + '</span>' : '') + '</div>' + APP.icon('chev', 'go') + '</a>').join('') + '</div>' +

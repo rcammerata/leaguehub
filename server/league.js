@@ -129,6 +129,7 @@
       const ctx = G.ctx(league, st, clk, 'system');
       M.settleTrades(st, s, ctx);
       M.newWeek(st, s, G.standings(league, sd, clk.current - 1));
+      if (st.plans) G.applyPlans(league, st, clk);
       G.autoLineups(league, st, clk);
     }
     return changed;
@@ -210,7 +211,7 @@
     const nflWeek = (clk.nfl.weeks || {})[week] || {};
     const live = D.live.cached || {};
     const nflGames = {};
-    Object.keys(nflWeek).forEach(tm => { const g = nflWeek[tm], l = live[tm] || {}; nflGames[tm] = { opp: g.opp, home: g.home, at: g.at, s: l.s || (clk.now >= g.at ? 'in' : 'pre'), d: l.d || '', sc: l.sc || null }; });
+    Object.keys(nflWeek).forEach(tm => { const g = nflWeek[tm], l = live[tm] || {}; nflGames[tm] = { opp: g.opp, home: g.home, at: g.at, tbd: !!g.tbd || undefined, s: l.s || (clk.now >= g.at ? 'in' : 'pre'), d: l.d || '', sc: l.sc || null }; });
     const draft = ST.get('draft');
     return {
       ok: true, v: 2, at: clk.now,
@@ -235,6 +236,35 @@
       money: s.money.enabled ? LH.money.summary(s, league.teams, sd.results || {}, st.tx || [], sd.keepers || [], G.places(league, sd, standings, bracket), sd.payments || []) : null,
       history: league.history || []
     };
+  };
+  // ---- Any week of the season, for the Past Weeks pages and My Team's week picker: a week that's begun has its
+  // lineups and scores (a finished week the saved ones), a later week only its matchups and NFL games
+  G.week = (week, now) => {
+    const league = G.load(), s = league.settings, st = G.state(), sd = G.seasonDoc(), clk = G.clock(league, now || Date.now());
+    const w = Number(week), first = s.schedule.startWeek, last = S.lastWeek(s);
+    if (!w || w < first || w > last) throw new Error('That week isn’t part of this season.');
+    const begun = clk.current == null ? true : w <= clk.current;
+    const standings = G.standings(league, sd, (clk.current || 99) - 1);
+    const bracket = w >= s.playoffs.startWeek ? G.bracket(league, sd, standings) : null;
+    const scores = begun ? G.scores(league, st, clk, w, sd) : {};
+    const players = {};
+    Object.keys(scores).forEach(t => (scores[t].starters || []).concat(scores[t].bench || []).forEach(p => { if (p && p.id) players[p.id] = { n: p.n, pos: p.pos, tm: p.tm, inj: p.inj, j: p.j }; }));
+    const done = !!(sd.final || {})[w] || (clk.current != null && w < clk.current);
+    const nflWeek = (clk.nfl.weeks || {})[w] || {}, live = w === clk.current || w === clk.shown ? (D.live.cached || {}) : {}, nfl = {};
+    Object.keys(nflWeek).forEach(tm => { const g = nflWeek[tm], l = live[tm] || {}; nfl[tm] = { opp: g.opp, home: g.home, at: g.at, tbd: !!g.tbd || undefined, s: done ? 'post' : l.s || (clk.now >= g.at ? 'in' : 'pre'), d: done ? '' : l.d || '', sc: l.sc || null }; });
+    return { ok: true, week: w, current: clk.current, final: done, playoff: w >= s.playoffs.startWeek, bestBall: S.bestBallWeek(s, w),
+      scores, games: SE.weekGames(s, w, sd.schedule || {}, bracket, standings), nfl, players };
+  };
+  // A lineup set ahead for a later week takes over when that week begins: each player still on the team goes to his
+  // planned spot (anyone added since goes to the bench, or stays on IR); if it no longer fits, the lineup stays as it was
+  G.applyPlans = (league, st, clk) => {
+    const plans = st.plans || {}, now = plans[clk.current] || {}, s = league.settings, ctx = G.ctx(league, st, clk, 'system');
+    Object.keys(now).forEach(team => {
+      const cur = st.rosters[team] || [], want = U.byKey(now[team] || [], 'id');
+      const next = cur.map(e => ({ id: Number(e.id), slot: want[e.id] ? want[e.id].slot : e.slot === 'IR' ? 'IR' : 'BN' }));
+      try { L.check(s, cur, next, ctx.info, () => false); const old = U.byKey(cur, 'id'); st.rosters[team] = next.map(e => Object.assign({}, old[e.id], { slot: e.slot })); } catch (e) {}
+    });
+    Object.keys(plans).forEach(w => { if (Number(w) <= clk.current) delete plans[w]; });
   };
   // Final places for the money page once the season is over
   G.places = (league, sd, standings, bracket) => {

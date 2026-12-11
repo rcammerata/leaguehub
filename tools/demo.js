@@ -12,7 +12,13 @@ const out = path.resolve(process.argv[2] || 'demo'), product = process.argv[3];
   ans.me = call('me', { t: T }); ans.me.me.unread = { board: 2, dms: 1 };
   ans.msgs.boardRead = 0;
   const dms = {}; (ans.msgs.convos || []).forEach(c => { dms[c.with] = call('dm', { t: T, with: c.with }).msgs; });
-  const players = call('players', { t: T, show: 'all', pos: '', q: '' }).players;
+  // the Players page's lists: the best of everyone, the best available, and the best available at each spot, so
+  // Available and All both have a full list to look through (the page sorts them by projection, like the real one)
+  const players = [], seen = {};
+  const keep = (list) => list.forEach(p => { if (!seen[p.id]) { seen[p.id] = 1; players.push(p); } });
+  keep(call('players', { t: T, show: 'all', pos: '', q: '', limit: 80 }).players);
+  keep(call('players', { t: T, show: '', pos: '', q: '', limit: 80 }).players);
+  ['QB', 'RB', 'WR', 'TE', 'K', 'DST'].forEach(pos => keep(call('players', { t: T, show: '', pos, q: '', limit: 30 }).players));
   const data = { answers: ans, dms, players, at: Date.now() };
   s.server.close();
   const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'lh-demo-'));

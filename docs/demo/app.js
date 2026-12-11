@@ -1,6 +1,6 @@
-/* League Hub app, built 2026-12-09 03:41 */
+/* League Hub app, built 2026-12-11 17:21 */
 ;
-window.LH_CONFIG = {"api":"","product":{"id":"leaguehub","name":"League Hub","shortName":"League Hub","color":"#2f81f7","logo":{"type":"preset","value":"football","color":"#2f81f7"},"marks":{},"defaults":{"brand.color":"#2f81f7","brand.logo":{"type":"preset","value":"football","color":"#2f81f7"}},"appUrl":"","docsUrl":"https://github.com/rcammerata/leaguehub/blob/main/docs/setup.md","history":[],"publicTabs":null,"iconUrl":"https://raw.githubusercontent.com/rcammerata/leaguehub/main/docs/images/icon-192.png","oneTime":[],"selfHost":true},"version":"2026-12-09 03:41","demo":true};
+window.LH_CONFIG = {"api":"","product":{"id":"leaguehub","name":"League Hub","shortName":"League Hub","color":"#2f81f7","logo":{"type":"preset","value":"football","color":"#2f81f7"},"marks":{},"defaults":{"brand.color":"#2f81f7","brand.logo":{"type":"preset","value":"football","color":"#2f81f7"}},"appUrl":"","docsUrl":"https://github.com/rcammerata/leaguehub/blob/main/docs/setup.md","history":[],"publicTabs":null,"iconUrl":"https://raw.githubusercontent.com/rcammerata/leaguehub/main/docs/images/icon-192.png","oneTime":[],"selfHost":true},"version":"2026-12-11 17:21","demo":true};
 ;
 /*
  * League engine, part 1: shared helpers.
@@ -1984,8 +1984,15 @@ window.LH_CONFIG = {"api":"","product":{"id":"leaguehub","name":"League Hub","sh
   APP.send = (req) => {
     if (APP.demo) return APP.demoAnswer(req);
     if (APP.selfHosted) return new Promise((resolve, reject) => google.script.run.withSuccessHandler(t => { try { resolve(JSON.parse(t)); } catch (e) { reject(offline()); } }).withFailureHandler(() => reject(offline())).lhApi(JSON.stringify(req)));
-    return fetch(APP.apiUrl(), { method: 'POST', redirect: 'follow', headers: { 'Content-Type': 'text/plain;charset=utf-8' }, body: JSON.stringify(req) }).then(r => r.json(), () => { throw offline(); });
+    // A phone often drops the first request after the app comes back on screen (or while it offers to save a
+    // password), so a request that never got through is tried again a second later. Signing in and reading are always
+    // safe to repeat; anything else only when it failed right away (Google never saw it).
+    const post = () => fetch(APP.apiUrl(), { method: 'POST', redirect: 'follow', headers: { 'Content-Type': 'text/plain;charset=utf-8' }, body: JSON.stringify(req) });
+    const t0 = Date.now(), again = RETRY[req.a] || /^(get|list|me|boot)/.test(req.a || '');
+    return post().catch(e => (again || Date.now() - t0 < 3000) ? new Promise(r => setTimeout(r, 1000)).then(post) : Promise.reject(e))
+      .then(r => r.json(), () => { throw offline(); });
   };
+  const RETRY = { login: 1, me: 1, boot: 1, invitedTeam: 1, setupCheck: 1 };
   APP.api = (a, body) => {
     if (!APP.apiUrl()) return Promise.reject(new Error('This app isn’t connected to a league yet.'));
     return APP.send(Object.assign({ a, t: APP.state.token }, APP.boardKey() ? { k: APP.boardKey() } : {}, body || {}))
@@ -2131,11 +2138,11 @@ window.LH_CONFIG = {"api":"","product":{"id":"leaguehub","name":"League Hub","sh
   const TABS = [['home', 'This Week', 'week'], ['team', 'My Team', 'team'], ['players', 'Players', 'players'], ['standings', 'Standings', 'standings'], ['more', 'More', 'more']];
   const DESK = [['home', 'This Week'], ['team', 'My Team'], ['players', 'Players'], ['standings', 'Standings'], ['messages', 'Messages'], ['more', 'More']];
   const OPEN = { login: 1, join: 1, forgot: 1, setup: 1, connect: 1, install: 1, board: 1 };
-  APP.MORE = ['more', 'trades', 'draft', 'activity', 'money', 'settings', 'commish', 'install', 'history', 'rules', 'keepers', 'league'];
+  APP.MORE = ['more', 'week', 'wm', 'trades', 'draft', 'activity', 'money', 'settings', 'commish', 'install', 'history', 'rules', 'keepers', 'league'];
   const SECTION = { m: 'home', teamview: 'standings', points: 'standings', playoffs: 'standings', claims: 'team' };
   // The public page: anyone not signed in sees these pages (when the league's public page is on), with their own tabs
   // and a Sign In prompt. An edition can give them its own tabs (publicTabs in its products file).
-  const PUBLIC = { home: 1, m: 1, standings: 1, points: 1, playoffs: 1, teamview: 1, money: 1, history: 1, rules: 1, activity: 1, league: 1 };
+  const PUBLIC = { home: 1, m: 1, week: 1, wm: 1, standings: 1, points: 1, playoffs: 1, teamview: 1, money: 1, history: 1, rules: 1, activity: 1, league: 1 };
   APP.publicOn = () => { const b = APP.state.boot; return !!(b && !b.setup && !b.private && U.deepGet(b, 'settings.league.public') !== false); };
   APP.visitor = () => !APP.state.token && APP.publicOn();
   APP.visitorTabs = () => {
@@ -2146,7 +2153,7 @@ window.LH_CONFIG = {"api":"","product":{"id":"leaguehub","name":"League Hub","sh
   const visitorSection = (name) => {
     const tabs = APP.visitorTabs().map(t => t[0]);
     if (tabs.indexOf(name) > -1) return name;
-    return { m: 'home', teamview: 'standings', playoffs: 'standings', points: 'standings', money: 'league', history: 'league', rules: 'league', activity: 'league' }[name] || name;
+    return { m: 'home', teamview: 'standings', playoffs: 'standings', points: 'standings', week: 'league', wm: 'league', money: 'league', history: 'league', rules: 'league', activity: 'league' }[name] || name;
   };
   APP.route = () => { const h = location.hash.replace(/^#/, ''); const parts = h.split('/'); return { name: parts[0] || 'home', args: parts.slice(1).map(decodeURIComponent) }; };
   APP.go = (hash) => { if (location.hash === hash) APP.render(); else location.hash = hash; };
@@ -2203,7 +2210,7 @@ window.LH_CONFIG = {"api":"","product":{"id":"leaguehub","name":"League Hub","sh
     if (b && b.backup && b.backup.on && !b.backup.app && !APP.isCommish() && !OPEN[r.name]) return show(APP.views.backupNote());
     const view = APP.views[r.name] || APP.views.home;
     let html;
-    APP.state.title = '';
+    APP.state.title = ''; APP.state.pastWk = 0;
     APP.state.cta = APP.visitor() && !!PUBLIC[r.name];
     try { html = view.apply(null, r.args); } catch (e) { console.error(e); html = '<div class="err">This page had a problem: ' + U.esc(e.message) + '</div>'; }
     // (a page that starts with a back link instead, like a matchup or a team: the Sign In goes beside that link)
@@ -2302,7 +2309,8 @@ window.LH_CONFIG = {"api":"","product":{"id":"leaguehub","name":"League Hub","sh
       if (req.pos) list = list.filter(p => p.pos === req.pos);
       if (req.q) list = list.filter(p => p.n.toLowerCase().indexOf(String(req.q).toLowerCase()) > -1);
       if (req.show !== 'all') list = list.filter(p => p.status === 'free' || p.status === 'waivers');
-      return ok({ players: list.slice(0, 100) });
+      list = list.slice().sort((x, y) => (U.num(y.proj) - U.num(x.proj)) || (U.num(y.own) - U.num(x.own)));
+      return ok({ players: list.slice(0, 80) });
     }
     if (a === 'logout') return ok({});
     if (A[a]) return ok(A[a]);
@@ -2581,7 +2589,8 @@ window.LH_CONFIG = {"api":"","product":{"id":"leaguehub","name":"League Hub","sh
     if (!tm || tm === 'FA') return null;
     const g = games[tm];
     if (!g) return 'BYE';
-    return { o: (g.home ? 'vs ' : '@') + g.opp, t: U.when(g.at), s: g.s, d: g.s === 'post' && !g.d ? 'Final' : g.d, sc: g.sc };
+    // (a game the NFL hasn't given a time yet: its day, then TBD)
+    return { o: (g.home ? 'vs ' : '@') + g.opp, t: g.tbd ? U.when(g.at).replace(/,?\s*\d{1,2}:\d\d\s*[AP]M$/, '') + ' TBD' : U.when(g.at), s: g.s, d: g.s === 'post' && !g.d ? 'Final' : g.d, sc: g.sc };
   };
   const units = (list, sep) => list.filter(Boolean).map(u => '<span class="nw">' + esc(u) + '</span>').join(sep);
   // "Sun 1:00 PM @JAX" before the game, "17-24 Q3 4:12 @JAX" during it, "17-24 Final @JAX" after it (his team's
@@ -2637,6 +2646,8 @@ window.LH_CONFIG = {"api":"","product":{"id":"leaguehub","name":"League Hub","sh
   const NBSP = ' ';
 
   const score = (id) => (APP.state.boot.scores || {})[id] || { actual: 0, proj: 0, starters: [], bench: [] };
+  // A matchup's link: this week's, or (on a past week's page) that week's
+  const mHref = (a, b) => (APP.state.pastWk ? '#wm/' + APP.state.pastWk + '/' : '#m/') + esc(a) + (b ? '/' + esc(b) : '');
   // A team is final once every starter's game is over (or the week has been closed)
   const isDone = (sc) => !!sc.final || !!sc.done;
   APP.scoreOf = score;
@@ -2667,7 +2678,7 @@ window.LH_CONFIG = {"api":"","product":{"id":"leaguehub","name":"League Hub","sh
   };
   const matchCard = (g) => {
     const A = score(g.a), B = score(g.b), r = results(A, B), k = gameLabel(g);
-    return '<a class="card match" href="#m/' + esc(g.a) + '/' + esc(g.b) + '" style="--mc:' + colorOf(g) + '" aria-label="Matchup details for ' + esc(APP.team(g.a).name + ' vs ' + APP.team(g.b).name) + '">' +
+    return '<a class="card match" href="' + mHref(g.a, g.b) + '" style="--mc:' + colorOf(g) + '" aria-label="Matchup details for ' + esc(APP.team(g.a).name + ' vs ' + APP.team(g.b).name) + '">' +
       (k ? '<div class="mk">' + esc(k) + '</div>' : '') + sideRow(g.a, A, r[0]) + '<div class="vs"></div>' + sideRow(g.b, B, r[1]) + '</a>';
   };
   // When a list's longest name doesn't fit, every name in that list gets narrower letters (then smaller ones)
@@ -2717,7 +2728,7 @@ window.LH_CONFIG = {"api":"","product":{"id":"leaguehub","name":"League Hub","sh
   const topScores = (ids) => {
     const all = ids.every(id => isDone(score(id)));
     const order = ids.slice().sort((x, y) => all ? score(y).actual - score(x).actual : score(y).proj - score(x).proj);
-    const copy = (hidden) => order.map((id, i) => '<a class="tk" draggable="false" href="#m/' + esc(id) + '"' + (hidden ? ' tabindex="-1" aria-hidden="true"' : '') + '>' +
+    const copy = (hidden) => order.map((id, i) => '<a class="tk" draggable="false" href="' + mHref(id) + '"' + (hidden ? ' tabindex="-1" aria-hidden="true"' : '') + '>' +
       '<span class="tk-r">' + (i + 1) + '.' + APP.logo(id, 'xs') + '</span><span class="tk-n">' + esc(APP.team(id).name) + '</span><span class="tk-s"><b>' + APP.pts(score(id).actual) + '</b>' +
       (isDone(score(id)) ? '' : ' (Proj: ' + APP.projPts(score(id).proj, score(id).actual) + APP.trend(score(id)) + ')') + '</span></a>').join('');
     APP.onScreen(APP.tickerStart);
@@ -2745,6 +2756,69 @@ window.LH_CONFIG = {"api":"","product":{"id":"leaguehub","name":"League Hub","sh
     if (games.length) html += APP.section('Matchups', 'Click matchup for further details') + '<div class="matches">' + games.map(matchCard).join('') + '</div>';
     else html += '<div class="card empty"><p><b>No matchups this week.</b></p></div>';
     return html;
+  };
+
+  // ---- Any week of the season (Past Weeks, and My Team's week picker), asked for when it's needed. A finished week
+  // never changes, so it's kept; any other is asked for again after a minute.
+  APP.state.weeks = APP.state.weeks || {};
+  APP.weekData = (w, team) => {
+    const k = w + ':' + (team || ''), have = APP.state.weeks[k];
+    if (have && have.d && !have.d.error && (have.d.final || Date.now() - have.at < 60000)) return have.d;
+    if (have && have.d && have.d.error) return have.d;
+    if (!have || !have.asking) {
+      APP.state.weeks[k] = Object.assign({}, have || {}, { asking: true });
+      APP.api('week', team ? { week: w, team } : { week: w })
+        .then(d => { APP.state.weeks[k] = { d, at: Date.now() }; Object.assign(APP.state.boot.players || {}, d.players || {}); APP.render(); })
+        .catch(e => { APP.state.weeks[k] = { d: { error: e.message }, at: Date.now() }; APP.render(); });
+    }
+    return (have && have.d) || null;
+  };
+  // Draws a page as if that week were the one on This Week: its lineups, scores, matchups and NFL games
+  APP.withWeek = (d, fn) => {
+    const b = APP.state.boot, outer = !APP.state.realBoot;
+    if (outer) APP.state.realBoot = b;
+    APP.state.boot = Object.assign({}, b, { scores: d.scores || {}, games: d.games || [], nfl: Object.assign({}, b.nfl, { games: d.nfl || {} }),
+      week: Object.assign({}, b.week, { shown: d.week, playoff: d.playoff, bestBall: d.bestBall }), players: Object.assign({}, b.players, d.players) });
+    try { return fn(); } finally { APP.state.boot = b; if (outer) APP.state.realBoot = null; }
+  };
+  // The week the page on screen shows (for a player card opened from it)
+  APP.inShownWeek = (fn) => {
+    const r = APP.route(), w = r.name === 'week' || r.name === 'wm' ? APP.state.pastWk : r.name === 'team' ? APP.state.teamWk : 0;
+    const d = w && (APP.state.weeks[w + ':'] || APP.state.weeks[w + ':' + APP.myTeam()] || {}).d;
+    return d && d.scores ? APP.withWeek(d, fn) : fn();
+  };
+  const finishedWeeks = () => Object.keys(APP.state.boot.results || {}).map(Number).filter(w => (APP.state.boot.finals || {})[w] || w < (APP.state.boot.week.current || 99)).sort((a, b) => a - b);
+  const loading = '<div class="loading"><span class="spin"></span>Loading the week…</div>';
+  const failed = (d) => '<div class="err">' + esc(d.error) + '</div><button class="btn" data-act="weekRetry">Try Again</button>';
+  APP.actions.weekRetry = () => { Object.keys(APP.state.weeks).forEach(k => { if (APP.state.weeks[k].d && APP.state.weeks[k].d.error) delete APP.state.weeks[k]; }); APP.render(); };
+  // ---- Past Weeks: a finished week's Top Scores and matchups, like This Week, marked Final
+  APP.views.week = (wArg) => {
+    const weeks = finishedWeeks(), s = APP.settings();
+    APP.state.pastWk = 0;
+    if (!weeks.length) return APP.title('Past Weeks') + '<div class="card empty"><p><b>No finished weeks yet.</b></p><p class="sub">Each week shows up here once it’s final.</p></div>';
+    const w = weeks.indexOf(Number(wArg)) > -1 ? Number(wArg) : weeks[weeks.length - 1], i = weeks.indexOf(w);
+    const nav = '<div class="wknav"><button type="button" class="wkstep" data-go="#week/' + (weeks[i - 1] || w) + '"' + (i ? '' : ' disabled') + ' aria-label="Earlier week">' + APP.icon('back') + '</button>' +
+      '<label class="wkpick past"><span class="wkv" aria-hidden="true">Week ' + w + '</span><select data-change="weekGo" aria-label="Week">' + weeks.slice().reverse().map(x => '<option value="' + x + '"' + (x === w ? ' selected' : '') + '>Week ' + x + '</option>').join('') + '</select></label>' +
+      '<button type="button" class="wkstep nx" data-go="#week/' + (weeks[i + 1] || w) + '"' + (i < weeks.length - 1 ? '' : ' disabled') + ' aria-label="Later week">' + APP.icon('back') + '</button><span class="wkfinal">Final</span></div>';
+    const head = APP.title('Week ' + w, w > s.schedule.regularWeeks ? 'Playoffs' : 'Regular Season') + nav;
+    const d = APP.weekData(w);
+    if (!d) return head + loading;
+    if (d.error) return head + failed(d);
+    APP.state.pastWk = w;
+    return head + APP.withWeek(d, () => {
+      const games = ordered(), ids = U.uniq([].concat(...games.map(g => [g.a, g.b])));
+      return (ids.length ? topScores(ids) : '') + (games.length ? APP.section('Matchups', 'Click matchup for further details') + '<div class="matches">' + games.map(matchCard).join('') + '</div>' : '<div class="card empty"><p><b>No matchups that week.</b></p></div>');
+    });
+  };
+  APP.actions.weekGo = (el) => APP.go('#week/' + el.value);
+  // A past week's matchup (or a team's lineup that week)
+  APP.views.wm = (wArg, a, bId) => {
+    const w = Number(wArg), d = APP.weekData(w);
+    APP.state.pastWk = 0;
+    if (!d) return APP.back('#week/' + w, 'Week ' + w) + loading;
+    if (d.error) return APP.back('#week/' + w, 'Week ' + w) + failed(d);
+    APP.state.pastWk = w;
+    return APP.withWeek(d, () => APP.views.m(a, bId));
   };
 
   // ---- Ticker motion: slides on its own and pauses while touched (phones) or while the mouse is over it (computers),
@@ -2852,7 +2926,9 @@ window.LH_CONFIG = {"api":"","product":{"id":"leaguehub","name":"League Hub","sh
     APP.PCARDS = [];
     const head = (id, sc, res, cls) => '<div class="mh-side ' + cls + ' ' + res + '"><div class="mh-top">' + APP.logo(id) + '<div class="mh-score">' + APP.pts(sc.actual) + '</div></div>' +
       '<div class="tn">' + esc(APP.team(id).name) + '</div><div class="mg">' + (esc([APP.team(id).manager, record(id)].filter(Boolean).join(' ')) || NBSP) + '</div><div class="note">' + noteHtml(sc, res) + '</div>' + (sc.manual ? '<div class="mg">Score entered by the commissioner</div>' : '') + '</div>';
-    let html = APP.back('#home', 'This Week') + '<div class="card mh" style="--mc:' + colorOf(g) + '">' + (gameLabel(g) ? '<div class="mh-k">' + esc(gameLabel(g)) + ' (Week ' + wk + ')</div>' : '') + '<div class="mh-grid">' + head(g.a, A, r[0], 'L') + head(g.b, B, r[1], 'R') + '</div>';
+    const past = APP.state.pastWk;
+    let html = (past ? APP.back('#week/' + past, 'Week ' + past) : APP.back('#home', 'This Week')) + '<div class="card mh" style="--mc:' + colorOf(g) + '">' +
+      (past ? '<div class="mh-k">' + esc((gameLabel(g) ? gameLabel(g) + ', ' : '') + 'Week ' + wk + ', Final') + '</div>' : gameLabel(g) ? '<div class="mh-k">' + esc(gameLabel(g)) + ' (Week ' + wk + ')</div>' : '') + '<div class="mh-grid">' + head(g.a, A, r[0], 'L') + head(g.b, B, r[1], 'R') + '</div>';
     if (APP.settings().display.winProb && (A.starters.length || B.starters.length)) {
       const pa = V.shownPct(APP.winProb(A, B), r[2]), fa = pa > 50 ? ' class="fav"' : '', fb = pa < 50 ? ' class="fav"' : '';
       html += '<div class="wpl">Win Probability</div><div class="wp"><b' + fa + '>' + pa + '%</b><div class="wpbar" role="img" aria-label="Win probability ' + pa + ' to ' + (100 - pa) + ' percent"><i' + fa + ' style="width:' + pa + '%"></i><i' + fb + ' style="width:' + (100 - pa) + '%"></i></div><b' + fb + '>' + (100 - pa) + '%</b></div>';
@@ -2927,11 +3003,11 @@ window.LH_CONFIG = {"api":"","product":{"id":"leaguehub","name":"League Hub","sh
   };
   let pcOpen = null;
   APP.openCard = (id, from) => {
-    const p = APP.findPlayer(id);
+    const p = APP.inShownWeek(() => APP.findPlayer(id));
     pcOpen = { id: Number(id), from: from || null };
     let el = document.getElementById('pcard');
     if (!el) { el = document.createElement('div'); el.id = 'pcard'; document.body.appendChild(el); }
-    el.innerHTML = cardHtml(p);
+    el.innerHTML = APP.inShownWeek(() => cardHtml(p));
     cardExtras(p);
     document.body.style.overflow = 'hidden';
     const box = el.querySelector('.pc'); if (box) box.focus({ preventScroll: true });
@@ -2943,7 +3019,7 @@ window.LH_CONFIG = {"api":"","product":{"id":"leaguehub","name":"League Hub","sh
     pcOpen = null;
   };
   // After new scores: the open card shows the same player's new numbers
-  APP.refreshCard = () => { if (pcOpen) { const el = document.getElementById('pcard'); if (el && el.innerHTML) { const box = el.querySelector('.pc'), y = box ? box.scrollTop : 0; el.innerHTML = cardHtml(APP.findPlayer(pcOpen.id)); const nb = el.querySelector('.pc'); if (nb) nb.scrollTop = y; } } };
+  APP.refreshCard = () => { if (pcOpen) { const el = document.getElementById('pcard'); if (el && el.innerHTML) { const box = el.querySelector('.pc'), y = box ? box.scrollTop : 0; el.innerHTML = APP.inShownWeek(() => cardHtml(APP.findPlayer(pcOpen.id))); const nb = el.querySelector('.pc'); if (nb) nb.scrollTop = y; } } };
   document.addEventListener('click', (e) => {
     if (e.target.closest('[data-pc-close]')) { APP.closeCard(); return; }
     const c = e.target.closest('[data-pc]');
@@ -2985,13 +3061,25 @@ window.LH_CONFIG = {"api":"","product":{"id":"leaguehub","name":"League Hub","sh
 (function () {
   const LH = window.LH, U = LH.util, APP = window.APP, S = LH.settings, esc = U.esc;
 
+  // My Team's week picker: the week on This Week by default; a finished week shows its final lineup, a later week
+  // the lineup you've set for it (it becomes your lineup when that week begins)
+  const nowWeek = () => { const b = APP.state.realBoot || APP.state.boot; return b.week.shown || b.week.current || 0; };
+  const planning = () => { const w = APP.state.teamWk; return w && w > nowWeek() && !APP.onEspn() ? w : 0; };
+  const planData = (team) => { const w = planning(); return w ? APP.weekData(w, team) : null; };
   const rosterRows = (team) => {
-    const b = APP.state.boot, sc = (b.scores || {})[team] || { starters: [], bench: [] };
+    const b = APP.state.boot, w = planning();
+    if (w) {
+      // a later week: everyone on the team now, in the spot set for that week (anyone added since: the bench)
+      const d = planData(team) || {}, plan = d.plan ? U.byKey(d.plan, 'id') : null;
+      return (b.rosters[team] || []).map(e => Object.assign({}, APP.player(e.id), { id: Number(e.id), slot: plan ? (plan[e.id] ? plan[e.id].slot : e.slot === 'IR' ? 'IR' : 'BN') : e.slot }));
+    }
+    const sc = (b.scores || {})[team] || { starters: [], bench: [] };
     const byId = {}; sc.starters.concat(sc.bench).forEach(p => { if (p && p.id) byId[p.id] = p; });
     return (b.rosters[team] || []).map(e => Object.assign({ slot: e.slot }, APP.player(e.id), byId[e.id] || {}, { id: Number(e.id), slot: e.slot }));
   };
   APP.rosterRows = rosterRows;
   const locked = (p) => {
+    if (planning()) return false;
     const b = APP.state.boot, s = APP.settings(), g = ((b.nfl || {}).games || {})[p.tm];
     if (s.lineup.lock === 'week') { const c = (b.week.cal || {})[b.week.current]; return !!c && Date.now() >= c.first; }
     return !!g && Date.now() >= g.at && b.week.shown === b.week.current;
@@ -3008,7 +3096,7 @@ window.LH_CONFIG = {"api":"","product":{"id":"leaguehub","name":"League Hub","sh
   // and the points over the projection
   const row = (p, slotKey, opts) => {
     opts = opts || {};
-    const k = slotKey || (p && p.slot), espn = APP.onEspn();
+    const k = slotKey || (p && p.slot), espn = APP.onEspn() || opts.ro;
     const pill = (lk) => espn ? '<span class="spot">' + esc(slotName(k)) + '</span>'
       : '<button type="button" class="spot' + (lk ? ' lk' : '') + (opts.on ? ' on' : '') + '" data-act="' + (opts.act || 'spotTap') + '" data-slot="' + esc(k) + '"' + (p ? ' data-id="' + p.id + '"' : '') + ' aria-label="' + esc(slotName(k)) + (p ? ': change ' + esc(p.n) + '’s spot' : ': fill this spot') + '">' + (lk ? APP.icon('lock', 'lock') : '') + esc(slotName(k)) + '</button>';
     if (!p) return '<div class="rrow empty">' + pill(false) + '<span class="phc"></span><div class="who"><div class="tn faint">Empty</div><div class="t2">' + (k === 'BN' ? 'An open bench spot' : 'Nobody in this spot') + '</div><div class="t3">–</div></div><div class="val"><b>–</b><small>&nbsp;</small></div></div>';
@@ -3017,7 +3105,34 @@ window.LH_CONFIG = {"api":"","product":{"id":"leaguehub","name":"League Hub","sh
       '<div class="rtap" data-act="' + (opts.pick ? 'sheetPick' : 'card') + '" data-id="' + p.id + '"' + (opts.pick ? ' data-slot="' + esc(k) + '"' : '') + ' role="button" tabindex="0" aria-label="' + esc(p.n) + (opts.pick ? ': move here' : ': player details') + '">' + APP.photo(p) +
       '<div class="who"><div class="tn"><span class="pnn">' + esc(APP.short(p.n, p.pos)) + '</span>' + APP.nflLogo(p.tm) + APP.injTag(p.inj) + '</div>' +
       '<div class="t2' + (g && g !== 'BYE' && g.s === 'in' ? ' on' : '') + '">' + (APP.gameLine(g) || '–') + '</div><div class="t3">' + (opts.why ? esc(opts.why) : stats || '–') + '</div></div>' +
-      '<div class="val"><b>' + (p.started ? APP.pts(p.a) : '–') + '</b><small>' + APP.projPts(APP.projNum(p), p.started ? p.a : null) + '</small></div></div></div>';
+      '<div class="val"><b>' + (p.started ? APP.pts(p.a) : '–') + '</b><small>' + (planning() ? '&nbsp;' : APP.projPts(APP.projNum(p), p.started ? p.a : null)) + '</small></div></div></div>';
+  };
+  // The picker: grey for a finished week, the league's color for this week, green for a week ahead
+  const weekPicker = (cur, w) => {
+    const b = APP.state.realBoot || APP.state.boot, s = APP.settings(), first = s.schedule.startWeek || 1, last = S.lastWeek(s), done = b.results || {};
+    const opts = [], label = (x) => 'Week ' + x + (x < cur ? ' (Final)' : x === cur ? '' : ' (Upcoming)');
+    for (let x = first; x <= last; x++) {
+      if (x < cur && done[x] == null) continue;
+      if (x > cur && (APP.onEspn() || b.week.current == null)) continue;
+      opts.push('<option value="' + x + '"' + (x === w ? ' selected' : '') + '>' + label(x) + '</option>');
+    }
+    if (opts.length < 2) return '';
+    // (the week shows in the pill; the list itself opens over it, so the pill is only as wide as its words)
+    return '<label class="wkpick ' + (w < cur ? 'past' : w > cur ? 'next' : 'now') + '"><span class="wkv" aria-hidden="true">' + label(w) + '</span><select data-change="teamWeek" aria-label="Week">' + opts.join('') + '</select></label>';
+  };
+  APP.actions.teamWeek = (el) => { const w = Number(el.value); APP.state.teamWk = w === nowWeek() ? 0 : w; APP.render(); };
+  const startersHead = (note, picker) => picker ? '<div class="sh shx"><div><h2>Starters</h2>' + (note ? '<p class="lede">' + esc(note) + '</p>' : '') + '</div>' + picker + '</div>' : APP.section('Starters', note);
+  // A finished week: the lineup and points as the week ended (nothing to change)
+  const pastWeek = (team, w, picker) => {
+    const d = APP.weekData(w);
+    if (!d) return startersHead('', picker) + '<div class="loading"><span class="spin"></span>Loading the week…</div>';
+    if (d.error) return startersHead('', picker) + '<div class="err">' + esc(d.error) + '</div><button class="btn" data-act="weekRetry">Try Again</button>';
+    return APP.withWeek(d, () => {
+      const sc = (d.scores || {})[team] || { starters: [], bench: [] };
+      const st = sc.starters.map(p => row(p && p.id ? p : null, p.slot, { ro: true })).join(''), bench = sc.bench.filter(p => p.slot !== 'IR').map(p => row(p, 'BN', { ro: true })).join('');
+      return startersHead('Final: ' + APP.pts(sc.actual) + ' points', picker) + '<div class="card list rlist">' + (st || '<div class="item two"><div class="faint">No lineup that week.</div><div></div></div>') + '</div>' +
+        APP.section('Bench') + '<div class="card list rlist">' + (bench || '<div class="item two"><div class="faint">Nobody on the bench.</div><div></div></div>') + '</div>';
+    });
   };
 
   APP.views.team = (pick) => {
@@ -3027,6 +3142,9 @@ window.LH_CONFIG = {"api":"","product":{"id":"leaguehub","name":"League Hub","sh
     if (!team) return APP.title('My Team') + '<div class="card empty"><p><b>You don’t have a team in this league yet.</b></p><p class="sub">Ask the commissioner to add you to one.</p></div>';
     const mine = me.teams && me.teams.length ? me.teams : (me.role === 'commish' ? b.teams.map(t => t.id) : []);
     const switcher = mine.length > 1 ? '<label class="field" style="margin:0 0 12px;max-width:340px"><span>Showing</span><select class="input" data-change="pickTeam">' + mine.map(id => '<option value="' + id + '"' + (id === team ? ' selected' : '') + '>' + esc(APP.team(id).name) + '</option>').join('') + '</select></label>' : '';
+    const cur = nowWeek();
+    if (APP.state.teamWk && (APP.state.teamWk === cur || (APP.state.teamWk > cur && (APP.onEspn() || b.week.current == null)))) APP.state.teamWk = 0;
+    const wSel = APP.state.teamWk || cur, picker = cur ? weekPicker(cur, wSel) : '', plan = planning();
     const roster = rosterRows(team);
     const starters = LH.lineup.ordered(s, roster.reduce((o, p) => { if (LH.lineup.isStarter(p.slot)) o[p.id] = p.slot; return o; }, {}));
     const byId = U.byKey(roster, 'id');
@@ -3036,28 +3154,36 @@ window.LH_CONFIG = {"api":"","product":{"id":"leaguehub","name":"League Hub","sh
     const info = APP.joinLine([t.manager, r && r.w + r.l + r.t ? r.w + '-' + r.l + (r.t ? '-' + r.t : '') + ', ' + APP.ordinal(r.rank) : '']);
     const claims = ((me || {}).claims || []).filter(c => c.team === team && c.status === 'pending');
     const head = '<div class="th th2">' + APP.logo(team, 'md') + '<div class="thn"><h1>' + esc(t.name) + '</h1>' + (info ? '<p class="lede">' + esc(info) + '</p>' : '') + '</div>' +
-      (b.week.shown ? '<div class="ths"><b>' + APP.pts(sc.actual) + '</b><small>' + (sc.final ? 'Final' : 'Proj. ' + APP.projPts(sc.proj, sc.actual) + (APP.trend ? APP.trend(sc) : '')) + '</small></div>' : '') + '</div>';
+      (b.week.shown && wSel === cur ? '<div class="ths"><b>' + APP.pts(sc.actual) + '</b><small>' + (sc.final ? 'Final' : 'Proj. ' + APP.projPts(sc.proj, sc.actual) + (APP.trend ? APP.trend(sc) : '')) + '</small></div>' : '') + '</div>';
     // Left: claims and waiver priority (small cards). Right: Set Best Lineup, and the switch to set it automatically.
     const claimsCard = '<a class="tile sm" href="#claims"><b>' + claims.length + '</b><small>Pending Claims</small></a>';
     const prioCard = b.faab ? '<div class="tile sm"><b>' + U.money(b.faab[team]) + '</b><small>Bidding Budget</small></div>' : '<div class="tile sm"><b>' + (prio ? prio + ' of ' + b.teams.length : '–') + '</b><small>Waiver Priority</small></div>';
     const best = bestBall ? '<span></span>' : '<button class="btn gold tbest" data-act="bestLineup">Set Best Lineup</button>';
     const auto = !bestBall && s.lineup.autoAllowed ? '<label class="tsw"><span>Set Automatically Every Week</span><input type="checkbox" class="sw" data-change="autoLineup"' + ((me.auto || {})[team] ? ' checked' : '') + ' aria-label="Set my best lineup automatically every week"></label>' : '<span></span>';
     const tiles = espn ? '' : '<div class="tgrid">' + claimsCard + best + prioCard + auto + '</div>';
-    const st = starters.map(x => row(x.id ? byId[x.id] : null, x.slot)).join('');
-    const bench = roster.filter(p => p.slot === 'BN').map(p => row(p, 'BN')).join('');
-    const irList = roster.filter(p => p.slot === 'IR');
-    const ir = irList.map(p => row(p, 'IR')).join('');
+    if (wSel < cur) return head + switcher + pastWeek(team, wSel, picker);
+    if (plan) {
+      const d = planData(team);
+      if (!d || d.error) return head + switcher + startersHead('', picker) + (d ? '<div class="err">' + esc(d.error) + '</div><button class="btn" data-act="weekRetry">Try Again</button>' : '<div class="loading"><span class="spin"></span>Loading the week…</div>');
+    }
+    const st = (plan ? (fn) => APP.withWeek(planData(team), fn) : (fn) => fn())(() => starters.map(x => row(x.id ? byId[x.id] : null, x.slot)).join('') + '\u0000' + roster.filter(p => p.slot === 'BN').map(p => row(p, 'BN')).join('') + '\u0000' + roster.filter(p => p.slot === 'IR').map(p => row(p, 'IR')).join('')).split('\u0000');
+    if (plan) return head + switcher + startersHead(S.bestBallWeek(s, plan) ? 'Your bench counts that week' : 'Tap a spot to plan ahead', picker) + '<div class="card list rlist">' + st[0] + '</div>' +
+      APP.section('Bench') + '<div class="card list rlist">' + (st[1] || '<div class="item two"><div class="faint">Nobody on the bench.</div><div></div></div>') + '</div>' +
+      (s.roster.slots.IR ? APP.section('IR') + '<div class="card list rlist">' + (st[2] || '<div class="item two"><div class="faint">Nobody on IR.</div><div></div></div>') + '</div>' : '');
+    const bench = st[1], ir = st[2];
     return head + switcher + tiles +
       (espn ? APP.espnNote('set your lineup') : bestBall ? '<div class="notice">Your bench counts this week, so there’s no lineup to set: your best possible lineup is what counts.</div>' : '') +
       (APP.byeSwapCard ? APP.byeSwapCard(team) : '') +
-      APP.section('Starters', espn || bestBall ? '' : 'Tap a spot to change your lineup') + '<div class="card list rlist">' + st + '</div>' + APP.section('Bench') + '<div class="card list rlist">' + (bench || '<div class="item two"><div class="faint">Nobody on the bench.</div><div></div></div>') + '</div>' +
+      startersHead(espn || bestBall ? '' : 'Tap a spot to change your lineup', picker) + '<div class="card list rlist">' + st[0] + '</div>' + APP.section('Bench') + '<div class="card list rlist">' + (bench || '<div class="item two"><div class="faint">Nobody on the bench.</div><div></div></div>') + '</div>' +
       (s.roster.slots.IR ? APP.section('IR') + '<div class="card list rlist">' + (ir || '<div class="item two"><div class="faint">Nobody on IR.</div><div></div></div>') + '</div>' : '') +
       (espn ? '' : '<div class="btns row4" style="margin-top:12px"><button class="btn" data-go="#players">Add a Player</button><button class="btn" data-act="dropPick">Drop a Player</button><button class="btn" data-go="#claims">My Claims</button><button class="btn" data-go="#trades">Trades</button></div>');
   };
   APP.actions.pickTeam = (el) => { APP.save('team', el.value); APP.render(); };
 
   // ---- Edit Lineup: tap a spot, and a sheet shows every move it can make
-  APP.actions.spotTap = (el) => {
+  // (a later week's sheet shows that week's games)
+  APP.actions.spotTap = (el) => { const d = planning() && planData(APP.myTeam()); return d && !d.error ? APP.withWeek(d, () => spotTap(el)) : spotTap(el); };
+  const spotTap = (el) => {
     const team = APP.myTeam(), roster = rosterRows(team), s = APP.settings();
     const id = Number(el.getAttribute('data-id')) || 0, slot = el.getAttribute('data-slot'), p = roster.filter(x => x.id === id)[0] || null;
     if (p && locked(p)) return APP.dialog('Edit Lineup', '<div class="card list rlist">' + row(p, p.slot, { on: true, act: 'noop', why: 'Locked' }) + '</div><p class="sheet-why">' + esc(lockWhy(p)) + '</p>', { cls: 'sheet', noFocus: true });
@@ -3106,6 +3232,11 @@ window.LH_CONFIG = {"api":"","product":{"id":"leaguehub","name":"League Hub","sh
     else if (other) next = roster.map(p => ({ id: p.id, slot: p.id === other.id ? sh.slot : p.slot }));
     else return;
     APP.closeDialog(); APP.state.sheet = null;
+    const w = planning();
+    if (w) {
+      const k = w + ':' + team, have = APP.state.weeks[k];
+      return APP.api('lineupPlan', { team, week: w, roster: next }).then(() => { if (have && have.d) have.d.plan = next; APP.toast('Week ' + w + ' lineup saved.'); APP.render(); }).catch(e => APP.toast(e.message));
+    }
     APP.run(null, 'lineup', { team, roster: next }, 'Lineup saved.').catch(() => APP.render());
   };
   APP.actions.bestLineup = (el) => APP.run(el, 'bestLineup', { team: APP.myTeam() }, 'Your best lineup is set.');
@@ -3475,7 +3606,7 @@ window.LH_CONFIG = {"api":"","product":{"id":"leaguehub","name":"League Hub","sh
       return { id: t.id, total: U.round(regular + playoffs, 2), regular, playoffs, running: live ? U.round(regular + playoffs + U.num(live.scores[t.id]), 2) : 0 };
     }).sort((x, y) => y.total - x.total || y.running - x.running);
     const top = list.length ? list[0].total : 0, paid = (s.money.enabled ? (s.money.payouts.points || []).filter(x => x > 0).length : 3) || 3;
-    let html = APP.title('Total Points', 'Every point from week 1 through the playoffs') + sub('points') + '<div class="card race-list">';
+    let html = APP.title('Total Points', 'Every point from week 1 through the playoffs') + sub('points') + '<div class="card race-list"><div class="pr-h ch"><span>#</span><span>Team</span><span>Points</span></div>';
     // the bars leave room for this week's points so far (the lighter part of each bar)
     const scale = list.reduce((m, t) => Math.max(m, t.total, t.running), 0);
     list.forEach((t, i) => {
@@ -3500,7 +3631,12 @@ window.LH_CONFIG = {"api":"","product":{"id":"leaguehub","name":"League Hub","sh
     }
     return html;
   };
-  APP.actions.ptToggle = (el, e) => { if (e && e.target.closest('summary')) { const o = APP.state.ptOpen; const id = el.getAttribute('data-id'); setTimeout(() => { o[id] = el.open; }, 0); } };
+  // A tap on a team opens its weekly scores (the app's click handler stops the browser's own toggle, so it's done here)
+  APP.actions.ptToggle = (el, e) => {
+    const sm = e && e.target.closest('summary');
+    if (!sm || sm.parentNode !== el) return;
+    el.open = !el.open; APP.state.ptOpen[el.getAttribute('data-id')] = el.open;
+  };
 
   // ---- Playoffs
   // The bracket: its own page (for links), and part of the Standings page once the playoffs start
@@ -3741,7 +3877,7 @@ window.LH_CONFIG = {"api":"","product":{"id":"leaguehub","name":"League Hub","sh
   APP.views.league = () => {
     if (!APP.visitor()) return APP.views.more();
     const b = APP.state.boot, s = APP.settings(), tabs = APP.visitorTabs().map(t => t[0]);
-    const items = [['#history', 'League History', 'Champions, past seasons, and the leaderboard'], ['#rules', 'League Rules', 'How the league works, and what every stat is worth'], ['#activity', 'Activity', 'Every pickup, drop, and trade'],
+    const items = [['#week', 'Past Weeks', 'Every finished week’s matchups and scores'], ['#history', 'League History', 'Champions, past seasons, and the leaderboard'], ['#rules', 'League Rules', 'How the league works, and what every stat is worth'], ['#activity', 'Activity', 'Every pickup, drop, and trade'],
       b.bracket ? ['#playoffs', 'Playoffs', 'The bracket'] : null, b.money && tabs.indexOf('money') < 0 ? ['#money', 'Money', 'Dues, fees, and winnings'] : null,
       b.draft && b.draft.status === 'live' ? ['#board', 'Draft Board', 'Every pick, live'] : null, ['#install', 'Put the App on Your Phone', 'It opens like any other app']].filter(Boolean);
     return APP.title('League', s.league.name) + '<div class="card list says">' + items.map(i => '<a class="item two" href="' + i[0] + '"><div><div class="tn">' + esc(i[1]) + '</div><div class="t2">' + esc(i[2]) + '</div></div>' + chev() + '</a>').join('') + '</div>';
@@ -3751,7 +3887,7 @@ window.LH_CONFIG = {"api":"","product":{"id":"leaguehub","name":"League Hub","sh
   APP.views.more = () => {
     const b = APP.state.boot, s = APP.settings(), espn = APP.onEspn(), me = APP.state.me || {}, u = me.unread || {};
     const n = (u.board || 0) + (u.dms || 0);
-    const items = [['#messages', 'Messages', n], espn ? null : ['#trades', 'Trades'], ['#draft', b.draft && b.draft.status === 'live' ? 'Draft (Live Now)' : 'Draft'],
+    const items = [['#messages', 'Messages', n], ['#week', 'Past Weeks'], espn ? null : ['#trades', 'Trades'], ['#draft', b.draft && b.draft.status === 'live' ? 'Draft (Live Now)' : 'Draft'],
       s.keepers.max ? ['#keepers', 'Keepers'] : null, ['#activity', 'Activity'], b.money ? ['#money', 'Money'] : null, ['#history', 'League History'], ['#rules', 'League Rules'],
       ['#settings', 'My Settings'], ['#install', 'Put the App on Your Phone'], APP.isCommish() ? ['#commish', 'Commissioner Tools'] : null].filter(Boolean);
     return APP.title('More') + '<div class="card list">' + items.map(i => '<a class="item two" href="' + i[0] + '"><div class="tn">' + esc(i[1]) + (i[2] ? '<span class="dot">' + i[2] + '</span>' : '') + '</div>' + APP.icon('chev', 'go') + '</a>').join('') + '</div>' +

@@ -114,6 +114,32 @@ const check = async (label, fn) => { try { await fn(); console.log('ok  ' + labe
     await page.locator('#main [data-act="moveTo"]').first().click(); await page.waitForTimeout(1500); await settle(page);
     await shot(page, '23-moved');
   });
+  await check('Past Weeks, My Team’s week picker, and Total Points opening a team’s weeks', async () => {
+    // last week, as if it had been played and saved
+    LH.store.locked(() => { const league = LH.league.load(), st = LH.league.state(), sd = LH.league.seasonDoc(), clk = LH.league.clock(league, Date.now()); LH.league.finalize(league, st, sd, clk, clk.current - 1, true); LH.store.put('season', sd); });
+    LH.api.changed(); await page.evaluate(() => APP.refresh()); await settle(page);
+    await visit(page, '#more', 'more'); assert.ok(await page.$('#main a[href="#week"]'), 'More has Past Weeks');
+    await visit(page, '#week', '24-past-week');
+    assert.strictEqual(await page.locator('#main a.match').count(), 6); assert.ok(await page.$('#main .wkfinal'), 'marked Final');
+    await page.click('#main a.match'); await settle(page); await page.waitForSelector('#main .mh-k', { timeout: 10000 });
+    assert.match(await page.evaluate(() => location.hash), /^#wm\/\d+\//); assert.match(await page.textContent('#main .mh-k'), /Final/);
+    await shot(page, '25-past-matchup');
+    await visit(page, '#team', 'team'); assert.ok(await page.$('#main .wkpick.now'), 'the picker shows this week');
+    const cur = await page.evaluate(() => APP.state.boot.week.shown);
+    await page.selectOption('#main .wkpick select', String(cur - 1)); await page.waitForTimeout(300); await settle(page);
+    await page.waitForSelector('#main .wkpick.past', { timeout: 10000 }); assert.ok(!(await page.$('#main button.spot')), 'a finished week can’t be changed');
+    await shot(page, '26-team-past');
+    const next = await page.evaluate(() => [].slice.call(document.querySelectorAll('#main .wkpick option')).map(o => Number(o.value)).filter(w => w > APP.state.boot.week.shown)[0]);
+    if (next) {
+      await page.selectOption('#main .wkpick select', String(next)); await page.waitForTimeout(300); await settle(page);
+      await page.waitForSelector('#main .wkpick.next', { timeout: 10000 }); assert.ok(await page.$('#main button.spot'), 'a later week can be set');
+      await shot(page, '27-team-next');
+    }
+    await page.selectOption('#main .wkpick select', String(cur)); await page.waitForTimeout(300);
+    await visit(page, '#points', 'points'); await page.click('#main .pr-d summary');
+    assert.strictEqual(await page.locator('#main .pr-d[open]').count(), 1, 'a tap opens the team’s weeks'); assert.ok(await page.isVisible('#main .pr-d[open] .wkl'));
+    assert.ok(await page.$('#main .race-list .pr-h'), 'column headings');
+  });
   await check('players: search and the add dialog', async () => {
     await visit(page, '#players', 'players');
     await page.waitForSelector('#main [data-act="addStart"]', { timeout: 60000 });

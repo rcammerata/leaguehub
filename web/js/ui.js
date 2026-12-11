@@ -243,7 +243,8 @@
     if (!tm || tm === 'FA') return null;
     const g = games[tm];
     if (!g) return 'BYE';
-    return { o: (g.home ? 'vs ' : '@') + g.opp, t: U.when(g.at), s: g.s, d: g.s === 'post' && !g.d ? 'Final' : g.d, sc: g.sc };
+    // (a game the NFL hasn't given a time yet: its day, then TBD)
+    return { o: (g.home ? 'vs ' : '@') + g.opp, t: g.tbd ? U.when(g.at).replace(/,?\s*\d{1,2}:\d\d\s*[AP]M$/, '') + ' TBD' : U.when(g.at), s: g.s, d: g.s === 'post' && !g.d ? 'Final' : g.d, sc: g.sc };
   };
   const units = (list, sep) => list.filter(Boolean).map(u => '<span class="nw">' + esc(u) + '</span>').join(sep);
   // "Sun 1:00 PM @JAX" before the game, "17-24 Q3 4:12 @JAX" during it, "17-24 Final @JAX" after it (his team's

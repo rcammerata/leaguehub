@@ -22,6 +22,8 @@
   const NBSP = ' ';
 
   const score = (id) => (APP.state.boot.scores || {})[id] || { actual: 0, proj: 0, starters: [], bench: [] };
+  // A matchup's link: this week's, or (on a past week's page) that week's
+  const mHref = (a, b) => (APP.state.pastWk ? '#wm/' + APP.state.pastWk + '/' : '#m/') + esc(a) + (b ? '/' + esc(b) : '');
   // A team is final once every starter's game is over (or the week has been closed)
   const isDone = (sc) => !!sc.final || !!sc.done;
   APP.scoreOf = score;
@@ -52,7 +54,7 @@
   };
   const matchCard = (g) => {
     const A = score(g.a), B = score(g.b), r = results(A, B), k = gameLabel(g);
-    return '<a class="card match" href="#m/' + esc(g.a) + '/' + esc(g.b) + '" style="--mc:' + colorOf(g) + '" aria-label="Matchup details for ' + esc(APP.team(g.a).name + ' vs ' + APP.team(g.b).name) + '">' +
+    return '<a class="card match" href="' + mHref(g.a, g.b) + '" style="--mc:' + colorOf(g) + '" aria-label="Matchup details for ' + esc(APP.team(g.a).name + ' vs ' + APP.team(g.b).name) + '">' +
       (k ? '<div class="mk">' + esc(k) + '</div>' : '') + sideRow(g.a, A, r[0]) + '<div class="vs"></div>' + sideRow(g.b, B, r[1]) + '</a>';
   };
   // When a list's longest name doesn't fit, every name in that list gets narrower letters (then smaller ones)
@@ -102,7 +104,7 @@
   const topScores = (ids) => {
     const all = ids.every(id => isDone(score(id)));
     const order = ids.slice().sort((x, y) => all ? score(y).actual - score(x).actual : score(y).proj - score(x).proj);
-    const copy = (hidden) => order.map((id, i) => '<a class="tk" draggable="false" href="#m/' + esc(id) + '"' + (hidden ? ' tabindex="-1" aria-hidden="true"' : '') + '>' +
+    const copy = (hidden) => order.map((id, i) => '<a class="tk" draggable="false" href="' + mHref(id) + '"' + (hidden ? ' tabindex="-1" aria-hidden="true"' : '') + '>' +
       '<span class="tk-r">' + (i + 1) + '.' + APP.logo(id, 'xs') + '</span><span class="tk-n">' + esc(APP.team(id).name) + '</span><span class="tk-s"><b>' + APP.pts(score(id).actual) + '</b>' +
       (isDone(score(id)) ? '' : ' (Proj: ' + APP.projPts(score(id).proj, score(id).actual) + APP.trend(score(id)) + ')') + '</span></a>').join('');
     APP.onScreen(APP.tickerStart);
@@ -130,6 +132,69 @@
     if (games.length) html += APP.section('Matchups', 'Click matchup for further details') + '<div class="matches">' + games.map(matchCard).join('') + '</div>';
     else html += '<div class="card empty"><p><b>No matchups this week.</b></p></div>';
     return html;
+  };
+
+  // ---- Any week of the season (Past Weeks, and My Team's week picker), asked for when it's needed. A finished week
+  // never changes, so it's kept; any other is asked for again after a minute.
+  APP.state.weeks = APP.state.weeks || {};
+  APP.weekData = (w, team) => {
+    const k = w + ':' + (team || ''), have = APP.state.weeks[k];
+    if (have && have.d && !have.d.error && (have.d.final || Date.now() - have.at < 60000)) return have.d;
+    if (have && have.d && have.d.error) return have.d;
+    if (!have || !have.asking) {
+      APP.state.weeks[k] = Object.assign({}, have || {}, { asking: true });
+      APP.api('week', team ? { week: w, team } : { week: w })
+        .then(d => { APP.state.weeks[k] = { d, at: Date.now() }; Object.assign(APP.state.boot.players || {}, d.players || {}); APP.render(); })
+        .catch(e => { APP.state.weeks[k] = { d: { error: e.message }, at: Date.now() }; APP.render(); });
+    }
+    return (have && have.d) || null;
+  };
+  // Draws a page as if that week were the one on This Week: its lineups, scores, matchups and NFL games
+  APP.withWeek = (d, fn) => {
+    const b = APP.state.boot, outer = !APP.state.realBoot;
+    if (outer) APP.state.realBoot = b;
+    APP.state.boot = Object.assign({}, b, { scores: d.scores || {}, games: d.games || [], nfl: Object.assign({}, b.nfl, { games: d.nfl || {} }),
+      week: Object.assign({}, b.week, { shown: d.week, playoff: d.playoff, bestBall: d.bestBall }), players: Object.assign({}, b.players, d.players) });
+    try { return fn(); } finally { APP.state.boot = b; if (outer) APP.state.realBoot = null; }
+  };
+  // The week the page on screen shows (for a player card opened from it)
+  APP.inShownWeek = (fn) => {
+    const r = APP.route(), w = r.name === 'week' || r.name === 'wm' ? APP.state.pastWk : r.name === 'team' ? APP.state.teamWk : 0;
+    const d = w && (APP.state.weeks[w + ':'] || APP.state.weeks[w + ':' + APP.myTeam()] || {}).d;
+    return d && d.scores ? APP.withWeek(d, fn) : fn();
+  };
+  const finishedWeeks = () => Object.keys(APP.state.boot.results || {}).map(Number).filter(w => (APP.state.boot.finals || {})[w] || w < (APP.state.boot.week.current || 99)).sort((a, b) => a - b);
+  const loading = '<div class="loading"><span class="spin"></span>Loading the week…</div>';
+  const failed = (d) => '<div class="err">' + esc(d.error) + '</div><button class="btn" data-act="weekRetry">Try Again</button>';
+  APP.actions.weekRetry = () => { Object.keys(APP.state.weeks).forEach(k => { if (APP.state.weeks[k].d && APP.state.weeks[k].d.error) delete APP.state.weeks[k]; }); APP.render(); };
+  // ---- Past Weeks: a finished week's Top Scores and matchups, like This Week, marked Final
+  APP.views.week = (wArg) => {
+    const weeks = finishedWeeks(), s = APP.settings();
+    APP.state.pastWk = 0;
+    if (!weeks.length) return APP.title('Past Weeks') + '<div class="card empty"><p><b>No finished weeks yet.</b></p><p class="sub">Each week shows up here once it’s final.</p></div>';
+    const w = weeks.indexOf(Number(wArg)) > -1 ? Number(wArg) : weeks[weeks.length - 1], i = weeks.indexOf(w);
+    const nav = '<div class="wknav"><button type="button" class="wkstep" data-go="#week/' + (weeks[i - 1] || w) + '"' + (i ? '' : ' disabled') + ' aria-label="Earlier week">' + APP.icon('back') + '</button>' +
+      '<label class="wkpick past"><span class="wkv" aria-hidden="true">Week ' + w + '</span><select data-change="weekGo" aria-label="Week">' + weeks.slice().reverse().map(x => '<option value="' + x + '"' + (x === w ? ' selected' : '') + '>Week ' + x + '</option>').join('') + '</select></label>' +
+      '<button type="button" class="wkstep nx" data-go="#week/' + (weeks[i + 1] || w) + '"' + (i < weeks.length - 1 ? '' : ' disabled') + ' aria-label="Later week">' + APP.icon('back') + '</button><span class="wkfinal">Final</span></div>';
+    const head = APP.title('Week ' + w, w > s.schedule.regularWeeks ? 'Playoffs' : 'Regular Season') + nav;
+    const d = APP.weekData(w);
+    if (!d) return head + loading;
+    if (d.error) return head + failed(d);
+    APP.state.pastWk = w;
+    return head + APP.withWeek(d, () => {
+      const games = ordered(), ids = U.uniq([].concat(...games.map(g => [g.a, g.b])));
+      return (ids.length ? topScores(ids) : '') + (games.length ? APP.section('Matchups', 'Click matchup for further details') + '<div class="matches">' + games.map(matchCard).join('') + '</div>' : '<div class="card empty"><p><b>No matchups that week.</b></p></div>');
+    });
+  };
+  APP.actions.weekGo = (el) => APP.go('#week/' + el.value);
+  // A past week's matchup (or a team's lineup that week)
+  APP.views.wm = (wArg, a, bId) => {
+    const w = Number(wArg), d = APP.weekData(w);
+    APP.state.pastWk = 0;
+    if (!d) return APP.back('#week/' + w, 'Week ' + w) + loading;
+    if (d.error) return APP.back('#week/' + w, 'Week ' + w) + failed(d);
+    APP.state.pastWk = w;
+    return APP.withWeek(d, () => APP.views.m(a, bId));
   };
 
   // ---- Ticker motion: slides on its own and pauses while touched (phones) or while the mouse is over it (computers),
@@ -237,7 +302,9 @@
     APP.PCARDS = [];
     const head = (id, sc, res, cls) => '<div class="mh-side ' + cls + ' ' + res + '"><div class="mh-top">' + APP.logo(id) + '<div class="mh-score">' + APP.pts(sc.actual) + '</div></div>' +
       '<div class="tn">' + esc(APP.team(id).name) + '</div><div class="mg">' + (esc([APP.team(id).manager, record(id)].filter(Boolean).join(' ')) || NBSP) + '</div><div class="note">' + noteHtml(sc, res) + '</div>' + (sc.manual ? '<div class="mg">Score entered by the commissioner</div>' : '') + '</div>';
-    let html = APP.back('#home', 'This Week') + '<div class="card mh" style="--mc:' + colorOf(g) + '">' + (gameLabel(g) ? '<div class="mh-k">' + esc(gameLabel(g)) + ' (Week ' + wk + ')</div>' : '') + '<div class="mh-grid">' + head(g.a, A, r[0], 'L') + head(g.b, B, r[1], 'R') + '</div>';
+    const past = APP.state.pastWk;
+    let html = (past ? APP.back('#week/' + past, 'Week ' + past) : APP.back('#home', 'This Week')) + '<div class="card mh" style="--mc:' + colorOf(g) + '">' +
+      (past ? '<div class="mh-k">' + esc((gameLabel(g) ? gameLabel(g) + ', ' : '') + 'Week ' + wk + ', Final') + '</div>' : gameLabel(g) ? '<div class="mh-k">' + esc(gameLabel(g)) + ' (Week ' + wk + ')</div>' : '') + '<div class="mh-grid">' + head(g.a, A, r[0], 'L') + head(g.b, B, r[1], 'R') + '</div>';
     if (APP.settings().display.winProb && (A.starters.length || B.starters.length)) {
       const pa = V.shownPct(APP.winProb(A, B), r[2]), fa = pa > 50 ? ' class="fav"' : '', fb = pa < 50 ? ' class="fav"' : '';
       html += '<div class="wpl">Win Probability</div><div class="wp"><b' + fa + '>' + pa + '%</b><div class="wpbar" role="img" aria-label="Win probability ' + pa + ' to ' + (100 - pa) + ' percent"><i' + fa + ' style="width:' + pa + '%"></i><i' + fb + ' style="width:' + (100 - pa) + '%"></i></div><b' + fb + '>' + (100 - pa) + '%</b></div>';
@@ -312,11 +379,11 @@
   };
   let pcOpen = null;
   APP.openCard = (id, from) => {
-    const p = APP.findPlayer(id);
+    const p = APP.inShownWeek(() => APP.findPlayer(id));
     pcOpen = { id: Number(id), from: from || null };
     let el = document.getElementById('pcard');
     if (!el) { el = document.createElement('div'); el.id = 'pcard'; document.body.appendChild(el); }
-    el.innerHTML = cardHtml(p);
+    el.innerHTML = APP.inShownWeek(() => cardHtml(p));
     cardExtras(p);
     document.body.style.overflow = 'hidden';
     const box = el.querySelector('.pc'); if (box) box.focus({ preventScroll: true });
@@ -328,7 +395,7 @@
     pcOpen = null;
   };
   // After new scores: the open card shows the same player's new numbers
-  APP.refreshCard = () => { if (pcOpen) { const el = document.getElementById('pcard'); if (el && el.innerHTML) { const box = el.querySelector('.pc'), y = box ? box.scrollTop : 0; el.innerHTML = cardHtml(APP.findPlayer(pcOpen.id)); const nb = el.querySelector('.pc'); if (nb) nb.scrollTop = y; } } };
+  APP.refreshCard = () => { if (pcOpen) { const el = document.getElementById('pcard'); if (el && el.innerHTML) { const box = el.querySelector('.pc'), y = box ? box.scrollTop : 0; el.innerHTML = APP.inShownWeek(() => cardHtml(APP.findPlayer(pcOpen.id))); const nb = el.querySelector('.pc'); if (nb) nb.scrollTop = y; } } };
   document.addEventListener('click', (e) => {
     if (e.target.closest('[data-pc-close]')) { APP.closeCard(); return; }
     const c = e.target.closest('[data-pc]');

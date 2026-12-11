@@ -258,6 +258,18 @@
 
   API.HANDLERS = {
     boot: (req) => API.closed(req) ? API.privateBoot() : JSON.parse(API.bootCached()),
+    // Any week's matchups, lineups and scores (Past Weeks, My Team's week picker), plus your own lineup set ahead for
+    // a later week (req.team)
+    week: (req) => {
+      if (API.closed(req)) me(req);
+      const out = G.week(req.week);
+      if (req.team && req.t && !out.scores[req.team]) {
+        const u = A.who(req.t), league = G.load();
+        // (only the team's own managers and the commissioner see it)
+        if (u && (u.role === 'commish' || (u.teams || []).indexOf(req.team) > -1) && league.teams.some(t => t.id === req.team)) out.plan = ((G.state().plans || {})[out.week] || {})[req.team] || null;
+      }
+      return out;
+    },
 
     // ---- Signing in
     login: (req) => { const s = A.login(req.login, req.password); return { token: s.token, me: meOut(A.who(s.token)) }; },
@@ -317,6 +329,16 @@
       L.check(s, st.rosters[team], next, ctx.info, ctx.locked, ctx.lockWhy);
       const old = U.byKey(st.rosters[team], 'id');
       st.rosters[team] = next.map(e => Object.assign({}, old[e.id], { slot: e.slot }));
+      return {};
+    }),
+    // A lineup for a later week (My Team's week picker): kept until that week begins, then it becomes the lineup
+    lineupPlan: (req) => change((league, st, sd, clk) => {
+      const u = me(req), team = myTeam(u, req.team, league), s = league.settings, w = Number(req.week);
+      if (!w || clk.current == null || w <= clk.current || w > S.lastWeek(s)) fail('Pick a week that hasn’t started yet.');
+      if (S.bestBallWeek(s, w)) fail('Lineups set themselves that week: your best possible lineup counts.');
+      const ctx = G.ctx(league, st, clk, u.id), next = (req.roster || []).map(e => ({ id: Number(e.id), slot: String(e.slot) }));
+      L.check(s, st.rosters[team], next, ctx.info, () => false);
+      st.plans = st.plans || {}; (st.plans[w] = st.plans[w] || {})[team] = next;
       return {};
     }),
     autoLineup: (req) => change((league, st, sd, clk) => {

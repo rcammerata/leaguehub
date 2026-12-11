@@ -40,8 +40,15 @@
   APP.send = (req) => {
     if (APP.demo) return APP.demoAnswer(req);
     if (APP.selfHosted) return new Promise((resolve, reject) => google.script.run.withSuccessHandler(t => { try { resolve(JSON.parse(t)); } catch (e) { reject(offline()); } }).withFailureHandler(() => reject(offline())).lhApi(JSON.stringify(req)));
-    return fetch(APP.apiUrl(), { method: 'POST', redirect: 'follow', headers: { 'Content-Type': 'text/plain;charset=utf-8' }, body: JSON.stringify(req) }).then(r => r.json(), () => { throw offline(); });
+    // A phone often drops the first request after the app comes back on screen (or while it offers to save a
+    // password), so a request that never got through is tried again a second later. Signing in and reading are always
+    // safe to repeat; anything else only when it failed right away (Google never saw it).
+    const post = () => fetch(APP.apiUrl(), { method: 'POST', redirect: 'follow', headers: { 'Content-Type': 'text/plain;charset=utf-8' }, body: JSON.stringify(req) });
+    const t0 = Date.now(), again = RETRY[req.a] || /^(get|list|me|boot)/.test(req.a || '');
+    return post().catch(e => (again || Date.now() - t0 < 3000) ? new Promise(r => setTimeout(r, 1000)).then(post) : Promise.reject(e))
+      .then(r => r.json(), () => { throw offline(); });
   };
+  const RETRY = { login: 1, me: 1, boot: 1, invitedTeam: 1, setupCheck: 1 };
   APP.api = (a, body) => {
     if (!APP.apiUrl()) return Promise.reject(new Error('This app isn’t connected to a league yet.'));
     return APP.send(Object.assign({ a, t: APP.state.token }, APP.boardKey() ? { k: APP.boardKey() } : {}, body || {}))
@@ -187,11 +194,11 @@
   const TABS = [['home', 'This Week', 'week'], ['team', 'My Team', 'team'], ['players', 'Players', 'players'], ['standings', 'Standings', 'standings'], ['more', 'More', 'more']];
   const DESK = [['home', 'This Week'], ['team', 'My Team'], ['players', 'Players'], ['standings', 'Standings'], ['messages', 'Messages'], ['more', 'More']];
   const OPEN = { login: 1, join: 1, forgot: 1, setup: 1, connect: 1, install: 1, board: 1 };
-  APP.MORE = ['more', 'trades', 'draft', 'activity', 'money', 'settings', 'commish', 'install', 'history', 'rules', 'keepers', 'league'];
+  APP.MORE = ['more', 'week', 'wm', 'trades', 'draft', 'activity', 'money', 'settings', 'commish', 'install', 'history', 'rules', 'keepers', 'league'];
   const SECTION = { m: 'home', teamview: 'standings', points: 'standings', playoffs: 'standings', claims: 'team' };
   // The public page: anyone not signed in sees these pages (when the league's public page is on), with their own tabs
   // and a Sign In prompt. An edition can give them its own tabs (publicTabs in its products file).
-  const PUBLIC = { home: 1, m: 1, standings: 1, points: 1, playoffs: 1, teamview: 1, money: 1, history: 1, rules: 1, activity: 1, league: 1 };
+  const PUBLIC = { home: 1, m: 1, week: 1, wm: 1, standings: 1, points: 1, playoffs: 1, teamview: 1, money: 1, history: 1, rules: 1, activity: 1, league: 1 };
   APP.publicOn = () => { const b = APP.state.boot; return !!(b && !b.setup && !b.private && U.deepGet(b, 'settings.league.public') !== false); };
   APP.visitor = () => !APP.state.token && APP.publicOn();
   APP.visitorTabs = () => {
@@ -202,7 +209,7 @@
   const visitorSection = (name) => {
     const tabs = APP.visitorTabs().map(t => t[0]);
     if (tabs.indexOf(name) > -1) return name;
-    return { m: 'home', teamview: 'standings', playoffs: 'standings', points: 'standings', money: 'league', history: 'league', rules: 'league', activity: 'league' }[name] || name;
+    return { m: 'home', teamview: 'standings', playoffs: 'standings', points: 'standings', week: 'league', wm: 'league', money: 'league', history: 'league', rules: 'league', activity: 'league' }[name] || name;
   };
   APP.route = () => { const h = location.hash.replace(/^#/, ''); const parts = h.split('/'); return { name: parts[0] || 'home', args: parts.slice(1).map(decodeURIComponent) }; };
   APP.go = (hash) => { if (location.hash === hash) APP.render(); else location.hash = hash; };
@@ -259,7 +266,7 @@
     if (b && b.backup && b.backup.on && !b.backup.app && !APP.isCommish() && !OPEN[r.name]) return show(APP.views.backupNote());
     const view = APP.views[r.name] || APP.views.home;
     let html;
-    APP.state.title = '';
+    APP.state.title = ''; APP.state.pastWk = 0;
     APP.state.cta = APP.visitor() && !!PUBLIC[r.name];
     try { html = view.apply(null, r.args); } catch (e) { console.error(e); html = '<div class="err">This page had a problem: ' + U.esc(e.message) + '</div>'; }
     // (a page that starts with a back link instead, like a matchup or a team: the Sign In goes beside that link)
@@ -358,7 +365,8 @@
       if (req.pos) list = list.filter(p => p.pos === req.pos);
       if (req.q) list = list.filter(p => p.n.toLowerCase().indexOf(String(req.q).toLowerCase()) > -1);
       if (req.show !== 'all') list = list.filter(p => p.status === 'free' || p.status === 'waivers');
-      return ok({ players: list.slice(0, 100) });
+      list = list.slice().sort((x, y) => (U.num(y.proj) - U.num(x.proj)) || (U.num(y.own) - U.num(x.own)));
+      return ok({ players: list.slice(0, 80) });
     }
     if (a === 'logout') return ok({});
     if (A[a]) return ok(A[a]);
