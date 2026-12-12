@@ -14,6 +14,13 @@ const fetch = (url, o) => {
     const ok = /espn_s2=/.test(((o || {}).headers || {}).Cookie || '');
     return { getResponseCode: () => ok ? 200 : 401, getContentText: () => '', getHeaders: () => ({ 'Content-Type': 'image/png' }), getContent: () => [...png].map(b => (b > 127 ? b - 256 : b)), getBlob: () => ({ getContentType: () => 'image/png' }) };
   }
+  // past seasons: 2017 from ESPN's league history (a list), 2025 the usual way
+  const past = /leagueHistory\/777\?seasonId=(\d+)/.exec(url) || (/seasons\/(\d+)\/segments\/0\/leagues\/777\?view=mTeam$/.exec(url));
+  if (past && Number(past[1]) < season) {
+    const yr = Number(past[1]), body = { members: [{ id: '{A}', firstName: 'Pat', lastName: 'Smith' }, { id: '{B}', firstName: 'Lee', lastName: 'Jones' }, { id: '{C}', firstName: 'Kim', lastName: 'Park' }],
+      teams: [1, 2, 3, 4].map(i => ({ id: i, location: 'Old', nickname: 'Team ' + i + ' ' + yr, owners: [['{A}', '{B}', '{C}', '{A}'][i - 1]], rankCalculatedFinal: [2, 1, 3, 4][i - 1], record: { overall: { pointsFor: [1500, 1400, 1650, 1200][i - 1] } } })) };
+    return { getResponseCode: () => 200, getContentText: () => JSON.stringify(yr < 2018 ? [body] : body) };
+  }
   if (/\/leagues\/777\b/.test(url)) {
     sawCookie = ((o || {}).headers || {}).Cookie || '';
     if (!sawCookie) return { getResponseCode: () => 401, getContentText: () => '{}' };
@@ -44,7 +51,7 @@ const teams = Array.from({ length: 12 }, (_, i) => {
 });
 const schedule = []; for (let w = 1; w <= 14; w++) for (let k = 0; k < 6; k++) schedule.push({ matchupPeriodId: w, home: { teamId: k + 1, totalPoints: 100 + k + w / 10 }, away: { teamId: 12 - k, totalPoints: 90 + k }, winner: w < 12 ? 'HOME' : 'UNDECIDED' });
 fake = {
-  status: { currentMatchupPeriod: 12 },
+  status: { currentMatchupPeriod: 12, previousSeasons: [2017, 2025] },
   settings: { name: 'Sample League', rosterSettings: { lineupSlotCounts: { 0: 1, 2: 2, 4: 2, 6: 1, 23: 1, 16: 1, 17: 1, 20: 2 }, positionLimits: {} },
     scoringSettings: { scoringItems: [{ statId: 4, points: 4 }, { statId: 8, points: 1 }, { statId: 20, points: -2 }, { statId: 24, points: 0.1 }, { statId: 25, points: 6 }, { statId: 42, points: 0.1 }, { statId: 43, points: 6 }, { statId: 53, points: 1, pointsOverrides: { 6: 1.5 } }, { statId: 99, points: 0, pointsOverrides: { 16: 2 } }, { statId: 95, points: 0, pointsOverrides: { 16: 2 } }, { statId: 128, points: 0, pointsOverrides: { 16: 12 } }] },
     scheduleSettings: { matchupPeriodCount: 14, playoffTeamCount: 6, playoffMatchupPeriodLength: 1, divisions: [{ id: 0, name: 'East' }, { id: 1, name: 'West' }] },
@@ -75,6 +82,14 @@ check('import: settings, teams, divisions, schedule, results and rosters', () =>
   assert.strictEqual(st.rosters.t3.length, 11); assert.strictEqual(st.rosters.t3.filter(e => e.slot === 'BN').length, 2);
   assert.ok(!st.rosters.t11 || L.teams.some(t => t.id === 't11'));
   assert.strictEqual(st.order.length, 12);
+});
+check('import: past seasons go into League History (champion, runner-up, third, and the top three in points)', () => {
+  const h = LH.league.load().history || [];
+  const y25 = h.filter(x => x.season === 2025)[0], y17 = h.filter(x => x.season === 2017)[0];
+  assert.ok(y25 && y17, 'both past seasons, including one only in ESPN’s league history');
+  assert.deepStrictEqual(y25.champion.map(c => c.team), ['Old Team 2 2025', 'Old Team 1 2025', 'Old Team 3 2025']);
+  assert.strictEqual(y25.champion[0].manager, 'Lee J.'); assert.strictEqual(y25.points[0].team, 'Old Team 3 2025'); assert.strictEqual(y25.points[0].points, 1650);
+  assert.strictEqual(y25.teams, 4);
 });
 check('keepers: this season’s keepers from ESPN’s draft, each by the round he went in last season’s draft (or kept then)', () => {
   const k = LH.espnKeepers(LH.league.load());
@@ -109,7 +124,9 @@ check('the app loads after an import', () => { LH.api.changed(); const b = JSON.
 
 // ---- The mirror: copy a pickup, a drop-and-add, a trade and a lineup change from "ESPN"
 check('mirror: copies moves and lineups, and logs them', () => {
-  call('mirror', { t: T, on: true });
+  // (an edition without the trial run refuses turning it on; the copying itself is still tested, turned on directly)
+  if ((LH.PRODUCT || {}).espnTrial) call('mirror', { t: T, on: true });
+  else { assert.throws(() => call('mirror', { t: T, on: true }), /Import your league from ESPN instead/); LH.store.locked(() => { const l = LH.league.load(); l.settings.data.mirror = true; LH.store.put('league', l); }); }
   const st0 = LH.league.state();
   const freeRB = byPos.RB.shift(), t2 = teams[1].roster.entries, t3 = teams[2].roster.entries, t4 = teams[3].roster.entries;
   const dropped = t2[9].playerId; t2[9] = { playerId: freeRB, lineupSlotId: 20 };                     // team 2 drops a bench RB, adds a free agent

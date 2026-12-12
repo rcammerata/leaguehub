@@ -60,7 +60,7 @@
     try { const n = LH.api.collectLogos(); if (n) done.push('team logos kept: ' + n); } catch (e) { done.push('logo error: ' + e.message); }
     try { const h = LH.extras.historyJob(clk0); if (h) done.push(h); } catch (e) { done.push('history error: ' + e.message); }
     try { if (LH.backup) { const b = LH.backup.sync(); if (b) done.push(b); } } catch (e) { done.push('backup error: ' + e.message); console.log('Backup Mode sync failed: ' + (e.stack || e)); }
-    try { if (!backup && (league.settings.data.mirror || league.settings.league.mode === 'espn')) { const m = LH.mirror.run(false, clk0); if (m) done.push('mirror: ' + m); } } catch (e) { done.push('mirror error: ' + e.message); console.log('Mirror failed: ' + (e.stack || e)); }
+    try { if (!backup && ((league.settings.data.mirror && (LH.PRODUCT || {}).espnTrial) || league.settings.league.mode === 'espn')) { const m = LH.mirror.run(false, clk0); if (m) done.push('mirror: ' + m); } } catch (e) { done.push('mirror error: ' + e.message); console.log('Mirror failed: ' + (e.stack || e)); }
     const secs = Math.round((Date.now() - started) / 100) / 10;
     prop('last', JSON.stringify({ at: started, secs, done }));
     return done.join(', ') || 'nothing to do';

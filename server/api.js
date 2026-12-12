@@ -525,8 +525,8 @@
     }),
     announce: (req) => { commish(req); const league = G.load(); LH.notify.everyone(league, { kind: 'news', title: league.settings.league.name, body: String(req.text || '').slice(0, 1000), path: '#home' }); return { message: 'Sent.' }; },
     espn: (req) => { commish(req); if (req.leagueId != null) ST.locked(() => { const league = G.load(); league.settings.data.espnLeagueId = String(req.leagueId).replace(/\D/g, ''); ST.put('league', league); }); if (req.s2 != null) ST.secret('espn_s2', String(req.s2).replace(/["'\s]/g, '')); if (req.swid != null) { let w = String(req.swid).replace(/["'\s]/g, ''); if (w && w[0] !== '{') w = '{' + w; if (w && w.slice(-1) !== '}') w += '}'; ST.secret('SWID', w); } return { connected: !!ST.secret('espn_s2') }; },
-    espnImport: (req) => { const u = commish(req); const out = LH.espnImport.run(req.parts || ['settings', 'teams', 'schedule', 'rosters', 'results', 'draft'], u.id); API.changed(); return out; },
-    mirror: (req) => { commish(req); if (req.on != null) ST.locked(() => { const league = G.load(); league.settings.data.mirror = !!req.on; ST.put('league', league); }); if (req.run) LH.mirror.run(true); return { log: (ST.get('mirror') || { log: [] }).log.slice(-200).reverse() }; },
+    espnImport: (req) => { const u = commish(req); const out = LH.espnImport.run(req.parts || ['settings', 'teams', 'schedule', 'rosters', 'results', 'draft', 'history'], u.id); API.changed(); return out; },
+    mirror: (req) => { commish(req); if (req.on && !(LH.PRODUCT || {}).espnTrial) fail('Import your league from ESPN instead: it brings in the teams, schedule, rosters, results, and past seasons.'); if (req.on != null) ST.locked(() => { const league = G.load(); league.settings.data.mirror = !!req.on; ST.put('league', league); }); if (req.run) LH.mirror.run(true); return { log: (ST.get('mirror') || { log: [] }).log.slice(-200).reverse() }; },
     // A short link to the app (TinyURL, no account needed), saved for everyone to see in Share the App
     shortLink: (req) => {
       commish(req);

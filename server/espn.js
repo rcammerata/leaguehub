@@ -8,17 +8,38 @@
   const LH = root.LH, U = LH.util, S = LH.settings, ST = LH.store, G = LH.league, M = LH.moves, L = LH.lineup, D = LH.data;
   const fail = (msg) => { throw new Error(msg); };
 
+  // (a season before 2018 is only in ESPN's league history, which answers with a list)
   const espnGet = (league, views, extra, season) => {
     const s = league.settings, id = s.data.espnLeagueId;
     if (!id) fail('Add your ESPN league’s number first (it’s in the league’s web address after leagueId=).');
     const s2 = ST.secret('espn_s2'), swid = ST.secret('SWID');
     const headers = { Accept: 'application/json', 'X-Fantasy-Source': 'kona', 'User-Agent': 'Mozilla/5.0' };
     if (s2 && swid) headers.Cookie = 'espn_s2=' + s2 + '; SWID=' + swid;
-    const url = 'https://lm-api-reads.fantasy.espn.com/apis/v3/games/ffl/seasons/' + (season || s.league.season) + '/segments/0/leagues/' + id + '?' + views.map(v => 'view=' + v).join('&') + (extra || '');
+    const old = season && season < 2018;
+    const url = 'https://lm-api-reads.fantasy.espn.com/apis/v3/games/ffl/' + (old ? 'leagueHistory/' + id + '?seasonId=' + season + '&' : 'seasons/' + (season || s.league.season) + '/segments/0/leagues/' + id + '?') + views.map(v => 'view=' + v).join('&') + (extra || '');
     const r = UrlFetchApp.fetch(url, { method: 'get', muteHttpExceptions: true, followRedirects: true, headers });
     if (r.getResponseCode() === 401) fail('ESPN says this league is private. Paste your ESPN cookies (espn_s2 and SWID) first.');
     if (r.getResponseCode() !== 200) fail('ESPN answered ' + r.getResponseCode() + '. Check the league number.');
-    return JSON.parse(r.getContentText());
+    const out = JSON.parse(r.getContentText());
+    return old && Array.isArray(out) ? out[0] || {} : out;
+  };
+  // ---- Past seasons for League History: for each season the ESPN league played before this one, its champion,
+  // runner-up and third place (ESPN's final ranks) and the top three in points, with each manager as "First L."
+  LH.espnHistory = (league, years) => {
+    const out = [];
+    (years || []).filter(y => Number(y) < league.settings.league.season).sort((a, b) => b - a).forEach(y => {
+      try {
+        const d = espnGet(league, ['mTeam'], '', Number(y)), teams = d.teams || [], members = U.byKey(d.members || [], 'id');
+        const name = (t) => String(t.name || [t.location, t.nickname].filter(Boolean).join(' ') || 'Team ' + t.id).trim();
+        const mgr = (t) => { const m = members[(t.owners || [])[0]] || {}; const last = String(m.lastName || '').trim(); return [String(m.firstName || '').trim(), last ? last.charAt(0).toUpperCase() + '.' : ''].filter(Boolean).join(' '); };
+        const pts = (t) => Number((((t.record || {}).overall) || {}).pointsFor) || Number(t.points) || 0;
+        const ranked = teams.filter(t => Number(t.rankCalculatedFinal) > 0).sort((a, b) => a.rankCalculatedFinal - b.rankCalculatedFinal).slice(0, 3);
+        const top = teams.slice().sort((a, b) => pts(b) - pts(a)).slice(0, 3).filter(t => pts(t) > 0);
+        if (!ranked.length && !top.length) return;
+        out.push({ season: Number(y), teams: teams.length, champion: ranked.map(t => ({ team: name(t), manager: mgr(t) })), points: top.map(t => ({ team: name(t), manager: mgr(t), points: U.round(pts(t), 2) })) });
+      } catch (e) { /* a season ESPN no longer has: skipped */ }
+    });
+    return out;
   };
 
   // This season's keepers and what each costs: who was kept in this season's ESPN draft, and the round each went in
@@ -138,6 +159,14 @@
           try { const k = LH.espnKeepers(league); if (k.length) { sd.keepers = k; sd.keepersFor = s.league.season; done.push('keepers'); } } catch (e) { done.push('note: last season’s draft couldn’t be read for the keepers’ costs (' + e.message + ')'); }
         }
       } catch (e) { done.push('note: the draft couldn’t be read (' + e.message + ')'); }
+    }
+    // past seasons, for League History (a season the commissioner already filled in is kept as it is)
+    if (want.history) {
+      try {
+        const got = LH.espnHistory(league, (d.status || {}).previousSeasons || []), have = U.byKey(league.history || [], x => String(x.season));
+        const fresh = got.filter(h => !have[String(h.season)]).map(h => LH.extras.cleanSeason(h));
+        if (fresh.length) { league.history = (league.history || []).concat(fresh).sort((a, b) => b.season - a.season); done.push(U.plural(fresh.length, 'past season')); }
+      } catch (e) { done.push('note: past seasons couldn’t be read (' + e.message + ')'); }
     }
     // rosters of teams that no longer exist go away
     Object.keys(st.rosters || {}).forEach(t => { if (!league.teams.some(x => x.id === t)) delete st.rosters[t]; });
