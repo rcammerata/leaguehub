@@ -1,6 +1,6 @@
-/* League Hub app, built 2026-12-12 01:59 */
+/* League Hub app, built 2026-12-12 05:00 */
 ;
-window.LH_CONFIG = {"api":"","product":{"id":"leaguehub","name":"League Hub","shortName":"League Hub","color":"#2f81f7","logo":{"type":"preset","value":"football","color":"#2f81f7"},"marks":{},"defaults":{"brand.color":"#2f81f7","brand.logo":{"type":"preset","value":"football","color":"#2f81f7"}},"appUrl":"","docsUrl":"https://github.com/rcammerata/leaguehub/blob/main/docs/setup.md","history":[],"publicTabs":null,"iconUrl":"https://raw.githubusercontent.com/rcammerata/leaguehub/main/docs/images/icon-192.png","oneTime":[],"selfHost":true},"version":"2026-12-12 01:59","demo":true};
+window.LH_CONFIG = {"api":"","product":{"id":"leaguehub","name":"League Hub","shortName":"League Hub","color":"#2f81f7","logo":{"type":"preset","value":"football","color":"#2f81f7"},"marks":{},"defaults":{"brand.color":"#2f81f7","brand.logo":{"type":"preset","value":"football","color":"#2f81f7"}},"appUrl":"","docsUrl":"https://github.com/rcammerata/leaguehub/blob/main/docs/setup.md","history":[],"publicTabs":null,"iconUrl":"https://raw.githubusercontent.com/rcammerata/leaguehub/main/docs/images/icon-192.png","oneTime":[],"selfHost":true},"version":"2026-12-12 05:00","demo":true};
 ;
 /*
  * League engine, part 1: shared helpers.
@@ -4330,7 +4330,7 @@ window.LH_CONFIG = {"api":"","product":{"id":"leaguehub","name":"League Hub","sh
     const everyone = !k.hidden && Object.keys(k.picks || {}).length;
     // a selector at the top: your pick for next season, this season's keepers, and everyone's picks once they show
     // (a league on ESPN picks keepers on ESPN: just this season's list here)
-    const tabs = k.espn ? [['season', k.season + ' Keepers']] : [my ? ['mine', 'Your ' + k.next + ' Keeper'] : null, ['season', k.season + ' Keepers'], everyone ? ['next', 'Everyone’s ' + k.next] : null].filter(Boolean);
+    const tabs = k.espn ? [['season', k.season + ' Keepers']] : [my ? ['mine', k.next + ' Keeper'] : null, ['season', k.season + ' Keepers'], everyone ? ['next', 'Everyone’s ' + k.next] : null].filter(Boolean);
     let tab = tabArg || st.keepTab || (my && k.open ? 'mine' : 'season');
     if (!tabs.some(x => x[0] === tab)) tab = tabs[0][0];
     st.keepTab = tab;
@@ -4342,7 +4342,7 @@ window.LH_CONFIG = {"api":"","product":{"id":"leaguehub","name":"League Hub","sh
     }
     if (tab === 'next') return html + seasonList((k.picks || {}));
     // Your pick for next season: each of your players with his picture and what keeping him would cost
-    html += APP.section('Your ' + k.next + ' Keeper', k.open ? 'Pick yours (you can change it until picking closes)' : k.locked ? 'Picking is closed' : 'Picking opens when the ' + k.season + ' season ends');
+    html += APP.section(k.next + ' Keeper', k.open ? 'Pick yours (you can change it until picking closes)' : k.locked ? 'Picking is closed' : 'Picking opens when the ' + k.season + ' season ends');
     if (!k.haveRounds) html += '<div class="notice">This season’s draft rounds aren’t in the app yet, so every player shows as undrafted for now.</div>';
     if (!mine.length) return html + '<div class="card empty"><p class="sub">Nobody on your roster right now.</p></div>';
     html += list(mine.map(p => {

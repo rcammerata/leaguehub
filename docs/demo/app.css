@@ -764,9 +764,9 @@ img.nfl{width:16px;height:16px;object-fit:contain;flex:none;vertical-align:-3px}
 .act-w{margin-left:auto;font-size:12.5px;font-weight:400;letter-spacing:0;text-transform:none;color:var(--faint);white-space:nowrap}
 .act-p{display:flex;align-items:center;gap:7px;font-size:15.5px;line-height:24px;min-width:0;white-space:nowrap}
 .act-p b{font-weight:700;overflow:hidden;text-overflow:ellipsis;min-width:0}
-.act-i{flex:none;width:18px;height:18px;border-radius:50%;display:grid;place-items:center;font-size:15px;font-weight:800;line-height:1;color:#fff}
-.act-i.in{background:#1f9d55}
-.act-i.out{background:#d93b30}
+.act-i{flex:none;width:17px;height:17px;border-radius:50%;display:grid;place-items:center;font-size:13px;font-weight:700;line-height:1;border:1.5px solid}
+.act-i.in{color:var(--up);border-color:var(--up);background:color-mix(in srgb,var(--up) 15%,transparent)}
+.act-i.out{color:var(--down);border-color:var(--down);background:color-mix(in srgb,var(--down) 15%,transparent)}
 .act-pos{flex:none;font-size:12px;font-weight:700;color:var(--muted);min-width:26px}
 .act-how{flex:none;font-size:13.5px;color:var(--muted)}
 .act-n{font-size:13px;color:var(--muted);margin-top:2px;white-space:normal}
@@ -922,9 +922,11 @@ img.nfl{width:16px;height:16px;object-fit:contain;flex:none;vertical-align:-3px}
 .prow .ppos{font-size:11px;font-stretch:72%}
 .prow:not(.np) > .pact .btn{width:100%}
 .crow .btn.sm{padding:6px 9px;font-size:12.5px;min-height:30px;white-space:nowrap}
-.btn.add{background:#1f9d55;border-color:#1f9d55;color:#fff}
-.btn.claim{background:var(--gold);border-color:var(--gold);color:var(--on-gold)}
-.btn.trade{background:#7e57c2;border-color:#7e57c2;color:#fff}
+/* (each with an outline a shade darker than its color, so the button has a clear edge) */
+.btn.add{background:#1f9d55;border:1.5px solid #0e6534;color:#fff}
+.btn.claim{background:var(--gold);border:1.5px solid #a87400;color:var(--on-gold)}
+.btn.trade{background:#7e57c2;border:1.5px solid #52318f;color:#fff}
+.btn.drop{border-width:1.5px}
 .btn.drop{background:transparent;border-color:var(--down);color:var(--down)}
 .prow.chosen{background:var(--panel2)}
 .prow.chosen .ppos{color:var(--gold-text);font-size:16px}
