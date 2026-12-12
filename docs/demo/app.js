@@ -1,6 +1,6 @@
-/* League Hub app, built 2026-12-11 17:21 */
+/* League Hub app, built 2026-12-12 00:55 */
 ;
-window.LH_CONFIG = {"api":"","product":{"id":"leaguehub","name":"League Hub","shortName":"League Hub","color":"#2f81f7","logo":{"type":"preset","value":"football","color":"#2f81f7"},"marks":{},"defaults":{"brand.color":"#2f81f7","brand.logo":{"type":"preset","value":"football","color":"#2f81f7"}},"appUrl":"","docsUrl":"https://github.com/rcammerata/leaguehub/blob/main/docs/setup.md","history":[],"publicTabs":null,"iconUrl":"https://raw.githubusercontent.com/rcammerata/leaguehub/main/docs/images/icon-192.png","oneTime":[],"selfHost":true},"version":"2026-12-11 17:21","demo":true};
+window.LH_CONFIG = {"api":"","product":{"id":"leaguehub","name":"League Hub","shortName":"League Hub","color":"#2f81f7","logo":{"type":"preset","value":"football","color":"#2f81f7"},"marks":{},"defaults":{"brand.color":"#2f81f7","brand.logo":{"type":"preset","value":"football","color":"#2f81f7"}},"appUrl":"","docsUrl":"https://github.com/rcammerata/leaguehub/blob/main/docs/setup.md","history":[],"publicTabs":null,"iconUrl":"https://raw.githubusercontent.com/rcammerata/leaguehub/main/docs/images/icon-192.png","oneTime":[],"selfHost":true},"version":"2026-12-12 00:55","demo":true};
 ;
 /*
  * League engine, part 1: shared helpers.
@@ -475,6 +475,7 @@ window.LH_CONFIG = {"api":"","product":{"id":"leaguehub","name":"League Hub","sh
       { key: 'money.keeperFees', label: 'Keeper fee by last year’s round', type: 'fees', dflt: [], when: 'money.enabled=true', help: 'Round 1 first. A player kept last year counts as round 1.' },
       { key: 'money.freeMoves', label: 'Free pickups per team', type: 'number', min: 0, max: 100, dflt: 0, when: 'money.enabled=true' },
       { key: 'money.moveFee', label: 'Fee per pickup after that', type: 'money', dflt: 0, when: 'money.enabled=true' },
+      { key: 'money.showFees', label: 'Show each pickup’s fee on Activity', type: 'toggle', dflt: false, when: 'money.enabled=true', help: 'In parentheses after the team’s name.' },
       { key: 'money.tradeFee', label: 'Fee per trade (each team)', type: 'money', dflt: 0, when: 'money.enabled=true' },
       { key: 'money.weeklyPrize', label: 'Weekly high score prize', type: 'money', dflt: 0, when: 'money.enabled=true', help: 'Ties split it.' },
       { key: 'money.feesTo', label: 'Keeper, pickup, and trade fees go to', type: 'choice', dflt: 'pot', when: 'money.enabled=true', options: [
@@ -1794,8 +1795,9 @@ window.LH_CONFIG = {"api":"","product":{"id":"leaguehub","name":"League Hub","sh
     const list = (cond) => roster.filter(cond).map(e => Object.assign({ id: e.id, slot: starters[e.id] || e.slot }, info(e.id)));
     const st = list(e => starters[e.id] != null), bench = list(e => starters[e.id] == null);
     const t = V.team(st);
+    // (a team with nobody in its lineup, like every team before the draft, isn't done: there's nothing to finish)
     const left = st.some(p => U.num(p.r) > 0);
-    return { actual: t.actual, proj: t.proj, done: !left, bestBall, starters: L.ordered(s, starters).map(x => x.id ? Object.assign({}, st.filter(p => p.id === x.id)[0], { slot: x.slot }) : { slot: x.slot, id: null }),
+    return { actual: t.actual, proj: t.proj, done: !left && st.some(p => p && p.id), bestBall, starters: L.ordered(s, starters).map(x => x.id ? Object.assign({}, st.filter(p => p.id === x.id)[0], { slot: x.slot }) : { slot: x.slot, id: null }),
       bench: bench.map(p => Object.assign(p, { slot: p.slot === 'IR' ? 'IR' : 'BN' })), benchPts: U.round(U.sum(bench, p => U.num(p.a)), 2) };
   };
 })(typeof globalThis !== 'undefined' ? globalThis : this);
@@ -1809,12 +1811,19 @@ window.LH_CONFIG = {"api":"","product":{"id":"leaguehub","name":"League Hub","sh
   const LH = root.LH, U = LH.util;
   const MO = LH.money = {};
 
-  // results: { week: { teamId: points } } for finished weeks; tx: the transaction log; keepers: [{ team, round, kept }]
+  // A keeper's fee: by the round he went in last year's draft (undrafted: the league's undrafted round), or round 1's
+  // fee for a player kept last year too (when the league allows that)
+  MO.keeperFee = (s, lastRound, keptLastYear) => {
+    const r = keptLastYear ? 1 : Number(lastRound) || Number(s.keepers.undraftedRound) || 0;
+    return r ? U.num((s.money.keeperFees || [])[r - 1]) : 0;
+  };
+  // results: { week: { teamId: points } } for finished weeks; tx: the transaction log;
+  // keepers: [{ team, player, lastRound, kept }] (this season's keepers: last year's round, and whether he was kept then)
   // places: { champion: [ids], points: [ids] } (1st, 2nd, 3rd…) once the season is over; payments: [{ team, amount }]
   MO.summary = (s, teams, results, tx, keepers, places, payments) => {
     const m = s.money, row = {};
     teams.forEach(t => { row[t.id] = { team: t.id, entry: m.entry, keeper: 0, moves: 0, moveFees: 0, trades: 0, tradeFees: 0, weekly: 0, weeklyWins: [], prizes: 0, paid: 0 }; });
-    (keepers || []).forEach(k => { const r = row[k.team]; if (r) r.keeper += U.num(m.keeperFees[Math.max(0, (k.kept ? 1 : (k.round || 99)) - 1)]); });
+    (keepers || []).forEach(k => { const r = row[k.team]; if (r) r.keeper += MO.keeperFee(s, k.lastRound != null ? k.lastRound : k.round, k.kept); });
     const counted = {};
     (tx || []).filter(t => !t.undone).sort((a, b) => a.at - b.at).forEach(t => {
       const r = row[t.team]; if (!r) return;
@@ -2748,6 +2757,9 @@ window.LH_CONFIG = {"api":"","product":{"id":"leaguehub","name":"League Hub","sh
     if (!wk.shown) return APP.title(wk.current === null && Object.keys(b.results || {}).length ? 'Season Over' : 'Offseason', b.league.season + ' Season') + offseason();
     const held = wk.current && wk.shown !== wk.current;
     let html = APP.title('Week ' + wk.shown, wk.playoff ? 'Playoffs' : 'Regular Season');
+    // before the draft (nobody has players yet): when it is, and the way in
+    const d = b.draft || {}, drafted = Object.keys(b.rosters || {}).some(t => (b.rosters[t] || []).length);
+    if (!drafted && d.status !== 'done') html += '<div class="card empty" style="margin-bottom:14px"><p><b>' + (d.status === 'live' ? 'The draft is on now' : d.when ? 'Draft: ' + esc(U.when(d.when, { date: true })) : 'The draft hasn’t been scheduled yet') + '</b></p><p class="sub"><a class="link" href="#draft">' + (d.status === 'live' ? 'Join the Draft' : 'Go to the Draft') + '</a></p></div>';
     if (held && s.display.holdLastWeek) html += '<div class="notice">Final scores. Week ' + wk.current + ' shows here ' + U.DOW[s.display.holdDay] + ' at ' + ((s.display.holdHour % 12) || 12) + ' ' + (s.display.holdHour < 12 ? 'AM' : 'PM') + '.</div>';
     if (wk.bestBall) html += '<div class="notice">Your bench counts this week. At the end of the week, your best possible lineup is used.</div>';
     const games = ordered();
@@ -3688,15 +3700,29 @@ window.LH_CONFIG = {"api":"","product":{"id":"leaguehub","name":"League Hub","sh
   APP.actions.hlTeam = (el) => { const id = el.getAttribute('data-id'); APP.state.hlTeam = APP.state.hlTeam === id ? '' : id; APP.render(); };
 
   // ---- Activity
+  // Each move: the team (smaller), then each player added (a green +) over each player dropped (a red −), with how
+  // he came: (Waiver), (Free Agent), (Trade), and so on. A trade shows once, both teams' sides together. A claim that
+  // didn't go through isn't here: each manager sees his own under My Claims, Recent Results.
+  const HOW = { add: 'Free Agent', claim: 'Waiver', swap: 'Bye-Week Swap', commish: 'Commissioner', undo: 'Commissioner' };
+  const pRow = (id, plus, how) => { const p = APP.player(id); return '<div class="act-p"><span class="act-i ' + (plus ? 'in' : 'out') + '" aria-label="' + (plus ? 'Added' : 'Dropped') + '">' + (plus ? '+' : '−') + '</span><span class="act-pos">' + esc(APP.pos(p.pos)) + '</span><b>' + esc(p.n) + '</b>' + (how ? ' <span class="act-how">(' + esc(how) + ')</span>' : '') + '</div>'; };
+  const side = (team, adds, drops, how, gave, fee, extra, tail) => '<div class="act-s">' + APP.logo(team, 'sm') + '<div class="act-b"><div class="act-t"><span class="tn">' + esc(APP.team(team).name) + (fee ? ' (' + APP.money(fee) + ')' : '') + '</span>' + (extra || '') + '</div>' +
+    (adds || []).map(id => pRow(id, true, how)).join('') + (drops || []).map(id => pRow(id, false, gave && gave.indexOf(id) > -1 ? 'Trade' : '')).join('') + (tail || '') + '</div></div>';
   APP.views.activity = () => {
-    const b = APP.state.boot;
-    const names = (ids) => APP.joinLine((ids || []).map(id => APP.player(id).n));
-    const items = (b.tx || []).filter(t => !t.undone).map(t => {
-      const what = t.type === 'trade' ? 'Got ' + names(t.adds) + ' from ' + APP.team(t.other).name + ' for ' + names(t.drops)
-        : [t.adds && t.adds.length ? 'Added ' + names(t.adds) : '', t.drops && t.drops.length ? (t.adds && t.adds.length ? 'dropped ' : 'Dropped ') + names(t.drops) : ''].filter(Boolean).join(' and ');
-      return '<div class="item"><div>' + APP.logo(t.team, 'sm') + '</div><div><div class="tn">' + esc(APP.team(t.team).name) + '</div><div class="t2">' + esc(what || t.type) + (t.fee ? ', ' + APP.money(t.fee) + ' fee' : '') + '</div></div><div class="small muted right">' + esc(U.when(t.at)) + '</div></div>';
+    const b = APP.state.boot, s = APP.settings(), showFee = s.money.enabled && s.money.showFees;
+    // (a commissioner's lineup change moves nobody on or off a team, so it isn't here)
+    const all = (b.tx || []).filter(t => !t.undone && ((t.adds || []).length || (t.drops || []).length)), byTrade = {};
+    all.filter(t => t.type === 'trade').forEach(t => { (byTrade[t.tradeId] = byTrade[t.tradeId] || []).push(t); });
+    const items = all.filter(t => !(t.type === 'trade' && t.mirror && (byTrade[t.tradeId] || []).length > 1)).map(t => {
+      const when = '<span class="act-w">' + esc(U.when(t.at, { date: true }).replace(/,[^,]*$/, '')) + '</span>';
+      if (t.type === 'trade') {
+        const other = (byTrade[t.tradeId] || []).filter(x => x !== t)[0];
+        const gaveA = other ? other.adds : t.drops, gaveB = other ? t.adds : [];
+        return '<div class="act trade"><div class="act-k">Trade' + when + '</div>' + side(t.team, t.adds, t.drops, 'Trade', gaveA, showFee && t.fee) + (other ? side(other.team, other.adds, other.drops, 'Trade', gaveB, showFee && other.fee) : '') + '</div>';
+      }
+      const note = (t.type === 'commish' || t.type === 'undo') && t.note && !/^(Commissioner move|Commissioner changed the lineup)$/.test(t.note) ? '<div class="act-n">' + esc(t.note) + '</div>' : '';
+      return '<div class="act">' + side(t.team, t.adds, t.drops, HOW[t.type] || '', null, showFee && t.fee, when, note) + '</div>';
     }).join('');
-    return APP.title('Activity', 'Every pickup, drop, and trade') + '<div class="card list says">' + (items || '<div class="item two"><div class="faint">Nothing yet.</div><div></div></div>') + '</div>';
+    return APP.title('Activity', 'Every pickup, drop, and trade') + '<div class="card list acts">' + (items || '<div class="item two"><div class="faint">Nothing yet.</div><div></div></div>') + '</div>';
   };
 
   // ---- Money
@@ -3887,9 +3913,9 @@ window.LH_CONFIG = {"api":"","product":{"id":"leaguehub","name":"League Hub","sh
   APP.views.more = () => {
     const b = APP.state.boot, s = APP.settings(), espn = APP.onEspn(), me = APP.state.me || {}, u = me.unread || {};
     const n = (u.board || 0) + (u.dms || 0);
-    const items = [['#messages', 'Messages', n], ['#week', 'Past Weeks'], espn ? null : ['#trades', 'Trades'], ['#draft', b.draft && b.draft.status === 'live' ? 'Draft (Live Now)' : 'Draft'],
+    const items = [['#week', 'Past Weeks'], ['#messages', 'Messages', n], espn ? null : ['#trades', 'Trades'],
       s.keepers.max ? ['#keepers', 'Keepers'] : null, ['#activity', 'Activity'], b.money ? ['#money', 'Money'] : null, ['#history', 'League History'], ['#rules', 'League Rules'],
-      ['#settings', 'My Settings'], ['#install', 'Put the App on Your Phone'], APP.isCommish() ? ['#commish', 'Commissioner Tools'] : null].filter(Boolean);
+      ['#draft', b.draft && b.draft.status === 'live' ? 'Draft (Live Now)' : 'Draft'], ['#settings', 'My Settings'], ['#install', 'Put the App on Your Phone'], APP.isCommish() ? ['#commish', 'Commissioner Tools'] : null].filter(Boolean);
     return APP.title('More') + '<div class="card list">' + items.map(i => '<a class="item two" href="' + i[0] + '"><div class="tn">' + esc(i[1]) + (i[2] ? '<span class="dot">' + i[2] + '</span>' : '') + '</div>' + APP.icon('chev', 'go') + '</a>').join('') + '</div>' +
       '<p class="sub" style="margin-top:12px">Signed in as ' + esc(me.name || '') + '. <button class="link" data-act="signOut">Sign Out</button></p>';
   };
@@ -4265,50 +4291,75 @@ window.LH_CONFIG = {"api":"","product":{"id":"leaguehub","name":"League Hub","sh
 
 ;
 /*
- * The app, part 10: Keepers. This season's keepers (with each one's tag and fee, like the league site), what each of
- * your players would cost to keep next season, and picking your keeper once the season is over. The commissioner
- * sees everyone's picks, can set any team's, and closes picking before the draft.
+ * The app, part 10: Keepers. A selector at the top: your keeper for next season (each of your players with his picture
+ * and what keeping him would cost; picking opens when the season is over), this season's keepers (each with the round
+ * he went in last year's draft and his fee), and everyone's picks once picking closes. Commissioner Tools, Keepers:
+ * everyone's picks, setting a team's keeper, and closing picking before the draft.
  */
 (function () {
   const LH = window.LH, U = LH.util, APP = window.APP, esc = U.esc;
   const st = APP.state;
-  const load = () => APP.api('keepers').then(r => { st.keep = r; st.keepAt = Date.now(); }).catch(e => { st.keep = { error: e.message }; }).then(() => { if (APP.route().name === 'keepers') APP.render(); });
-  const tag = (p) => p.tag === 'UD' ? 'UD' : p.tag;
+  const load = () => APP.api('keepers').then(r => { st.keep = r; st.keepAt = Date.now(); }).catch(e => { st.keep = { error: e.message }; }).then(() => { if (APP.route().name === 'keepers' || APP.route().name === 'commish') APP.render(); });
+  const tag = (p) => p.tag;
   const feeText = (p) => APP.settings().money.enabled ? (p.fee ? APP.money(p.fee) : 'Free') : (p.round ? 'Round ' + p.round : 'Extra');
-  const tagHelp = (s) => 'K: kept this season (counts as round 1). R1 to R' + Math.max(5, (s.money.keeperFees || []).length) + ': the round he was drafted this season. UD: not drafted.';
+  // What the tags on next season's list mean
+  const tagHelp = (s, k) => 'R1 to R' + Math.max(5, (s.money.keeperFees || []).length) + ': the round he went in the ' + k.season + ' draft. UD: not drafted. K: kept in ' + k.season +
+    (s.keepers.noRepeat ? ', so he can’t be kept by the same team again.' : ', so he costs a round 1 keeper.');
+  const ask = () => { if (!st.keep || Date.now() - (st.keepAt || 0) > 60000) { if (!st.keepLoading) { st.keepLoading = true; setTimeout(() => load().then(() => { st.keepLoading = false; }), 0); } } };
+  // One row design for every list on this page: a picture (the player's, or the team's logo), the name over a smaller
+  // line, and what it costs at the right
+  const fee = (p) => APP.settings().money.enabled ? (p.fee ? 'Fee <b>' + APP.money(p.fee) + '</b>' : '<b>Free</b>') : '<b>' + (p.round ? 'Round ' + p.round : 'No Pick') + '</b>';
+  const teamRow = (team, p) => '<div class="kr">' + APP.logo(team, 'sm') + '<div class="who"><div class="tn">' + esc(APP.team(team).name) + '</div>' + (APP.mgr(team) || '<div class="mg"> </div>') + '</div>' +
+    '<div class="kr-v"><div class="kp">' + (p ? esc(APP.short(p.n, p.pos)) + (p.tag ? ' (' + esc(p.tag) + ')' : '') : 'None') + '</div><div class="kf">' + (p && p.known !== false ? fee(p) : ' ') + '</div></div></div>';
+  const list = (rows) => '<div class="card klist">' + rows + '</div>';
+  const byTeam = (rows) => { const out = {}; rows.forEach(x => { (out[x.team] = out[x.team] || []).push(x.player); }); return out; };
+  const teamsAz = () => APP.state.boot.teams.slice().sort((x, y) => x.name.localeCompare(y.name));
+  // Everyone's keepers for one season, team by team (with the team's logo)
+  const seasonList = (got) => list(teamsAz().map(t => (got[t.id] || [null]).map(p => teamRow(t.id, p)).join('')).join(''));
 
-  APP.views.keepers = () => {
-    const s = APP.settings(), b = APP.state.boot, k = st.keep;
-    if (!k || Date.now() - (st.keepAt || 0) > 60000) { if (!st.keepLoading) { st.keepLoading = true; setTimeout(() => load().then(() => { st.keepLoading = false; }), 0); } }
+  APP.views.keepers = (tabArg) => {
+    const s = APP.settings(), k = st.keep;
+    ask();
     let html = APP.title('Keepers', s.keepers.max ? (s.keepers.max === 1 ? 'Each team keeps 1 player' : 'Each team keeps up to ' + s.keepers.max + ' players') : 'This league doesn’t have keepers');
     if (!k) return html + '<div class="loading"><span class="spin"></span>Loading keepers…</div>';
     if (k.error) return html + '<div class="err">' + esc(k.error) + '</div>';
-    // One row design for every list on this page: the name over a smaller line, and what it costs at the right
-    const fee = (p) => s.money.enabled ? (p.fee ? 'Fee <b>' + APP.money(p.fee) + '</b>' : '<b>Free</b>') : '<b>' + (p.round ? 'Round ' + p.round : 'No Pick') + '</b>';
-    const teamRow = (team, p) => '<div class="kr">' + APP.logo(team, 'sm') + '<div class="who"><div class="tn">' + esc(APP.team(team).name) + '</div>' + (APP.mgr(team) || '<div class="mg">\u00a0</div>') + '</div>' +
-      '<div class="kr-v"><div class="kp">' + (p ? esc(APP.short(p.n, p.pos)) + ' (' + esc(tag(p)) + ')' : 'None') + '</div><div class="kf">' + (p ? fee(p) : '\u00a0') + '</div></div></div>';
-    const list = (rows) => '<div class="card klist">' + rows + '</div>';
-    const teams = b.teams.slice().sort((x, y) => x.name.localeCompare(y.name));
-    // Next season: what each of my players would cost, and my pick once picking is open
     const my = APP.myTeam(), mine = (k.mine || {})[my] || [], picked = ((k.picks || {})[my] || []).map(p => p.id);
-    html += APP.section(k.next + ' Keepers', k.open ? 'Pick yours (you can change it until picking closes)' : k.locked ? 'Picking is closed' : 'Picking opens when the ' + k.season + ' season ends');
-    if (!k.haveRounds) html += '<div class="notice">This season’s draft rounds aren’t in the app yet, so every player shows as undrafted for now.</div>';
-    if (my && mine.length) {
-      html += list(mine.map(p => {
-        const blocked = s.keepers.noRepeat && p.keptBy === my, on = picked.indexOf(p.id) > -1;
-        return '<label class="kr np' + (k.open ? ' pick' : '') + (on ? ' on' : '') + '"><div class="who"><div class="tn">' + esc(p.n) + ' (' + esc(tag(p)) + ')</div><div class="mg">' + esc([APP.pos(p.pos), p.tm].filter(Boolean).join(', ')) + (blocked ? ', you kept him this season' : '') + '</div></div>' +
-          '<div class="kr-v"><div class="kf">' + fee(p) + '</div></div>' + (k.open ? '<input type="checkbox" data-change="keepPick" data-id="' + p.id + '"' + (on ? ' checked' : '') + (blocked ? ' disabled' : '') + ' aria-label="Keep ' + esc(p.n) + '">' : '') + '</label>';
-      }).join('')) + '<p class="sub" style="margin:8px 0 0">' + esc(tagHelp(s)) + '</p>';
-    } else if (my) html += '<div class="card empty"><p class="sub">Nobody on your roster right now.</p></div>';
-    if (!k.hidden && Object.keys(k.picks || {}).length) html += APP.section('Everyone’s ' + k.next + ' Keepers', '', 'h3') + list(teams.map(t => { const got = (k.picks || {})[t.id] || []; return got.length ? got.map(p => teamRow(t.id, p)).join('') : teamRow(t.id, null); }).join(''));
-    else if (k.hidden && k.open) html += '<p class="sub" style="margin:8px 0 0">Everyone’s keepers show here once picking closes.</p>';
-    if (APP.isCommish()) html += '<div class="btns">' + (k.locked ? '<button class="btn" data-act="keepLock" data-v="0">Open Keeper Picks Again</button>' : '<button class="btn" data-act="keepLock" data-v="1">Close Keeper Picks</button>') + '<button class="btn" data-act="keepSet">Set a Team’s Keeper</button></div>';
-    // This season's keepers (from the draft)
-    if ((k.current || []).length || k.haveRounds) {
-      const byTeam = {}; (k.current || []).forEach(x => { (byTeam[x.team] = byTeam[x.team] || []).push(x.player); });
-      html += APP.section(k.season + ' Keepers', 'From this season’s draft') + list(teams.map(t => (byTeam[t.id] || [null]).map(p => teamRow(t.id, p)).join('')).join(''));
+    const everyone = !k.hidden && Object.keys(k.picks || {}).length;
+    // a selector at the top: your pick for next season, this season's keepers, and everyone's picks once they show
+    const tabs = [my ? ['mine', 'Your ' + k.next + ' Keeper'] : null, ['season', k.season + ' Keepers'], everyone ? ['next', 'Everyone’s ' + k.next] : null].filter(Boolean);
+    let tab = tabArg || st.keepTab || (my && k.open ? 'mine' : 'season');
+    if (!tabs.some(x => x[0] === tab)) tab = tabs[0][0];
+    st.keepTab = tab;
+    html += '<div class="segs one"><div class="seg" role="group" aria-label="Choose keepers">' + tabs.map(x => '<button type="button" data-act="keepTab" data-v="' + x[0] + '" aria-pressed="' + (tab === x[0]) + '">' + esc(x[1]) + '</button>').join('') + '</div></div>';
+    if (tab === 'season') {
+      const cur = k.current || [];
+      if (!cur.length) return html + '<div class="card empty"><p class="sub">No keepers this season.</p></div>';
+      return html + seasonList(byTeam(cur)) + (cur.some(x => x.player.known === false) ? '' : '<p class="sub" style="margin:8px 0 0">The round each went in the ' + (k.season - 1) + ' draft (UD: not drafted), and what keeping him cost.</p>');
     }
+    if (tab === 'next') return html + seasonList((k.picks || {}));
+    // Your pick for next season: each of your players with his picture and what keeping him would cost
+    html += APP.section('Your ' + k.next + ' Keeper', k.open ? 'Pick yours (you can change it until picking closes)' : k.locked ? 'Picking is closed' : 'Picking opens when the ' + k.season + ' season ends');
+    if (!k.haveRounds) html += '<div class="notice">This season’s draft rounds aren’t in the app yet, so every player shows as undrafted for now.</div>';
+    if (!mine.length) return html + '<div class="card empty"><p class="sub">Nobody on your roster right now.</p></div>';
+    html += list(mine.map(p => {
+      const blocked = s.keepers.noRepeat && p.keptBy === my, on = picked.indexOf(p.id) > -1;
+      return '<label class="kr kp2' + (k.open ? ' pick' : '') + (on ? ' on' : '') + (blocked ? ' off' : '') + '">' + APP.photo(p) + '<div class="who"><div class="tn">' + esc(p.n) + ' (' + esc(tag(p)) + ')</div><div class="mg">' + esc([APP.pos(p.pos), p.tm].filter(Boolean).join(', ')) + (blocked ? ', kept in ' + k.season : '') + '</div></div>' +
+        '<div class="kr-v"><div class="kf">' + (blocked ? 'Can’t keep' : fee(p)) + '</div></div>' + (k.open ? '<input type="checkbox" data-change="keepPick" data-id="' + p.id + '"' + (on ? ' checked' : '') + (blocked ? ' disabled' : '') + ' aria-label="Keep ' + esc(p.n) + '">' : '') + '</label>';
+    }).join('')) + '<p class="sub" style="margin:8px 0 0">' + esc(tagHelp(s, k)) + '</p>';
+    if (k.hidden && k.open) html += '<p class="sub" style="margin:8px 0 0">Everyone’s keepers show here once picking closes.</p>';
     return html;
+  };
+  APP.actions.keepTab = (el) => { st.keepTab = el.getAttribute('data-v'); APP.render(); };
+  // Commissioner Tools, Keepers: everyone's picks, setting a team's keeper, and closing picking
+  APP.views.c_keepers = () => {
+    const k = st.keep;
+    ask();
+    let html = APP.back('#commish', 'Commissioner Tools') + APP.title('Keepers', 'Everyone’s picks, setting a team’s keeper, and closing picking');
+    if (!k) return html + '<div class="loading"><span class="spin"></span>Loading keepers…</div>';
+    if (k.error) return html + '<div class="err">' + esc(k.error) + '</div>';
+    html += '<div class="card form"><p style="margin:0 0 10px">' + (k.locked ? 'Keeper picks are closed.' : k.open ? 'Keeper picks are open.' : 'Keeper picks open when the ' + k.season + ' season ends.') + '</p><div class="btns" style="margin:0">' +
+      (k.locked ? '<button class="btn" data-act="keepLock" data-v="0">Open Keeper Picks Again</button>' : '<button class="btn" data-act="keepLock" data-v="1">Close Keeper Picks</button>') + '<button class="btn" data-act="keepSet">Set a Team’s Keeper</button></div></div>';
+    return html + APP.section('Everyone’s ' + k.next + ' Keepers') + seasonList(k.picks || {});
   };
   APP.actions.keepPick = (el) => {
     const k = st.keep, my = APP.myTeam(), s = APP.settings(), id = Number(el.getAttribute('data-id'));
@@ -4524,7 +4575,7 @@ window.LH_CONFIG = {"api":"","product":{"id":"leaguehub","name":"League Hub","sh
       APP.section('People and Teams') + '<div class="card list says">' + item('share', 'Share the App', 'Your league’s link, and a short one') + item('teams', 'Teams & Divisions', 'Names, logos, and divisions') + item('managers', 'Managers', 'Invite links, logins, and passwords') + '</div>' +
       APP.section('Tools') + '<div class="card list says">' + item('moves', 'Fix a Roster or Lineup', 'Add, drop, change a lineup, or undo a move') + item('process', 'Waivers & Trades', 'Process claims now, or approve trades') +
       item('games', 'Schedule & Scores', 'Make a new schedule, or re-score a week') + (s.money.enabled ? item('payments', 'Payments', 'Who has paid, and record a payment') : '') + item('announce', 'Message Everyone', 'Sends to each person’s phone or email') +
-      item('#history', 'League History', 'Add or fix past seasons') + (s.keepers.max ? item('#keepers', 'Keepers', 'See picks, set a keeper, or close picking') : '') + item('season', 'Start the Next Season', 'Save this season and get ready for the draft') + '</div>' +
+      item('#history', 'League History', 'Add or fix past seasons') + (s.keepers.max ? item('keepers', 'Keepers', 'See picks, set a team’s keeper, or close picking') : '') + item('season', 'Start the Next Season', 'Save this season and get ready for the draft') + '</div>' +
       APP.section('Data') + '<div class="card list says">' + (APP.onEspn() ? '' : item('backup', 'Backup Mode', s && APP.state.boot.backup && APP.state.boot.backup.on ? 'On: you’re running the league from the spreadsheet' : 'If something breaks, run the league from your Google Sheet')) +
       item('espn', 'ESPN', 'Import a league, or copy one for a trial run') + item('status', 'App Status', 'Last update, emails left today, and version') + '</div>';
   };

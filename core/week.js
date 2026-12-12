@@ -66,8 +66,9 @@
     const list = (cond) => roster.filter(cond).map(e => Object.assign({ id: e.id, slot: starters[e.id] || e.slot }, info(e.id)));
     const st = list(e => starters[e.id] != null), bench = list(e => starters[e.id] == null);
     const t = V.team(st);
+    // (a team with nobody in its lineup, like every team before the draft, isn't done: there's nothing to finish)
     const left = st.some(p => U.num(p.r) > 0);
-    return { actual: t.actual, proj: t.proj, done: !left, bestBall, starters: L.ordered(s, starters).map(x => x.id ? Object.assign({}, st.filter(p => p.id === x.id)[0], { slot: x.slot }) : { slot: x.slot, id: null }),
+    return { actual: t.actual, proj: t.proj, done: !left && st.some(p => p && p.id), bestBall, starters: L.ordered(s, starters).map(x => x.id ? Object.assign({}, st.filter(p => p.id === x.id)[0], { slot: x.slot }) : { slot: x.slot, id: null }),
       bench: bench.map(p => Object.assign(p, { slot: p.slot === 'IR' ? 'IR' : 'BN' })), benchPts: U.round(U.sum(bench, p => U.num(p.a)), 2) };
   };
 })(typeof globalThis !== 'undefined' ? globalThis : this);

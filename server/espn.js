@@ -8,17 +8,27 @@
   const LH = root.LH, U = LH.util, S = LH.settings, ST = LH.store, G = LH.league, M = LH.moves, L = LH.lineup, D = LH.data;
   const fail = (msg) => { throw new Error(msg); };
 
-  const espnGet = (league, views, extra) => {
+  const espnGet = (league, views, extra, season) => {
     const s = league.settings, id = s.data.espnLeagueId;
     if (!id) fail('Add your ESPN league’s number first (it’s in the league’s web address after leagueId=).');
     const s2 = ST.secret('espn_s2'), swid = ST.secret('SWID');
     const headers = { Accept: 'application/json', 'X-Fantasy-Source': 'kona', 'User-Agent': 'Mozilla/5.0' };
     if (s2 && swid) headers.Cookie = 'espn_s2=' + s2 + '; SWID=' + swid;
-    const url = 'https://lm-api-reads.fantasy.espn.com/apis/v3/games/ffl/seasons/' + s.league.season + '/segments/0/leagues/' + id + '?' + views.map(v => 'view=' + v).join('&') + (extra || '');
+    const url = 'https://lm-api-reads.fantasy.espn.com/apis/v3/games/ffl/seasons/' + (season || s.league.season) + '/segments/0/leagues/' + id + '?' + views.map(v => 'view=' + v).join('&') + (extra || '');
     const r = UrlFetchApp.fetch(url, { method: 'get', muteHttpExceptions: true, followRedirects: true, headers });
     if (r.getResponseCode() === 401) fail('ESPN says this league is private. Paste your ESPN cookies (espn_s2 and SWID) first.');
     if (r.getResponseCode() !== 200) fail('ESPN answered ' + r.getResponseCode() + '. Check the league number.');
     return JSON.parse(r.getContentText());
+  };
+
+  // This season's keepers and what each costs: who was kept in this season's ESPN draft, and the round each went in
+  // last season's draft (a keeper's fee is by that round; one kept last season too counts as round 1)
+  LH.espnKeepers = (league) => {
+    const map = (league.espn || {}).teams || {}, year = league.settings.league.season;
+    const now = ((espnGet(league, ['mDraftDetail']).draftDetail || {}).picks || []).filter(p => p.keeper && Number(p.playerId) > 0);
+    if (!now.length) return [];
+    const last = {}; ((espnGet(league, ['mDraftDetail'], '', year - 1).draftDetail || {}).picks || []).forEach(p => { if (Number(p.playerId) > 0) last[Number(p.playerId)] = p; });
+    return now.filter(p => map[p.teamId]).map(p => { const l = last[Number(p.playerId)]; return { team: map[p.teamId], player: Number(p.playerId), lastRound: l ? Number(l.roundId) || null : null, kept: !!(l && l.keeper) }; });
   };
 
   // ---- Import
@@ -125,6 +135,7 @@
         if (picks.length) {
           LH.extras.saveDraftInfo(sd, picks.map(p => ({ player: Number(p.playerId), round: Number(p.roundId) || 0 })), picks.filter(p => p.keeper).map(p => ({ player: Number(p.playerId), team: map[p.teamId] })));
           done.push('draft');
+          try { const k = LH.espnKeepers(league); if (k.length) { sd.keepers = k; sd.keepersFor = s.league.season; done.push('keepers'); } } catch (e) { done.push('note: last season’s draft couldn’t be read for the keepers’ costs (' + e.message + ')'); }
         }
       } catch (e) { done.push('note: the draft couldn’t be read (' + e.message + ')'); }
     }
@@ -203,9 +214,18 @@
     PropertiesService.getScriptProperties().setProperty('LH_MIRROR_AT', String(now));
     const league0 = G.load();
     const d = espnGet(league0, ['mTeam', 'mRoster', 'mMatchupScore', 'mStatus']);
+    // once a season (tried again daily until it works): this season's keepers and their costs, for the Keepers and
+    // Money pages
+    let keepers = null;
+    const sd0 = G.seasonDoc(), props0 = PropertiesService.getScriptProperties(), tried = Number(props0.getProperty('LH_KEEPCOST_AT')) || 0;
+    if (league0.settings.keepers.max && sd0.keepersFor !== league0.settings.league.season && now - tried > U.DAY) {
+      props0.setProperty('LH_KEEPCOST_AT', String(now));
+      try { keepers = LH.espnKeepers(league0); } catch (e) { console.log('Keeper costs: ' + e.message); }
+    }
     return ST.locked(() => {
       const league = G.load(), s = league.settings, st = G.state(), sd = G.seasonDoc(), clk = G.clock(league, Date.now());
       G.rollover(league, st, sd, clk);
+      if (keepers && keepers.length) { sd.keepers = keepers; sd.keepersFor = s.league.season; ST.put('season', sd); LH.api.changed(); }
       const map = (league.espn || {}).teams || {}, log = [], tname = (id) => (league.teams.filter(t => t.id === id)[0] || {}).name || id;
       // 0. Team names and logos follow ESPN (managers change them any time)
       let teamsChanged = LH.mirror.teams(league, d.teams || [], map, log, clk.now);

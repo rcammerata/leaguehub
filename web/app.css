@@ -754,6 +754,28 @@ img.nfl{width:16px;height:16px;object-fit:contain;flex:none;vertical-align:-3px}
   .season-cols{grid-template-columns:minmax(0,1fr) minmax(0,1fr);gap:12px}
 }
 /* ===== SHARED LAYOUT END ===== */
+/* Activity: the team (a little smaller) with the date at the right, then each player added (a green +) over each one dropped (a red −) */
+.acts .act{padding:10px 14px;border-bottom:1px solid var(--line)}
+.acts .act:last-child{border-bottom:0}
+.act-s{display:grid;grid-template-columns:30px minmax(0,1fr);column-gap:10px;align-items:start}
+.act-s + .act-s{margin-top:10px}
+.act-t{display:flex;align-items:baseline;gap:8px;margin:2px 0 3px}
+.act-t .tn{font-size:14px;font-weight:600;color:var(--muted);white-space:nowrap;overflow:hidden;text-overflow:ellipsis;min-width:0}
+.act-w{margin-left:auto;font-size:12.5px;font-weight:400;letter-spacing:0;text-transform:none;color:var(--faint);white-space:nowrap}
+.act-p{display:flex;align-items:center;gap:7px;font-size:15.5px;line-height:24px;min-width:0;white-space:nowrap}
+.act-p b{font-weight:700;overflow:hidden;text-overflow:ellipsis;min-width:0}
+.act-i{flex:none;width:18px;height:18px;border-radius:50%;display:grid;place-items:center;font-size:15px;font-weight:800;line-height:1;color:#fff}
+.act-i.in{background:#1f9d55}
+.act-i.out{background:#d93b30}
+.act-pos{flex:none;font-size:12px;font-weight:700;color:var(--muted);min-width:26px}
+.act-how{flex:none;font-size:13.5px;color:var(--muted)}
+.act-n{font-size:13px;color:var(--muted);margin-top:2px;white-space:normal}
+.act-k{display:flex;align-items:baseline;font-size:12px;font-weight:800;letter-spacing:.06em;text-transform:uppercase;color:var(--gold-text);margin-bottom:6px}
+/* Keepers: your players with their pictures (a checkbox at the right once picking opens); a player you can't keep again is faded */
+.kr.kp2{grid-template-columns:38px minmax(0,1fr) auto}
+.kr.kp2.pick{grid-template-columns:38px minmax(0,1fr) auto 24px;cursor:pointer}
+.kr.kp2 .kf{font-size:14.5px}
+.kr.off .who,.kr.off .phc{opacity:.55}
 /* Week pickers (My Team, Past Weeks): grey for a finished week, the league's color for this week, green for a week ahead */
 .shx{display:flex;align-items:flex-end;justify-content:space-between;gap:12px}
 .shx > div{min-width:0}

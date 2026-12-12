@@ -17,6 +17,8 @@ const fetch = (url, o) => {
   if (/\/leagues\/777\b/.test(url)) {
     sawCookie = ((o || {}).headers || {}).Cookie || '';
     if (!sawCookie) return { getResponseCode: () => 401, getContentText: () => '{}' };
+    // the draft: this season's (two keepers) and last season's (where those two went)
+    if (/view=mDraftDetail/.test(url)) { const yr = Number((/seasons\/(\d+)/.exec(url) || [])[1]); return { getResponseCode: () => 200, getContentText: () => JSON.stringify({ draftDetail: { picks: yr === season ? draftNow() : draftLast() } }) }; }
     return { getResponseCode: () => 200, getContentText: () => JSON.stringify(fake) };
   }
   return real(url, o);
@@ -50,6 +52,8 @@ fake = {
   members: teams.map(t => ({ id: t.owners[0], firstName: 'Owner', lastName: String(t.id) })), teams, schedule
 };
 
+const draftNow = () => [{ playerId: teams[0].roster.entries[0].playerId, teamId: 1, roundId: 3, keeper: true }, { playerId: teams[1].roster.entries[1].playerId, teamId: 2, roundId: 5, keeper: true }, { playerId: teams[2].roster.entries[2].playerId, teamId: 3, roundId: 1, keeper: false }];
+const draftLast = () => [{ playerId: teams[0].roster.entries[0].playerId, teamId: 4, roundId: 2, keeper: false }, { playerId: teams[1].roster.entries[1].playerId, teamId: 2, roundId: 1, keeper: true }];
 check('import without cookies: a plain message', () => { call('espn', { t: T, leagueId: 'leagueId=777' }); assert.throws(() => call('espnImport', { t: T }), /private/); });
 check('cookies are saved (SWID gets its curly brackets) and never sent back', () => {
   const r = call('espn', { t: T, s2: ' AEB%2Bxyz ', swid: 'ABCDEF12-3456-7890-ABCD-EF1234567890' }); assert.strictEqual(r.connected, true);
@@ -71,6 +75,12 @@ check('import: settings, teams, divisions, schedule, results and rosters', () =>
   assert.strictEqual(st.rosters.t3.length, 11); assert.strictEqual(st.rosters.t3.filter(e => e.slot === 'BN').length, 2);
   assert.ok(!st.rosters.t11 || L.teams.some(t => t.id === 't11'));
   assert.strictEqual(st.order.length, 12);
+});
+check('keepers: this season’s keepers from ESPN’s draft, each by the round he went in last season’s draft (or kept then)', () => {
+  const k = LH.espnKeepers(LH.league.load());
+  assert.strictEqual(k.length, 2);
+  assert.deepStrictEqual([k[0].lastRound, k[0].kept], [2, false]); assert.deepStrictEqual([k[1].lastRound, k[1].kept], [1, true]);
+  assert.ok(k.every(x => /^t\d+$/.test(x.team)), 'by this league’s team ids');
 });
 check('import: the commissioner is linked to their own ESPN team (by SWID)', () => assert.deepStrictEqual(call('me', { t: T }).me.teams, ['t5']));
 check('one time: a league imported before the defense fix gets its scoring from ESPN again', () => {

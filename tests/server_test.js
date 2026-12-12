@@ -468,6 +468,12 @@ check('keepers: costs from this season’s draft, picking waits for the season t
   assert.match(tryCall('keeperPick', { t: T, team: 't2', players: [roster[1]] }).error, /can’t keep him again/);
   assert.match(tryCall('keeperPick', { t: T, team: 't2', players: [roster[0], roster[2]] }).error, /at most/);
   assert.deepStrictEqual(call('keepers', { t: M2 }).picks.t2.map(p => p.id), [roster[0]]);
+  // this season's keepers: each by the round he went in last year's draft (not "K"), and their fees count in Money
+  const sd2 = LH.league.seasonDoc(); sd2.keepers = [{ team: 't2', player: roster[1], lastRound: 2, kept: false }, { team: 't3', player: LH.league.state().rosters.t3[0].id, lastRound: null, kept: false }]; sd2.keepersFor = LH.league.load().settings.league.season; LH.store.put('season', sd2);
+  const cur = call('keepers', { t: M2 }).current, mine2 = cur.filter(x => x.team === 't2')[0].player;
+  assert.strictEqual(mine2.tag, 'R2'); assert.strictEqual(mine2.fee, 40); assert.strictEqual(cur.filter(x => x.team === 't3')[0].player.tag, 'UD');
+  LH.api.changed(); const money = JSON.parse(LH.api.doGet({ parameter: { a: 'boot' } }).getContent()).money;
+  assert.strictEqual(money.teams.filter(r => r.team === 't2')[0].keeper, 40, 'the keeper fee is in Money');
 });
 check('new season: refused until the season is over; then rosters empty, keepers wait for the draft, history saved', () => {
   assert.match(tryCall('newSeason', { t: T }).error, /isn’t over/);

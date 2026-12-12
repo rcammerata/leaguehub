@@ -124,6 +124,9 @@
     if (!wk.shown) return APP.title(wk.current === null && Object.keys(b.results || {}).length ? 'Season Over' : 'Offseason', b.league.season + ' Season') + offseason();
     const held = wk.current && wk.shown !== wk.current;
     let html = APP.title('Week ' + wk.shown, wk.playoff ? 'Playoffs' : 'Regular Season');
+    // before the draft (nobody has players yet): when it is, and the way in
+    const d = b.draft || {}, drafted = Object.keys(b.rosters || {}).some(t => (b.rosters[t] || []).length);
+    if (!drafted && d.status !== 'done') html += '<div class="card empty" style="margin-bottom:14px"><p><b>' + (d.status === 'live' ? 'The draft is on now' : d.when ? 'Draft: ' + esc(U.when(d.when, { date: true })) : 'The draft hasn’t been scheduled yet') + '</b></p><p class="sub"><a class="link" href="#draft">' + (d.status === 'live' ? 'Join the Draft' : 'Go to the Draft') + '</a></p></div>';
     if (held && s.display.holdLastWeek) html += '<div class="notice">Final scores. Week ' + wk.current + ' shows here ' + U.DOW[s.display.holdDay] + ' at ' + ((s.display.holdHour % 12) || 12) + ' ' + (s.display.holdHour < 12 ? 'AM' : 'PM') + '.</div>';
     if (wk.bestBall) html += '<div class="notice">Your bench counts this week. At the end of the week, your best possible lineup is used.</div>';
     const games = ordered();

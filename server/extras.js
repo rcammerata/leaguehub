@@ -199,8 +199,15 @@
   X.costOf = (s, info, player) => {
     const pid = String(player), kept = (info.kept || {})[pid], round = Number((info.rounds || {})[pid]) || 0;
     const tag = kept ? 'K' : round ? 'R' + round : 'UD';
-    const feeRound = kept ? 1 : round || s.keepers.undraftedRound;
-    return { tag, round: DR.keeperRound(s, round || null, !!kept), fee: s.money.enabled ? U.num((s.money.keeperFees || [])[feeRound - 1]) : 0, keptBy: kept || '' };
+    return { tag, round: DR.keeperRound(s, round || null, !!kept), fee: s.money.enabled ? LH.money.keeperFee(s, round, !!kept) : 0, keptBy: kept || '' };
+  };
+  // This season's keepers with what they cost: by last year's round (sd.keepers, saved at the new season or copied
+  // from ESPN with last year's draft), or, without that, only who was kept in this season's draft
+  X.seasonKeepers = (s, sd) => {
+    const list = (sd.keepers || []).filter(k => k.player && k.team && (sd.keepersFor == null || sd.keepersFor === s.league.season));
+    const kept = (sd.draftInfo || {}).kept || {};
+    if (list.length) return list.map(k => ({ team: k.team, player: Number(k.player), tag: k.kept ? 'K' : k.lastRound ? 'R' + k.lastRound : 'UD', fee: s.money.enabled ? LH.money.keeperFee(s, k.lastRound, k.kept) : 0, round: DR.keeperRound(s, k.lastRound || null, !!k.kept), known: true }));
+    return Object.keys(kept).map(pid => ({ team: kept[pid], player: Number(pid), tag: '', fee: 0, round: null, known: false }));
   };
   const kdoc = (season) => { const d = ST.get('keepers'); return d && d.season === season ? d : { season, picks: {}, at: {}, locked: false }; };
   // Picking opens when the season is over and closes when the commissioner locks it (or the next draft starts)
@@ -224,7 +231,7 @@
     const rows = G.rows(league, st, clk, clk.current || clk.shown || 1);
     const p = (id) => { const r = G.row(league, clk, clk.current || clk.shown || 1, id, rows); return Object.assign({ id: Number(id), n: r.n, pos: r.pos, tm: r.tm }, X.costOf(s, info, id)); };
     // this season's keepers (from the draft), and each of my players' cost for next season
-    const current = Object.keys(info.kept || {}).map(pid => ({ team: info.kept[pid], player: p(pid) }));
+    const current = X.seasonKeepers(s, sd).map(k => ({ team: k.team, player: Object.assign(p(k.player), { tag: k.tag, fee: k.fee, round: k.round, known: k.known }) }));
     const mine = {};
     teams.forEach(t => { mine[t] = (st.rosters[t] || []).map(e => p(e.id)).sort((a, b) => (a.fee - b.fee) || a.n.localeCompare(b.n)); });
     // next season's picks: yours, or everyone's once picking is closed (the commissioner always sees them all)
@@ -276,7 +283,7 @@
       Object.keys(kd.picks || {}).forEach(t => (kd.picks[t] || []).forEach(pid => keepers.push({ team: t, player: Number(pid), lastRound: Number((info.rounds || {})[String(pid)]) || null, kept: !!(info.kept || {})[String(pid)] })));
       league.settings = LH.settings.apply(s, { 'league.season': year + 1, 'draft.when': null });
       const ns = league.settings;
-      ST.put('season', { schedule: LH.season.makeSchedule(ns, league.teams), results: {}, bench: {}, lineups: {}, final: {}, keepers, payments: [] });
+      ST.put('season', { schedule: LH.season.makeSchedule(ns, league.teams), results: {}, bench: {}, lineups: {}, final: {}, keepers, keepersFor: year + 1, payments: [] });
       const fresh = {}; LH.moves.init(fresh, ns, league.teams);
       fresh.order = DR.orderFrom(ns, league.teams, league.lastSeason);
       ST.put('state', fresh);

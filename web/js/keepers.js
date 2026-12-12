@@ -1,48 +1,73 @@
 /*
- * The app, part 10: Keepers. This season's keepers (with each one's tag and fee, like the league site), what each of
- * your players would cost to keep next season, and picking your keeper once the season is over. The commissioner
- * sees everyone's picks, can set any team's, and closes picking before the draft.
+ * The app, part 10: Keepers. A selector at the top: your keeper for next season (each of your players with his picture
+ * and what keeping him would cost; picking opens when the season is over), this season's keepers (each with the round
+ * he went in last year's draft and his fee), and everyone's picks once picking closes. Commissioner Tools, Keepers:
+ * everyone's picks, setting a team's keeper, and closing picking before the draft.
  */
 (function () {
   const LH = window.LH, U = LH.util, APP = window.APP, esc = U.esc;
   const st = APP.state;
-  const load = () => APP.api('keepers').then(r => { st.keep = r; st.keepAt = Date.now(); }).catch(e => { st.keep = { error: e.message }; }).then(() => { if (APP.route().name === 'keepers') APP.render(); });
-  const tag = (p) => p.tag === 'UD' ? 'UD' : p.tag;
+  const load = () => APP.api('keepers').then(r => { st.keep = r; st.keepAt = Date.now(); }).catch(e => { st.keep = { error: e.message }; }).then(() => { if (APP.route().name === 'keepers' || APP.route().name === 'commish') APP.render(); });
+  const tag = (p) => p.tag;
   const feeText = (p) => APP.settings().money.enabled ? (p.fee ? APP.money(p.fee) : 'Free') : (p.round ? 'Round ' + p.round : 'Extra');
-  const tagHelp = (s) => 'K: kept this season (counts as round 1). R1 to R' + Math.max(5, (s.money.keeperFees || []).length) + ': the round he was drafted this season. UD: not drafted.';
+  // What the tags on next season's list mean
+  const tagHelp = (s, k) => 'R1 to R' + Math.max(5, (s.money.keeperFees || []).length) + ': the round he went in the ' + k.season + ' draft. UD: not drafted. K: kept in ' + k.season +
+    (s.keepers.noRepeat ? ', so he can’t be kept by the same team again.' : ', so he costs a round 1 keeper.');
+  const ask = () => { if (!st.keep || Date.now() - (st.keepAt || 0) > 60000) { if (!st.keepLoading) { st.keepLoading = true; setTimeout(() => load().then(() => { st.keepLoading = false; }), 0); } } };
+  // One row design for every list on this page: a picture (the player's, or the team's logo), the name over a smaller
+  // line, and what it costs at the right
+  const fee = (p) => APP.settings().money.enabled ? (p.fee ? 'Fee <b>' + APP.money(p.fee) + '</b>' : '<b>Free</b>') : '<b>' + (p.round ? 'Round ' + p.round : 'No Pick') + '</b>';
+  const teamRow = (team, p) => '<div class="kr">' + APP.logo(team, 'sm') + '<div class="who"><div class="tn">' + esc(APP.team(team).name) + '</div>' + (APP.mgr(team) || '<div class="mg"> </div>') + '</div>' +
+    '<div class="kr-v"><div class="kp">' + (p ? esc(APP.short(p.n, p.pos)) + (p.tag ? ' (' + esc(p.tag) + ')' : '') : 'None') + '</div><div class="kf">' + (p && p.known !== false ? fee(p) : ' ') + '</div></div></div>';
+  const list = (rows) => '<div class="card klist">' + rows + '</div>';
+  const byTeam = (rows) => { const out = {}; rows.forEach(x => { (out[x.team] = out[x.team] || []).push(x.player); }); return out; };
+  const teamsAz = () => APP.state.boot.teams.slice().sort((x, y) => x.name.localeCompare(y.name));
+  // Everyone's keepers for one season, team by team (with the team's logo)
+  const seasonList = (got) => list(teamsAz().map(t => (got[t.id] || [null]).map(p => teamRow(t.id, p)).join('')).join(''));
 
-  APP.views.keepers = () => {
-    const s = APP.settings(), b = APP.state.boot, k = st.keep;
-    if (!k || Date.now() - (st.keepAt || 0) > 60000) { if (!st.keepLoading) { st.keepLoading = true; setTimeout(() => load().then(() => { st.keepLoading = false; }), 0); } }
+  APP.views.keepers = (tabArg) => {
+    const s = APP.settings(), k = st.keep;
+    ask();
     let html = APP.title('Keepers', s.keepers.max ? (s.keepers.max === 1 ? 'Each team keeps 1 player' : 'Each team keeps up to ' + s.keepers.max + ' players') : 'This league doesn’t have keepers');
     if (!k) return html + '<div class="loading"><span class="spin"></span>Loading keepers…</div>';
     if (k.error) return html + '<div class="err">' + esc(k.error) + '</div>';
-    // One row design for every list on this page: the name over a smaller line, and what it costs at the right
-    const fee = (p) => s.money.enabled ? (p.fee ? 'Fee <b>' + APP.money(p.fee) + '</b>' : '<b>Free</b>') : '<b>' + (p.round ? 'Round ' + p.round : 'No Pick') + '</b>';
-    const teamRow = (team, p) => '<div class="kr">' + APP.logo(team, 'sm') + '<div class="who"><div class="tn">' + esc(APP.team(team).name) + '</div>' + (APP.mgr(team) || '<div class="mg">\u00a0</div>') + '</div>' +
-      '<div class="kr-v"><div class="kp">' + (p ? esc(APP.short(p.n, p.pos)) + ' (' + esc(tag(p)) + ')' : 'None') + '</div><div class="kf">' + (p ? fee(p) : '\u00a0') + '</div></div></div>';
-    const list = (rows) => '<div class="card klist">' + rows + '</div>';
-    const teams = b.teams.slice().sort((x, y) => x.name.localeCompare(y.name));
-    // Next season: what each of my players would cost, and my pick once picking is open
     const my = APP.myTeam(), mine = (k.mine || {})[my] || [], picked = ((k.picks || {})[my] || []).map(p => p.id);
-    html += APP.section(k.next + ' Keepers', k.open ? 'Pick yours (you can change it until picking closes)' : k.locked ? 'Picking is closed' : 'Picking opens when the ' + k.season + ' season ends');
-    if (!k.haveRounds) html += '<div class="notice">This season’s draft rounds aren’t in the app yet, so every player shows as undrafted for now.</div>';
-    if (my && mine.length) {
-      html += list(mine.map(p => {
-        const blocked = s.keepers.noRepeat && p.keptBy === my, on = picked.indexOf(p.id) > -1;
-        return '<label class="kr np' + (k.open ? ' pick' : '') + (on ? ' on' : '') + '"><div class="who"><div class="tn">' + esc(p.n) + ' (' + esc(tag(p)) + ')</div><div class="mg">' + esc([APP.pos(p.pos), p.tm].filter(Boolean).join(', ')) + (blocked ? ', you kept him this season' : '') + '</div></div>' +
-          '<div class="kr-v"><div class="kf">' + fee(p) + '</div></div>' + (k.open ? '<input type="checkbox" data-change="keepPick" data-id="' + p.id + '"' + (on ? ' checked' : '') + (blocked ? ' disabled' : '') + ' aria-label="Keep ' + esc(p.n) + '">' : '') + '</label>';
-      }).join('')) + '<p class="sub" style="margin:8px 0 0">' + esc(tagHelp(s)) + '</p>';
-    } else if (my) html += '<div class="card empty"><p class="sub">Nobody on your roster right now.</p></div>';
-    if (!k.hidden && Object.keys(k.picks || {}).length) html += APP.section('Everyone’s ' + k.next + ' Keepers', '', 'h3') + list(teams.map(t => { const got = (k.picks || {})[t.id] || []; return got.length ? got.map(p => teamRow(t.id, p)).join('') : teamRow(t.id, null); }).join(''));
-    else if (k.hidden && k.open) html += '<p class="sub" style="margin:8px 0 0">Everyone’s keepers show here once picking closes.</p>';
-    if (APP.isCommish()) html += '<div class="btns">' + (k.locked ? '<button class="btn" data-act="keepLock" data-v="0">Open Keeper Picks Again</button>' : '<button class="btn" data-act="keepLock" data-v="1">Close Keeper Picks</button>') + '<button class="btn" data-act="keepSet">Set a Team’s Keeper</button></div>';
-    // This season's keepers (from the draft)
-    if ((k.current || []).length || k.haveRounds) {
-      const byTeam = {}; (k.current || []).forEach(x => { (byTeam[x.team] = byTeam[x.team] || []).push(x.player); });
-      html += APP.section(k.season + ' Keepers', 'From this season’s draft') + list(teams.map(t => (byTeam[t.id] || [null]).map(p => teamRow(t.id, p)).join('')).join(''));
+    const everyone = !k.hidden && Object.keys(k.picks || {}).length;
+    // a selector at the top: your pick for next season, this season's keepers, and everyone's picks once they show
+    const tabs = [my ? ['mine', 'Your ' + k.next + ' Keeper'] : null, ['season', k.season + ' Keepers'], everyone ? ['next', 'Everyone’s ' + k.next] : null].filter(Boolean);
+    let tab = tabArg || st.keepTab || (my && k.open ? 'mine' : 'season');
+    if (!tabs.some(x => x[0] === tab)) tab = tabs[0][0];
+    st.keepTab = tab;
+    html += '<div class="segs one"><div class="seg" role="group" aria-label="Choose keepers">' + tabs.map(x => '<button type="button" data-act="keepTab" data-v="' + x[0] + '" aria-pressed="' + (tab === x[0]) + '">' + esc(x[1]) + '</button>').join('') + '</div></div>';
+    if (tab === 'season') {
+      const cur = k.current || [];
+      if (!cur.length) return html + '<div class="card empty"><p class="sub">No keepers this season.</p></div>';
+      return html + seasonList(byTeam(cur)) + (cur.some(x => x.player.known === false) ? '' : '<p class="sub" style="margin:8px 0 0">The round each went in the ' + (k.season - 1) + ' draft (UD: not drafted), and what keeping him cost.</p>');
     }
+    if (tab === 'next') return html + seasonList((k.picks || {}));
+    // Your pick for next season: each of your players with his picture and what keeping him would cost
+    html += APP.section('Your ' + k.next + ' Keeper', k.open ? 'Pick yours (you can change it until picking closes)' : k.locked ? 'Picking is closed' : 'Picking opens when the ' + k.season + ' season ends');
+    if (!k.haveRounds) html += '<div class="notice">This season’s draft rounds aren’t in the app yet, so every player shows as undrafted for now.</div>';
+    if (!mine.length) return html + '<div class="card empty"><p class="sub">Nobody on your roster right now.</p></div>';
+    html += list(mine.map(p => {
+      const blocked = s.keepers.noRepeat && p.keptBy === my, on = picked.indexOf(p.id) > -1;
+      return '<label class="kr kp2' + (k.open ? ' pick' : '') + (on ? ' on' : '') + (blocked ? ' off' : '') + '">' + APP.photo(p) + '<div class="who"><div class="tn">' + esc(p.n) + ' (' + esc(tag(p)) + ')</div><div class="mg">' + esc([APP.pos(p.pos), p.tm].filter(Boolean).join(', ')) + (blocked ? ', kept in ' + k.season : '') + '</div></div>' +
+        '<div class="kr-v"><div class="kf">' + (blocked ? 'Can’t keep' : fee(p)) + '</div></div>' + (k.open ? '<input type="checkbox" data-change="keepPick" data-id="' + p.id + '"' + (on ? ' checked' : '') + (blocked ? ' disabled' : '') + ' aria-label="Keep ' + esc(p.n) + '">' : '') + '</label>';
+    }).join('')) + '<p class="sub" style="margin:8px 0 0">' + esc(tagHelp(s, k)) + '</p>';
+    if (k.hidden && k.open) html += '<p class="sub" style="margin:8px 0 0">Everyone’s keepers show here once picking closes.</p>';
     return html;
+  };
+  APP.actions.keepTab = (el) => { st.keepTab = el.getAttribute('data-v'); APP.render(); };
+  // Commissioner Tools, Keepers: everyone's picks, setting a team's keeper, and closing picking
+  APP.views.c_keepers = () => {
+    const k = st.keep;
+    ask();
+    let html = APP.back('#commish', 'Commissioner Tools') + APP.title('Keepers', 'Everyone’s picks, setting a team’s keeper, and closing picking');
+    if (!k) return html + '<div class="loading"><span class="spin"></span>Loading keepers…</div>';
+    if (k.error) return html + '<div class="err">' + esc(k.error) + '</div>';
+    html += '<div class="card form"><p style="margin:0 0 10px">' + (k.locked ? 'Keeper picks are closed.' : k.open ? 'Keeper picks are open.' : 'Keeper picks open when the ' + k.season + ' season ends.') + '</p><div class="btns" style="margin:0">' +
+      (k.locked ? '<button class="btn" data-act="keepLock" data-v="0">Open Keeper Picks Again</button>' : '<button class="btn" data-act="keepLock" data-v="1">Close Keeper Picks</button>') + '<button class="btn" data-act="keepSet">Set a Team’s Keeper</button></div></div>';
+    return html + APP.section('Everyone’s ' + k.next + ' Keepers') + seasonList(k.picks || {});
   };
   APP.actions.keepPick = (el) => {
     const k = st.keep, my = APP.myTeam(), s = APP.settings(), id = Number(el.getAttribute('data-id'));

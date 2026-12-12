@@ -138,6 +138,7 @@ Fees, prizes, and payment options.
 | Keeper fee by last year’s round | Round 1 first. A player kept last year counts as round 1. | none |
 | Free pickups per team |  | 0 |
 | Fee per pickup after that |  | $0 |
+| Show each pickup’s fee on Activity | In parentheses after the team’s name. | off |
 | Fee per trade (each team) |  | $0 |
 | Weekly high score prize | Ties split it. | $0 |
 | Keeper, pickup, and trade fees go to | Choices: The prize pot (Split by the prize percentages below); The two winners (Half to the champion and half to the total points winner). | The prize pot |

@@ -6,12 +6,19 @@
   const LH = root.LH, U = LH.util;
   const MO = LH.money = {};
 
-  // results: { week: { teamId: points } } for finished weeks; tx: the transaction log; keepers: [{ team, round, kept }]
+  // A keeper's fee: by the round he went in last year's draft (undrafted: the league's undrafted round), or round 1's
+  // fee for a player kept last year too (when the league allows that)
+  MO.keeperFee = (s, lastRound, keptLastYear) => {
+    const r = keptLastYear ? 1 : Number(lastRound) || Number(s.keepers.undraftedRound) || 0;
+    return r ? U.num((s.money.keeperFees || [])[r - 1]) : 0;
+  };
+  // results: { week: { teamId: points } } for finished weeks; tx: the transaction log;
+  // keepers: [{ team, player, lastRound, kept }] (this season's keepers: last year's round, and whether he was kept then)
   // places: { champion: [ids], points: [ids] } (1st, 2nd, 3rd…) once the season is over; payments: [{ team, amount }]
   MO.summary = (s, teams, results, tx, keepers, places, payments) => {
     const m = s.money, row = {};
     teams.forEach(t => { row[t.id] = { team: t.id, entry: m.entry, keeper: 0, moves: 0, moveFees: 0, trades: 0, tradeFees: 0, weekly: 0, weeklyWins: [], prizes: 0, paid: 0 }; });
-    (keepers || []).forEach(k => { const r = row[k.team]; if (r) r.keeper += U.num(m.keeperFees[Math.max(0, (k.kept ? 1 : (k.round || 99)) - 1)]); });
+    (keepers || []).forEach(k => { const r = row[k.team]; if (r) r.keeper += MO.keeperFee(s, k.lastRound != null ? k.lastRound : k.round, k.kept); });
     const counted = {};
     (tx || []).filter(t => !t.undone).sort((a, b) => a.at - b.at).forEach(t => {
       const r = row[t.team]; if (!r) return;
