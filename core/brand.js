@@ -34,6 +34,21 @@
   B.mix = (a, b, t) => { const x = B.rgb(a), y = B.rgb(b); return B.hex(x.map((v, i) => v + (y[i] - v) * t)); };
   B.luminance = (hex) => { const c = B.rgb(hex).map(v => { v /= 255; return v <= 0.03928 ? v / 12.92 : Math.pow((v + 0.055) / 1.055, 2.4); }); return 0.2126 * c[0] + 0.7152 * c[1] + 0.0722 * c[2]; };
   B.contrast = (a, b) => { const x = B.luminance(a), y = B.luminance(b); return (Math.max(x, y) + 0.05) / (Math.min(x, y) + 0.05); };
+  // Hue (0-360) and how colorful a color is (0-1)
+  B.hsl = (hex) => {
+    const [r, g, b] = B.rgb(hex).map(v => v / 255), mx = Math.max(r, g, b), mn = Math.min(r, g, b), d = mx - mn, l = (mx + mn) / 2;
+    if (!d) return [0, 0, l];
+    const h = mx === r ? ((g - b) / d) % 6 : mx === g ? (b - r) / d + 2 : (r - g) / d + 4;
+    return [(h * 60 + 360) % 360, d / (1 - Math.abs(2 * l - 1)), l];
+  };
+  // 'red' or 'green' when a league color could be mistaken for "down" or "up"
+  B.kind = (hex) => {
+    const [h, s] = B.hsl(hex);
+    if (s < 0.3) return '';
+    if (h < 22 || h >= 325) return 'red';
+    if (h >= 75 && h < 180) return 'green';
+    return '';
+  };
   B.textOn = (bg) => B.contrast(bg, '#111111') >= B.contrast(bg, '#ffffff') ? '#111111' : '#ffffff';
   // A version of the color that reads well as text on a dark or light page
   B.readable = (color, pageBg) => {

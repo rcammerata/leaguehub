@@ -429,6 +429,24 @@ check('backup mode: off again, what the commissioner entered stays', () => {
   call('drop', { t: M2, team: 't2', player: LH.league.state().rosters.t2.slice(-1)[0].id });   // moves work again
 });
 // ---- Keepers
+check('public page: a league can hide managers’ names from visitors; signed in, everyone’s names are there', () => {
+  call('settings', { t: T, changes: { 'display.publicNames': false } });
+  try {
+    LH.api.changed();
+    const vis = JSON.parse(LH.api.doGet({ parameter: { a: 'boot' } }).getContent());
+    assert.ok(vis.namesHidden && vis.teams.every(t => !t.manager), 'team names only');
+    assert.ok((vis.history || []).every(h => (h.champion || []).concat(h.points || []).every(x => !x || !x.manager)), 'League History too');
+    const signed = call('boot', { t: T });
+    assert.ok(!signed.namesHidden && signed.teams.some(t => t.manager), 'signed in: names');
+    assert.ok(tryCall('boot', {}).namesHidden, 'by POST without a sign-in: still hidden');
+  } finally { call('settings', { t: T, changes: { 'display.publicNames': true } }); }
+});
+check('public page: anyone can see this season’s keepers (just the list), and the page stays shut when the public page is off', () => {
+  const k = call('keepers', {});
+  assert.ok(k.visitor && Array.isArray(k.current) && !Object.keys(k.mine).length && !Object.keys(k.picks).length);
+  call('settings', { t: T, changes: { 'league.public': false } });
+  try { assert.match(tryCall('keepers', {}).error, /sign in/i); } finally { call('settings', { t: T, changes: { 'league.public': true } }); }
+});
 check('public page: on, anyone sees the league; off, only its name until someone signs in (or opens the TV board link)', () => {
   const open = JSON.parse(LH.api.doGet({ parameter: { a: 'boot' } }).getContent());
   assert.ok(open.teams && !open.private && open.settings.league.public !== false, 'the public page starts on');
@@ -465,7 +483,7 @@ check('keepers: costs from this season’s draft, picking waits for the season t
   assert.ok(!k.open, 'not open during the season');
   assert.match(tryCall('keeperPick', { t: M2, team: 't2', players: [roster[0]] }).error, /when the season is over/);
   call('keeperPick', { t: T, team: 't2', players: [roster[0]] });
-  assert.match(tryCall('keeperPick', { t: T, team: 't2', players: [roster[1]] }).error, /can’t keep him again/);
+  assert.match(tryCall('keeperPick', { t: T, team: 't2', players: [roster[1]] }).error, /can’t keep them again/);
   assert.match(tryCall('keeperPick', { t: T, team: 't2', players: [roster[0], roster[2]] }).error, /at most/);
   assert.deepStrictEqual(call('keepers', { t: M2 }).picks.t2.map(p => p.id), [roster[0]]);
   // this season's keepers: each by the round he went in last year's draft (not "K"), and their fees count in Money

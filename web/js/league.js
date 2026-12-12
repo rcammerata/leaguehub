@@ -29,10 +29,13 @@
     const ties = rows.some(r => r.t);
     const divSeg = divs.length ? '<div class="seg" role="group" aria-label="Choose standings">' + [['overall', 'Overall']].concat(divs.map(d => [d.id, d.name]))
       .map(x => '<button type="button" data-go="#standings/' + esc(x[0]) + '" aria-pressed="' + (mode === x[0]) + '">' + esc(x[1]) + '</button>').join('') + '</div>' : '';
-    let html = APP.title('Standings', 'The top ' + s.playoffs.teams + ' make the playoffs') + sub('standings', divSeg);
+    const dp = LH.settings.divPlayoffs(s);
+    let html = APP.title('Standings', dp ? 'The top ' + dp.per + ' in each division make the playoffs' : 'The top ' + s.playoffs.teams + ' make the playoffs') + sub('standings', divSeg);
     html += '<div class="card tbl-wrap"><table class="tbl"><thead><tr><th>#</th><th>Team</th><th class="num">Record</th><th class="num">Points</th></tr></thead><tbody>';
     // The Playoff Line takes the place of the line between the last team in and the first team out
-    const cutAt = mode === 'overall' && started && list.length > s.playoffs.teams ? s.playoffs.teams : -1;
+    // (playoffs by division: the line is in each division's own standings)
+    const cut = dp ? (mode !== 'overall' ? dp.per : 0) : mode === 'overall' ? s.playoffs.teams : 0;
+    const cutAt = cut && started && list.length > cut ? cut : -1;
     list.forEach((r, i) => {
       if (i === cutAt) html += '<tr class="cutline" aria-hidden="true"><td colspan="4"><div><span>Playoff Line</span></div></td></tr>';
       html += '<tr class="tap' + (i === cutAt - 1 ? ' cut-above' : '') + '" data-go="#teamview/' + esc(r.id) + '"><td class="rk">' + (mode === 'overall' ? r.rank : i + 1) + '</td><td class="tm">' + nameCell(r.id) + '</td><td class="num big">' + r.w + '-' + r.l + (ties ? '-' + r.t : '') + '</td><td class="num">' + APP.pts(r.pf) + '</td></tr>';
@@ -74,13 +77,9 @@
         '<b class="ws">' + APP.pts(v) + '</b><span class="wr">' + (w.live ? 'So Far' : APP.ordinal(rank)) + '</span></div>';
     });
     if (!rows) return '<div class="wkl"><p class="sub">No weekly scores yet.</p></div>';
-    const more = (extra || []).map(x => '<span>' + x[0] + ' <b>' + x[1] + '</b></span>').join('');
+    const more = (extra || []).map(x => '<span>' + x[0] + ': <b>' + x[1] + '</b></span>').join('');
     let sum = more ? '<div class="wkl-sum">' + more + '</div>' : '';
-    if (fin.length > 1) {
-      let best = fin[0], low = fin[0], total = 0;
-      fin.forEach(x => { total += x.v; if (x.v > best.v) best = x; if (x.v < low.v) low = x; });
-      sum = '<div class="wkl-sum">' + more + '<span>Average <b>' + APP.projPts(total / fin.length) + '</b></span><span>Best <b>' + APP.pts(best.v) + '</b> (Week ' + best.n + ')</span><span>Lowest <b>' + APP.pts(low.v) + '</b> (Week ' + low.n + ')</span></div>';
-    }
+    if (fin.length > 1) sum = '<div class="wkl-sum">' + more + '<span>Average: <b>' + APP.projPts(U.sum(fin, x => x.v) / fin.length) + '</b></span></div>';
     return '<div class="wkl">' + sum + rows + '</div>';
   };
   APP.views.points = () => {
@@ -130,7 +129,7 @@
     const b = APP.state.boot, s = APP.settings(), br = b.bracket, wk = b.week.shown || 0;
     let html = '';
     if (!br) {
-      const rows = (b.standings || []).slice(0, s.playoffs.teams), pw = LH.settings.playoffWeeks(s);
+      const byId = U.byKey(b.standings || [], 'id'), rows = LH.season.seeds(s, b.standings || []).map(x => byId[x.team]).filter(Boolean), pw = LH.settings.playoffWeeks(s);
       return html + APP.title('Playoffs', 'If the season ended today (weeks ' + pw[0] + ' through ' + pw[pw.length - 1] + ')') + sub('standings') +
         '<div class="card status-list">' + rows.map((r, i) => '<div class="st alive"><span class="sd">' + (i + 1) + '</span>' + nameCell(r.id) + '<span class="tag">' + r.w + '-' + r.l + (r.t ? '-' + r.t : '') + '</span></div>').join('') + '</div>';
     }
@@ -208,20 +207,26 @@
       '<div class="card pot split"><div><div class="sub">Total Pot</div><div class="big">' + APP.money(m.pot) + '</div></div><div class="parts"><div><span>Entry Fees</span><b>' + APP.money(m.entries) + '</b></div><div><span>Keeper Fees</span><b>' + APP.money(m.keeperFees) + '</b></div>' +
       '<div><span>Transaction Fees</span><b>' + APP.money(m.fees) + '</b></div><div><span>Paid In So Far</span><b>' + APP.money(paidIn) + '</b></div></div></div>';
     const line = (label, v) => '<div><span>' + esc(label) + '</span><b>' + APP.money(v, true) + '</b></div>';
+    const count = (n) => n ? ' (' + n + ')' : '';
+    // one line per keeper: "Keeper Fee (J. Sample, R2)"
+    const keeperLines = (r) => (r.keepers && r.keepers.length ? r.keepers : r.keeper ? [{ fee: r.keeper }] : []).map(k => {
+      const p = k.id ? APP.player(k.id) : null, who = p && !/^Player \d/.test(p.n) ? APP.short(p.n, p.pos) : '';
+      return line('Keeper Fee' + (who || k.round ? ' (' + [who, k.round ? 'R' + k.round : ''].filter(Boolean).join(', ') + ')' : ''), -k.fee);
+    }).join('');
     html += APP.section('Balances', 'Click name for further details') + '<div class="card people">' + m.teams.slice().sort((x, y) => (x.balance - y.balance) || APP.team(x.team).name.localeCompare(APP.team(y.team).name)).map(r => {
       const cls = r.balance < 0 ? 'owes' : r.balance > 0 ? 'owed' : '', word = r.balance < 0 ? 'Owes' : r.balance > 0 ? 'Is Owed' : 'Even', t = APP.team(r.team);
       return '<details class="person"><summary><div class="tw">' + APP.logo(r.team, 'sm') + '<div><div class="tn">' + esc(t.manager || t.name) + '</div><div class="mg">' + esc(t.manager ? t.name : '') + '</div></div></div>' +
         '<div class="bal ' + cls + '"><small>' + word + '</small> <b>' + (r.balance ? APP.money(Math.abs(r.balance)) : '$0') + '</b></div>' + chev() + '</summary>' +
-        '<div class="lines">' + line('Entry Fee', -r.entry) + (r.keeper ? line('Keeper Fee', -r.keeper) : '') + line('Transaction Fees' + (r.moves ? ' (' + APP.plural(r.moves, 'move', 'moves') + ')' : ''), -(r.moveFees + r.tradeFees)) +
-        line('Paid In', r.paid) + line('Weekly High Scores', r.weekly) + line('Place Winnings', r.prizes) + '<div class="sum"><span>Balance</span><span>' + APP.money(r.balance, true) + '</span></div></div></details>';
+        '<div class="lines">' + line('Entry Fee', -r.entry) + keeperLines(r) + line('Transactions' + count((r.moves || 0) + (r.trades || 0)), -(r.moveFees + r.tradeFees)) +
+        line('Paid In', r.paid) + line('Weekly High Scores' + count((r.weeklyWins || []).length), r.weekly) + line('Place Winnings', r.prizes) + '<div class="sum"><span>Balance</span><span>' + APP.money(r.balance, true) + '</span></div></div></details>';
     }).join('') + '</div>';
     // Place winnings: what each place is worth (and who has it, once the season is over)
     const pool = m.prizePool, br = b.bracket, label = s.league.champLabel || 'Championship';
-    const places = (pcts, who) => (pcts || []).map((p, i) => p ? '<div class="place"><span class="p">' + (i + 1) + '</span><span class="who' + (who[i] ? '' : ' tbd') + '">' + esc(who[i] ? APP.team(who[i]).name : 'TBD') + '</span><span class="amt">' + APP.money(pool * p / 100) + '</span></div>' : '').join('');
+    const places = (pcts, who, k) => (pcts || []).map((p, i) => p ? '<div class="place"><span class="p">' + (i + 1) + '</span><span class="who' + (who[i] ? '' : ' tbd') + '">' + esc(who[i] ? APP.team(who[i]).name : 'TBD') + '</span><span class="amt">' + APP.money(m.places && m.places[k] && m.places[k][i] != null ? m.places[k][i] : pool * p / 100) + '</span></div>' : '').join('');
     const champs = br && br.champion ? [br.champion, br.runnerUp, br.third] : [];
     const pts = b.week.current == null ? b.teams.map(t => ({ id: t.id, v: seasonTotal(t.id) })).sort((x, y) => y.v - x.v).map(x => x.id) : [];
-    const cards = [[label, s.money.payouts.champion, champs], ['Total Points', s.money.payouts.points, pts]].filter(c => (c[1] || []).some(Boolean));
-    if (cards.length) html += APP.section('Place Winnings') + '<div class="payouts">' + cards.map(c => '<div class="card"><h3>' + esc(c[0]) + '</h3>' + places(c[1], c[2]) + '</div>').join('') + '</div>';
+    const cards = [[label, s.money.payouts.champion, champs, 'champion'], ['Total Points', s.money.payouts.points, pts, 'points']].filter(c => (c[1] || []).some(Boolean));
+    if (cards.length) html += APP.section('Place Winnings') + '<div class="payouts">' + cards.map(c => '<div class="card"><h3>' + esc(c[0]) + '</h3>' + places(c[1], c[2], c[3]) + '</div>').join('') + '</div>';
     // Payment options, for people signed in: where to send money, and how each manager wants to be paid
     if (s.money.payOptions && APP.me()) html += payOptions();
     return html;
@@ -360,27 +365,24 @@
     const every = (id, v) => { const n = v ? 1 / Math.abs(v) : 0; return (id === 3 || id === 24 || id === 42) && n > 1 && Math.abs(n - Math.round(n)) < 1e-6 ? Math.round(n) : 0; };
     const line = (id) => { const v = Number(items[id]), n = every(id, v); return '<tr><td>' + esc((n ? 'Every ' + n + ' ' : '') + LH.scoring.label(id)) + '</td><td class="num big">' + (n ? val(v > 0 ? 1 : -1) : nice(id, v)) + '</td></tr>'; };
     const tables = order.filter(g => byGroup[g]).map(g => APP.section(g, '', 'h3') + '<div class="card"><table class="tbl"><tbody>' + byGroup[g].map(line).join('') + '</tbody></table></div>').join('');
-    // the lineup in words, like "QB, 2 RB, 2 WR/TE, FLEX, D/ST, and K"
-    const spots = []; LH.settings.starterSlots(s).map(k => APP.slot(k)).forEach(k => { const last = spots[spots.length - 1]; if (last && last[0] === k) last[1]++; else spots.push([k, 1]); });
-    const roster = spots.map(x => (x[1] > 1 ? x[1] + ' ' : '') + x[0]);
-    const parts = {
-      rules: APP.section('How it Works') + '<div class="card rules-card"><ul class="rules">' + (b.rules || []).map(r => '<li>' + esc(r) + '</li>').join('') + '</ul></div>',
-      scoring: APP.section('Scoring', 'Points for each stat') + (tables || '<div class="card empty"><p class="sub">No scoring set yet.</p></div>'),
-      lineup: APP.section('Lineup') + '<div class="card rules-card"><p style="margin:0">' + esc(APP.and(roster)) + (s.roster.slots.BN ? ', plus ' + APP.plural(s.roster.slots.BN, 'bench spot', 'bench spots') : '') + (s.roster.slots.IR ? ' and ' + APP.plural(s.roster.slots.IR, 'IR spot', 'IR spots') : '') + '</p></div>'
-    };
-    part = parts[part] ? part : 'rules';
-    // a selector at the top, so nobody scrolls past one part to reach the next
-    return APP.title('League Rules') + '<div class="seg" role="group" aria-label="Choose a part">' + [['rules', 'How it Works'], ['scoring', 'Scoring'], ['lineup', 'Lineup']]
-      .map(x => '<button type="button" data-go="#rules/' + x[0] + '" aria-pressed="' + (part === x[0]) + '">' + x[1] + '</button>').join('') + '</div>' + parts[part];
+    // one short table per tab (House Rules, the commissioner's own list, first when there is one)
+    const tabs = LH.rulesTables(s, b.teams.length, (b.divisions || []).length);
+    const tid = tabs.some(t => t.id === part) ? part : tabs[0].id, tab = tabs.filter(t => t.id === tid)[0];
+    const rowsHtml = (rows) => '<div class="card"><table class="tbl rtbl"><tbody>' + rows.map(r => '<tr><td>' + esc(r[0]) + '</td><td class="v">' + esc(r[1]) + '</td></tr>').join('') + '</tbody></table></div>';
+    const body = tab.list ? '<div class="card rules-card"><ul class="rules">' + tab.list.map(r => '<li>' + esc(r) + '</li>').join('') + '</ul></div>'
+      : rowsHtml(tab.rows) + (tab.note ? '<p class="sub" style="margin-top:8px">' + esc(tab.note) + '</p>' : '') +
+        (tid === 'scoring' ? APP.section('Points for Each Stat') + (tables || '<div class="card empty"><p class="sub">No scoring set yet.</p></div>') : '');
+    return APP.title('League Rules') + '<div class="chips" role="group" aria-label="Choose a part">' + tabs
+      .map(x => '<button type="button" class="chip" data-go="#rules/' + x.id + '" aria-pressed="' + (x.id === tid) + '">' + esc(x.title) + '</button>').join('') + '</div>' + body;
   };
   // League: for anyone not signed in, the league's other pages (its history, rules, and moves); signed in, More
   APP.views.league = () => {
     if (!APP.visitor()) return APP.views.more();
     const b = APP.state.boot, s = APP.settings(), tabs = APP.visitorTabs().map(t => t[0]);
-    const items = [['#week', 'Past Weeks', 'Every finished week’s matchups and scores'], APP.onEspn() && s.keepers.max ? ['#keepers', 'Keepers', 'This season’s keepers and what each cost'] : null, ['#history', 'League History', 'Champions, past seasons, and the leaderboard'], ['#rules', 'League Rules', 'How the league works, and what every stat is worth'], ['#activity', 'Activity', 'Every pickup, drop, and trade'],
+    const items = [['#week', 'Past Weeks', 'Every finished week’s matchups and scores'], s.keepers.max ? ['#keepers', 'Keepers', 'This season’s keepers and what each cost'] : null, ['#history', 'League History', 'Champions, past seasons, and the leaderboard'], ['#rules', 'League Rules', 'How the league works, and what every stat is worth'], ['#activity', 'Activity', 'Every pickup, drop, and trade'],
       b.bracket ? ['#playoffs', 'Playoffs', 'The bracket'] : null, b.money && tabs.indexOf('money') < 0 ? ['#money', 'Money', 'Dues, fees, and winnings'] : null,
       b.draft && b.draft.status === 'live' ? ['#board', 'Draft Board', 'Every pick, live'] : null, ['#install', 'Put the App on Your Phone', 'It opens like any other app']].filter(Boolean);
-    return APP.title('League', s.league.name) + '<div class="card list says">' + items.map(i => '<a class="item two" href="' + i[0] + '"><div><div class="tn">' + esc(i[1]) + '</div><div class="t2">' + esc(i[2]) + '</div></div>' + chev() + '</a>').join('') + '</div>' +
+    return APP.title('League', s.league.name) + '<div class="card list">' + items.map(i => '<a class="item two" href="' + i[0] + '"><div class="tn">' + esc(i[1]) + '</div>' + APP.icon('chev', 'go') + '</a>').join('') + '</div>' +
       // (a league on ESPN has no Sign In prompts: the commissioner signs in here)
       (APP.onEspn() ? '<p class="sub" style="margin-top:14px"><a class="link" href="#login">Commissioner Sign In</a></p>' : '');
   };

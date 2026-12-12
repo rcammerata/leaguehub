@@ -1,7 +1,12 @@
 :root{
   --bg:#161c23; --panel:#1e262f; --panel2:#27313b; --line:#33404c;
   --text:#eef2f5; --muted:#9dabb8; --faint:#6f7d8a;
-  --gold:#ffb612; --gold-text:#ffc53d; --on-gold:#1a1405;
+  --gold:#ffb612; --gold-text:#ffc53d; --on-gold:#1a1405; --gold-edge:#b07c00;
+  /* Winners and favorites use the league color, except a red one (the app sets these then), so red always means down */
+  --win:var(--gold); --win-text:var(--gold-text);
+  /* Claim is the same yellow in every league, so it never looks like another button */
+  --claim:#ffb612; --claim-edge:#b07c00; --on-claim:#1a1405;
+  --plan:var(--up);
   --up:#66cc92; --down:#f2917a; --on-down:#161c23;
   --mc-black:#e6e062;
   --r-lg:14px; --r-sm:8px;
@@ -95,14 +100,14 @@ h2 + .lede{margin-top:-6px}
 .mg{color:var(--muted);font-size:13px}
 .score{font-stretch:62%;font-weight:800;font-size:44px;line-height:1;text-align:right;grid-row:span 2;align-self:center}
 .note{font-size:13px;color:var(--muted)}
-.side.fav .note{color:var(--gold-text);font-weight:700}
-.side.win .note{color:var(--gold-text);font-weight:800}
+.side.fav .note{color:var(--win-text);font-weight:700}
+.side.win .note{color:var(--win-text);font-weight:800}
 .side.lose .score,.side.lose .tn{color:var(--muted)}
 .divider{display:flex;align-items:center;gap:10px;margin:8px 0;color:var(--muted);font-size:12px;font-weight:700}
 .divider i{flex:1;height:1px;background:var(--line)}
 .divider .go{width:16px;height:16px;flex:none;color:var(--faint);margin-right:-4px}
 a.match{display:block;text-decoration:none;color:inherit;-webkit-tap-highlight-color:transparent;transition:border-color .15s}
-a.match:hover{border-color:var(--muted)}
+@media (hover:hover){a.match:hover{border-color:var(--muted)}}
 a.match:active{transform:scale(.995)}
 
 /* Matchup detail */
@@ -115,14 +120,16 @@ a.match:active{transform:scale(.995)}
 .mh-side.R{text-align:right}
 .mh-score{font-stretch:62%;font-weight:800;font-size:50px;line-height:1;margin-top:10px}
 .mh-side .note{margin-top:2px}
-.mh-side.fav .note,.mh-side.win .note{color:var(--gold-text);font-weight:800}
+.mh-side.fav .note,.mh-side.win .note{color:var(--win-text);font-weight:800}
 .mh-side.lose .mh-score,.mh-side.lose .tn{color:var(--muted)}
 .wp{display:grid;grid-template-columns:auto 1fr auto;gap:10px;align-items:center;margin-top:16px}
 .wp b{font-stretch:75%;font-weight:800;font-size:18px}
 .wpbar{display:flex;gap:3px;height:8px}
 .wpbar i{display:block;border-radius:4px;background:var(--line)}
-.wpbar i.fav{background:var(--gold)}
-.wp b.fav{color:var(--gold-text)}
+.wpbar i.fav{background:var(--win)}
+.wp b.fav{color:var(--win-text)}
+.wpbar i.me-up{background:var(--up)}.wpbar i.me-down{background:var(--down)}
+.wp b.me-up{color:var(--up)}.wp b.me-down{color:var(--down)}
 .wpl{text-align:center;font-size:12.5px;color:var(--muted);margin-top:6px}
 .lineup{margin-top:12px;overflow:hidden}
 .lr{display:grid;grid-template-columns:minmax(0,1fr) 42px 34px 42px minmax(0,1fr);align-items:stretch;border-bottom:1px solid var(--line)}
@@ -130,7 +137,7 @@ a.match:active{transform:scale(.995)}
 .lr .pl{padding:7px 5px 7px 10px;min-width:0;align-self:center}
 /* Player card: click anything in a player's row */
 .lr [data-pc]{cursor:pointer;-webkit-tap-highlight-color:transparent}
-.lr [data-pc]:hover .pn{text-decoration:underline;text-underline-offset:2px}
+@media (hover:hover){.lr [data-pc]:hover .pn{text-decoration:underline;text-underline-offset:2px}}
 .pc-bg{position:fixed;inset:0;z-index:50;background:rgba(0,0,0,.55)}
 .pc{position:fixed;z-index:51;left:50%;top:50%;transform:translate(-50%,-50%);width:min(440px,calc(100vw - 24px));max-height:calc(100vh - 48px);max-height:calc(100dvh - 48px);overflow:auto;
   background:var(--panel);border:1px solid var(--line);border-radius:var(--r-lg);padding:18px 18px 16px;box-shadow:0 18px 50px rgba(0,0,0,.45)}
@@ -243,8 +250,8 @@ a.match:active{transform:scale(.995)}
 .wkr .wb i{display:block;height:100%;border-radius:3px;background:var(--muted)}
 .wkr .ws{text-align:right;font-weight:700}
 .wkr .wr{text-align:right;font-size:12.5px;color:var(--muted);white-space:nowrap}
-.wkr.hi .wb i{background:var(--gold)}
-.wkr.hi .wr{color:var(--gold-text);font-weight:700}
+.wkr.hi .wb i{background:var(--win)}
+.wkr.hi .wr{color:var(--win-text);font-weight:700}
 .wkr.live .wb i{opacity:.55}
 .wsec{font-size:12.5px;font-weight:700;color:var(--muted);margin:10px 0 2px}
 .weeks{display:grid;grid-template-columns:repeat(auto-fill,minmax(150px,1fr));gap:8px}
@@ -328,13 +335,13 @@ a.match:active{transform:scale(.995)}
 .bgame.champ{border-color:var(--gold)}
 .bteam{display:grid;grid-template-columns:22px 1fr auto;align-items:center;gap:8px;padding:7px 8px;border-radius:9px}
 a.bgame{text-decoration:none;color:inherit;-webkit-tap-highlight-color:transparent;transition:border-color .15s}
-a.bgame:hover{border-color:var(--muted)}
+@media (hover:hover){a.bgame:hover{border-color:var(--muted)}}
 a.bgame:active{transform:scale(.995)}
 .bteam .sd{font-size:12px;color:var(--muted);font-weight:700;text-align:center}
 .bteam .nm{font-weight:700;font-size:14.5px;line-height:1.2;overflow-wrap:anywhere}
 .bteam .pj{display:block;font-weight:500;font-size:12px;color:var(--muted)}
 .bteam .sc{font-stretch:75%;font-weight:800;font-size:19px}
-.bteam.win .sc,.bteam.win .nm{color:var(--gold-text)}
+.bteam.win .sc,.bteam.win .nm{color:var(--win-text)}
 .bteam.lose{opacity:.55}
 .bteam.tbd .nm{color:var(--faint);font-weight:500}
 .bteam.hl{background:var(--panel2);box-shadow:inset 0 0 0 1.5px var(--gold);opacity:1}
@@ -344,7 +351,7 @@ a.bgame:active{transform:scale(.995)}
 .st:last-child{border-bottom:0}
 .st .sd{font-stretch:62%;font-weight:800;font-size:20px;color:var(--muted)}
 .st .tag{font-size:13px;font-weight:700;color:var(--muted);white-space:nowrap}
-.st.alive .tag{color:var(--gold-text)}
+.st.alive .tag{color:var(--win-text)}
 .st.out .tn{color:var(--muted)}
 .st.hl{background:var(--panel2)}
 
@@ -356,7 +363,7 @@ a.bgame:active{transform:scale(.995)}
 .title-card{padding:12px 14px}
 .title-card .mgr{font-weight:800;font-size:17px}
 .title-card .yrs{font-size:13.5px;color:var(--muted);margin-top:4px}
-.trophy{color:var(--gold-text);font-weight:800}
+.trophy{color:var(--win-text);font-weight:800}
 .seasons{display:grid;gap:12px}
 .season{padding:14px 16px}
 .season-head{display:flex;justify-content:space-between;align-items:baseline;gap:12px}
@@ -368,7 +375,7 @@ a.bgame:active{transform:scale(.995)}
 .season-cols .t{color:var(--muted);font-size:12.5px;display:block}
 .links{display:flex;gap:10px;flex-wrap:wrap;margin-top:16px}
 .btn{display:inline-block;border:1px solid var(--line);background:var(--panel2);padding:8px 14px;border-radius:999px;font-weight:700;font-size:14px;cursor:pointer;text-decoration:none}
-.btn.gold{background:var(--gold);border-color:var(--gold);color:var(--on-gold)}
+.btn.gold{background:color-mix(in srgb,var(--gold) 85%,transparent);border:1.5px solid var(--gold-edge);color:var(--on-gold)}
 .btn[disabled]{opacity:.55;cursor:default}
 footer{max-width:1080px;margin:40px auto 0;padding:0 16px;color:var(--faint);font-size:13px}
 
@@ -452,7 +459,7 @@ h3{font-size:16px;font-weight:800;margin:22px 0 10px}
 .item{display:grid;grid-template-columns:auto 1fr auto;gap:10px 12px;align-items:center;padding:10px 14px;border-bottom:1px solid var(--line);text-decoration:none;color:inherit;width:100%;text-align:left;background:transparent;border-left:0;border-right:0;border-top:0;font:inherit;min-height:56px}
 .item:last-child{border-bottom:0}
 button.item,a.item,.item.tap{cursor:pointer;-webkit-tap-highlight-color:transparent}
-button.item:hover,a.item:hover,.item.tap:hover{background:var(--panel2)}
+@media (hover:hover){button.item:hover,a.item:hover,.item.tap:hover{background:var(--panel2)}}
 .item.two{grid-template-columns:1fr auto}
 .item .tn{font-size:15.5px}
 .item .t2{font-size:13px;color:var(--muted);margin-top:1px}
@@ -550,7 +557,7 @@ code{font-family:ui-monospace,Menlo,monospace;font-size:.95em;background:var(--p
 .row{display:flex;gap:12px;align-items:center;padding:10px 14px;border-bottom:1px solid var(--line);min-height:52px}
 .row:last-child{border-bottom:0}
 .row.tap{cursor:pointer;-webkit-tap-highlight-color:transparent}
-.row.tap:hover{background:var(--panel2)}
+@media (hover:hover){.row.tap:hover{background:var(--panel2)}}
 .row > svg{width:18px;height:18px;color:var(--faint);flex:none}
 .grow{flex:1;min-width:0}
 .name{font-weight:700;font-size:15.5px;overflow-wrap:anywhere}
@@ -579,7 +586,7 @@ code{font-family:ui-monospace,Menlo,monospace;font-size:.95em;background:var(--p
 .wordmark span{overflow:hidden;text-overflow:ellipsis}
 .status,.refresh{flex:none}
 .tbl tr.tap{cursor:pointer}
-.tbl tr.tap:hover td{background:var(--panel2)}
+@media (hover:hover){.tbl tr.tap:hover td{background:var(--panel2)}}
 /* ===== SHARED LAYOUT START (the same in the league's site and in the app: change both together) =====
    One set of sizes for every page. A page is its title with the note under it, then the selectors side by side, then
    the cards. Every team or player is a row built the same way: a logo (or a lineup spot), the name over a smaller
@@ -781,11 +788,15 @@ img.nfl{width:16px;height:16px;object-fit:contain;flex:none;vertical-align:-3px}
 .shx > div{min-width:0}
 .wkpick{--wkc:var(--gold-text);position:relative;display:inline-flex;flex:0 0 auto}
 .wkpick.past{--wkc:var(--muted)}
-.wkpick.next{--wkc:var(--up)}
+.wkpick.next{--wkc:var(--plan)}
 .wkv{font-size:14px;font-weight:700;line-height:20px;color:var(--wkc);background:var(--panel);border:1.5px solid var(--wkc);border-radius:999px;padding:6px 30px 6px 13px;white-space:nowrap}
 .wkpick select{position:absolute;inset:0;width:100%;height:100%;opacity:0;cursor:pointer;font-size:16px;appearance:none;-webkit-appearance:none}
 .wkpick:focus-within .wkv{outline:2px solid var(--gold);outline-offset:2px}
-.wkfinal{margin-left:auto;font-size:12px;font-weight:800;letter-spacing:.06em;text-transform:uppercase;color:var(--muted);border:1px solid var(--line);border-radius:999px;padding:4px 10px}
+.h1-tag{color:var(--muted)}
+.rtbl td:first-child{color:var(--muted);font-weight:600;font-size:14px;width:36%;padding-right:12px;vertical-align:top}
+.rtbl td.v{font-weight:600;font-size:15px;line-height:1.35}
+/* (a choice of a few buttons in a form, like My Settings' text size, is only as wide as its buttons) */
+.field > .seg{display:flex;width:max-content;max-width:100%;justify-self:start;align-self:flex-start}
 .wkpick::after{content:"";position:absolute;right:12px;top:50%;width:7px;height:7px;border-right:2px solid var(--wkc);border-bottom:2px solid var(--wkc);transform:translateY(-70%) rotate(45deg);pointer-events:none}
 .wknav{display:flex;align-items:center;gap:8px;margin:0 0 6px}
 .wkstep{width:36px;height:36px;border-radius:50%;border:1px solid var(--line);background:var(--panel);display:grid;place-items:center;padding:0;cursor:pointer}
@@ -924,10 +935,9 @@ img.nfl{width:16px;height:16px;object-fit:contain;flex:none;vertical-align:-3px}
 .crow .btn.sm{padding:6px 9px;font-size:12.5px;min-height:30px;white-space:nowrap}
 /* (most of each color, a little softer than solid, with an outline a shade darker so the button has a clear edge) */
 .btn.add{background:color-mix(in srgb,#1f9d55 85%,transparent);border:1.5px solid #11703a;color:#fff}
-.btn.claim{background:color-mix(in srgb,var(--gold) 82%,transparent);border:1.5px solid #b07c00;color:var(--on-gold)}
+.btn.claim{background:color-mix(in srgb,var(--claim) 82%,transparent);border:1.5px solid var(--claim-edge);color:var(--on-claim)}
 .btn.trade{background:color-mix(in srgb,#7e57c2 85%,transparent);border:1.5px solid #583599;color:#fff}
-.btn.drop{background:color-mix(in srgb,var(--down) 10%,transparent);border-width:1.5px}
-.btn.drop{background:transparent;border-color:var(--down);color:var(--down)}
+.btn.drop{background:color-mix(in srgb,#d64545 85%,transparent);border:1.5px solid #9e2a2a;color:#fff}
 .prow.chosen{background:var(--panel2)}
 .prow.chosen .ppos{color:var(--gold-text);font-size:16px}
 /* Rows without the two number columns (the draft room): the name and its line run across them */
@@ -977,7 +987,7 @@ input.sw:focus-visible{outline:2px solid var(--gold);outline-offset:2px}
 .swt b{display:block;font-size:14.5px;line-height:1.25;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
 .swt small{display:block;font-size:12px;color:var(--muted)}
 .swr .btn.sm{padding:6px 10px;font-size:12.5px;min-height:30px;white-space:nowrap}
-a.tile:hover{border-color:var(--gold)}
+@media (hover:hover){a.tile:hover{border-color:var(--gold)}}
 .tbtns{gap:10px 14px}
 .tbtns .check{margin:0}
 .notice.swap{border-left:4px solid var(--gold);color:var(--text)}

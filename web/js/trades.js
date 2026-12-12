@@ -37,7 +37,7 @@
       '<label class="field"><span>Trade with</span><select class="input" data-change="tradeTo"><option value="">Pick a team</option>' + others.map(x => '<option value="' + x.id + '"' + (x.id === t.to ? ' selected' : '') + '>' + U.esc(x.name) + '</option>').join('') + '</select></label>' +
       (t.to ? APP.section('You Give') + '<div class="card form">' + list(team, t.give, 'tradeGive') + '</div>' + APP.section('You Get') + '<div class="card form">' + list(t.to, t.get, 'tradeGet') + '</div>' +
         '<label class="field"><span>A note (optional)</span><input class="input" data-change="tradeNote" value="' + U.esc(t.note) + '" maxlength="300"></label>' +
-        '<p class="muted">You give ' + U.esc(names(t.give)) + ' and get ' + U.esc(names(t.get)) + '.</p><button class="btn gold block" data-act="tradeSend"' + (t.give.length || t.get.length ? '' : ' disabled') + '>Send the Offer</button>' : '');
+        (t.give.length || t.get.length ? '<p class="muted">You give ' + U.esc(names(t.give)) + ' and get ' + U.esc(names(t.get)) + '.</p>' : '') + '<button class="btn gold block" data-act="tradeSend"' + (t.give.length || t.get.length ? '' : ' disabled') + '>Send the Offer</button>' : '');
   };
   const tog = (arr, v, on) => { v = Number(v); const i = arr.indexOf(v); if (on && i < 0) arr.push(v); if (!on && i > -1) arr.splice(i, 1); };
   APP.actions.tradeTo = (el) => { APP.state.tdraft = { to: el.value, give: (APP.state.tdraft || {}).give || [], get: [], note: '' }; APP.render(); };

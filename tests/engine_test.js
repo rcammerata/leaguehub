@@ -400,6 +400,28 @@ check('Eastern time: daylight saving handled', () => {
   assert.strictEqual(U.et(Date.UTC(2026, 6, 4, 16, 0)).h, 12); assert.strictEqual(U.et(Date.UTC(2026, 11, 4, 17, 0)).h, 12);
   assert.strictEqual(U.when(U.etToMs(2026, 11, 29, 13, 0)), 'Sun 1:00 PM');
 });
+check('playoffs by division: each division has its own bracket, and the division champions meet', () => {
+  const dv = Object.assign(S.apply(s, { 'playoffs.teams': 8, 'playoffs.byDivision': true }), {});
+  dv.playoffs.divCount = 2;
+  const standings = teams.map((t, i) => ({ id: t.id, division: t.division, rank: i + 1 })).sort((a, b) => (Number(b.id.slice(1)) % 2) - (Number(a.id.slice(1)) % 2) || Number(a.id.slice(1)) - Number(b.id.slice(1)));
+  const seeds = LH.season.seeds(dv, standings);
+  assert.strictEqual(seeds.length, 8); assert.strictEqual(seeds.filter(x => x.division === 'A').length, 4);
+  const pts = (team) => 200 - Number(team.slice(1)) * 10;
+  const b = LH.season.bracket(dv, seeds, (team, weeks) => pts(team) * weeks.length, () => true);
+  assert.strictEqual(b.rounds.length, 3); assert.strictEqual(b.rounds[1].name, 'Division Finals');
+  // every game before the title game is between teams of the same division
+  const div = U.byKey(teams, 'id');
+  b.rounds.slice(0, 2).forEach(r => r.games.filter(g => g.kind !== 'third').forEach(g => assert.strictEqual(div[g.a.team].division, div[g.b.team].division)));
+  const fin = b.rounds[2].games.filter(g => g.kind === 'final')[0];
+  assert.notStrictEqual(div[fin.a.team].division, div[fin.b.team].division);
+  assert.strictEqual(b.champion, 't1');
+  // three divisions of 2: three division finals, then the champions (one of them with a bye)
+  const three = S.apply(s, { 'playoffs.teams': 6, 'playoffs.byDivision': true }); three.playoffs.divCount = 3;
+  const t3 = teams.slice(0, 6).map((t, i) => ({ id: t.id, division: ['X', 'Y', 'Z'][i % 3] }));
+  const b3 = LH.season.bracket(three, LH.season.seeds(three, t3), (team, weeks) => pts(team) * weeks.length, () => true);
+  assert.strictEqual(b3.rounds.length, S.playoffWeeks(three).length); assert.strictEqual(b3.rounds[0].games.length, 3);
+  assert.ok(b3.champion);
+});
 
 // ---- Money
 check('money: weekly prize split on a tie, fees after the free ones, balances', () => {
@@ -412,6 +434,35 @@ check('money: weekly prize split on a tie, fees after the free ones, balances', 
   assert.strictEqual(t1.balance, 10 - 105 + 100); assert.strictEqual(t2.balance, 195 - 100);
   const win = LH.money.summary(LH.settings.apply(ms, { 'money.feesTo': 'winners' }), two, { 1: { t1: 90, t2: 90 } }, [{ type: 'add', team: 't1', at: 1 }], [], { champion: ['t2'], points: ['t1'] }, []);
   assert.strictEqual(win.teams[1].prizes, 180 + 2.5, 'fees split between the champion and the points winner');
+});
+check('money: whole-dollar prizes the way the commissioner picks, and it all still adds up', () => {
+  const ms = S.apply(s, { 'money.enabled': true, 'money.entry': 100, 'money.weeklyPrize': 50, 'money.payouts': { champion: [55, 45], points: [] } });
+  const three = teams.slice(0, 3), res = { 1: { t1: 90, t2: 90, t3: 90 } }, places = { champion: ['t1', 't2'], points: [] };
+  const cents = LH.money.summary(ms, three, res, [], [], places, []);
+  assert.strictEqual(cents.teams[0].weekly, 16.67); assert.strictEqual(cents.leftover, 0);
+  const down = LH.money.summary(S.apply(ms, { 'money.rounding': 'down' }), three, res, [], [], places, []);
+  // pot 300 − 50 weekly = 250: 137.50 and 112.50, rounded down; the weekly 16.67s become 16s
+  assert.deepStrictEqual(down.teams.map(t => t.weekly), [16, 16, 16]); assert.strictEqual(down.teams[0].prizes, 137); assert.strictEqual(down.teams[1].prizes, 112);
+  assert.strictEqual(down.leftover, 3);
+  const near = LH.money.summary(S.apply(ms, { 'money.rounding': 'nearest' }), three, res, [], [], places, []);
+  assert.strictEqual(U.sum(near.teams, t => t.weekly + t.prizes), 300, 'nearest still pays out the whole pot');
+  assert.ok(near.teams.every(t => t.weekly % 1 === 0 && t.prizes % 1 === 0)); assert.strictEqual(near.leftover, 0);
+  assert.deepStrictEqual(near.places.champion, [near.teams[0].prizes, near.teams[1].prizes]);
+  const carry = LH.money.summary(S.apply(ms, { 'money.rounding': 'carry' }), three, res, [], [], places, [], 4);
+  assert.strictEqual(carry.pot, 304); assert.strictEqual(carry.prizePool, 254);
+});
+check('money: a keeper fee line knows the player and the round', () => {
+  const ms = S.apply(s, { 'money.enabled': true, 'money.keeperFees': [50, 40, 30], 'keepers.max': 1 });
+  const out = LH.money.summary(ms, teams.slice(0, 2), {}, [], [{ team: 't1', player: 99, lastRound: 2 }], null, []);
+  assert.deepStrictEqual(out.teams[0].keepers, [{ id: 99, round: 2, fee: 40 }]);
+});
+check('rules tables: house rules first, then tables from the settings', () => {
+  const t = S.apply(s, { 'rules.notes': '- Be nice\nPay on time', 'money.enabled': true, 'money.entry': 100, 'waivers.byeSwap': true });
+  const tabs = LH.rulesTables(t, 12, 2);
+  assert.deepStrictEqual(tabs.map(x => x.id), ['house', 'league', 'lineup', 'scoring', 'moves', 'draft', 'money']);
+  assert.deepStrictEqual(tabs[0].list, ['Be nice', 'Pay on time']);
+  assert.ok(tabs.filter(x => x.id === 'moves')[0].rows.some(r => r[0] === 'Bye-Week Swap'));
+  assert.ok(!LH.rulesTables(s, 10).some(x => x.id === 'house' || x.id === 'money'));
 });
 
 console.log(failed ? '\n' + failed + ' check(s) failed' : '\nall checks passed');

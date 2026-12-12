@@ -77,7 +77,7 @@
   const checkDrop = (st, team, drop, ctx) => {
     if (!drop) return;
     if (M.owner(st, drop) !== team) fail(name(ctx, drop) + ' isn’t on your team anymore.');
-    if (ctx.locked(drop)) fail(name(ctx, drop) + '’s game has started, so he can’t be dropped until next week.');
+    if (ctx.locked(drop)) fail(name(ctx, drop) + '’s game has started, so they can’t be dropped until next week.');
   };
   const log = (st, ctx, t) => { const tx = Object.assign({ id: U.id('x'), at: ctx.now, week: ctx.week, by: ctx.by || '' }, t); st.tx.push(tx); return tx; };
 
@@ -115,7 +115,7 @@
 
   // ---- Waiver claims
   M.claim = (st, s, team, add, drop, bid, ctx) => {
-    if (M.status(st, s, add, ctx) !== 'waivers') fail(name(ctx, add) + ' isn’t on waivers' + (M.owner(st, add) ? '.' : '. You can pick him up right away.'));
+    if (M.status(st, s, add, ctx) !== 'waivers') fail(name(ctx, add) + ' isn’t on waivers' + (M.owner(st, add) ? '.' : '. You can pick them up right away.'));
     if (drop) checkDrop(st, team, drop, ctx);
     if (st.claims.some(c => c.status === 'pending' && c.team === team && String(c.add) === String(add) && String(c.drop || '') === String(drop || ''))) fail('You already have that claim in.');
     bid = s.waivers.type === 'faab' ? U.round(Number(bid) || 0, 0) : 0;
@@ -157,7 +157,7 @@
     if (s.waivers.type === 'faab') st.faab[team] = U.round(U.num(st.faab[team]) - bid, 2);
     else st.order = st.order.filter(t => t !== team).concat([team]);
     c.status = 'won'; c.note = why || ''; c.doneAt = ctx.now;
-    st.claims.forEach(o => { if (o !== c && o.status === 'pending' && String(o.add) === String(c.add)) { o.status = 'lost'; o.note = 'Another team got him.'; o.wonBy = team; } });
+    st.claims.forEach(o => { if (o !== c && o.status === 'pending' && String(o.add) === String(c.add)) { o.status = 'lost'; o.note = 'Another team got them.'; o.wonBy = team; } });
     return log(st, ctx, { type: 'claim', team, adds: [c.add], drops: c.drop ? [c.drop] : [], fee, bid, by: c.by });
   };
   M.cancelClaim = (st, team, id) => { const c = st.claims.filter(x => x.id === id && x.team === team && x.status === 'pending')[0]; if (!c) fail('That claim already went through or was canceled.'); c.status = 'cancelled'; return c; };
@@ -178,7 +178,7 @@
     st.held = st.held || {}; st.held[w.original] = { team: w.team, swap: w.id, week: w.week };
     delete st.waivers[add];
     w.temp = Number(add); w.status = 'active'; w.doneAt = ctx.now;
-    st.claims.forEach(o => { if (o.status === 'pending' && String(o.add) === String(add) && o.team !== w.team) { o.status = 'lost'; o.note = 'Another team got him.'; o.wonBy = w.team; } });
+    st.claims.forEach(o => { if (o.status === 'pending' && String(o.add) === String(add) && o.team !== w.team) { o.status = 'lost'; o.note = 'Another team got them.'; o.wonBy = w.team; } });
     return log(st, ctx, { type: 'swap', team: w.team, adds: [Number(add)], drops: [Number(w.original)], fee: 0, note: 'Bye-week swap' });
   };
   // A stand-in has to have his game still ahead of him this week
@@ -279,7 +279,7 @@
     const order = () => st.order.slice();
     const valid = (c) => {
       if (c.status !== 'pending' || !due[c.add] || M.owner(st, c.add)) return false;
-      if (c.swap && !playsLater(ctx, c.add)) { c.status = 'lost'; c.note = 'His game had already started.'; return false; }
+      if (c.swap && !playsLater(ctx, c.add)) { c.status = 'lost'; c.note = 'Their game had already started.'; return false; }
       if (c.drop && M.owner(st, c.drop) !== c.team) { c.status = 'lost'; c.note = 'The player you were dropping is no longer on your team.'; results.push(c); return false; }
       if (s.waivers.type === 'faab' && c.bid > U.num(st.faab[c.team])) { c.status = 'lost'; c.note = 'You no longer have enough left to bid that much.'; results.push(c); return false; }
       try {
@@ -305,7 +305,7 @@
       else { st.order = order().filter(t => t !== c.team).concat([c.team]); }
       c.status = 'won'; c.note = why || ''; c.doneAt = ctx.now;
       log(st, ctx, { type: 'claim', team: c.team, adds: [c.add], drops: c.drop ? [c.drop] : [], fee, bid: c.bid, by: c.by });
-      st.claims.forEach(o => { if (o !== c && o.status === 'pending' && String(o.add) === String(c.add)) { o.status = 'lost'; o.note = 'Another team got him.'; o.wonBy = c.team; results.push(o); } });
+      st.claims.forEach(o => { if (o !== c && o.status === 'pending' && String(o.add) === String(c.add)) { o.status = 'lost'; o.note = 'Another team got them.'; o.wonBy = c.team; results.push(o); } });
       results.push(c);
     };
     // Bye-week protection first: the team that dropped its K or D/ST on his bye gets him back if it claimed him
@@ -313,7 +313,7 @@
       const w = st.waivers[pid], bd = w && w.byeDrop;
       if (!bd) return;
       const mine = st.claims.filter(c => String(c.add) === String(pid) && c.team === bd.team).sort((a, b) => a.rank - b.rank).filter(valid)[0];
-      if (mine) award(mine, 'Bye-week protection: you dropped him on his bye.');
+      if (mine) award(mine, 'Bye-week protection: you dropped them on their bye.');
     });
     // Then everyone else: FAAB by highest bid (ties to waiver priority), otherwise by waiver priority
     for (let guard = 0; guard < 500; guard++) {

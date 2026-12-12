@@ -104,7 +104,15 @@
   };
 
   // ---- Playoff seeds: the top teams in the standings (division winners first if the league says so)
+  // (playoffs by division: the top teams of each division, seeded division winners first, then the second places…)
   SE.seeds = (s, standings) => {
+    const dp = S.divPlayoffs(s);
+    if (dp) {
+      const byDiv = {}, tiers = [];
+      standings.forEach(r => { const d = r.division || ''; const list = byDiv[d] = byDiv[d] || []; if (list.length < dp.per) { (tiers[list.length] = tiers[list.length] || []).push(r); list.push(r); } });
+      let n = 0;
+      return [].concat.apply([], tiers.filter(Boolean)).map(r => ({ team: r.id, seed: ++n, division: r.division || '' }));
+    }
     let order = standings.slice();
     if (s.playoffs.divisionWinners) {
       const winners = [], seen = {};
@@ -122,14 +130,24 @@
   SE.bracket = (s, seeds, points, done, benchPts) => {
     const n = seeds.length;
     if (n < 2) return null;
-    const R = Math.ceil(Math.log2(n)), size = Math.pow(2, R), wpr = s.playoffs.weeksPerRound;
+    const dp = S.divPlayoffs(s), wpr = s.playoffs.weeksPerRound;
     const bySeed = U.byKey(seeds, 'seed'), TBD = { tbd: true };
     const rounds = [];
-    let alive = order(size).map(x => bySeed[x] || null);   // null = a bye
+    let R = Math.ceil(Math.log2(n)), alive = order(Math.pow(2, R)).map(x => bySeed[x] || null);   // null = a bye
+    // By division: each division's own bracket, side by side, so the division champions meet in the last rounds
+    // (the divisions in the order of their winners' seeds)
+    let divRounds = 0;
+    if (dp) {
+      const p2 = (x) => Math.pow(2, Math.ceil(Math.log2(Math.max(1, x)))), P = p2(dp.per), C = p2(dp.divs);
+      const divs = U.uniq(seeds.map(x => x.division));
+      alive = [];
+      order(C).forEach(ci => { const ds = seeds.filter(x => x.division === divs[ci - 1]); order(P).forEach(pi => alive.push(ds[pi - 1] || null)); });
+      R = Math.round(Math.log2(P * C)); divRounds = Math.round(Math.log2(P));
+    }
     let thirdPair = null;
     for (let r = 0; r < R; r++) {
       const weeks = []; for (let i = 0; i < wpr; i++) weeks.push(s.playoffs.startWeek + r * wpr + i);
-      if (r > 0 && s.playoffs.reseed) {
+      if (r > 0 && s.playoffs.reseed && !dp) {
         const left = alive.filter(Boolean).sort((a, b) => a.seed - b.seed);
         alive = []; for (let i = 0; i < left.length / 2; i++) alive.push(left[i], left[left.length - 1 - i]);
       }
@@ -138,6 +156,7 @@
       const side = (x) => x === TBD ? { team: '', seed: null, tbd: true } : x ? { team: x.team, seed: x.seed } : null;
       for (let i = 0; i < alive.length; i += 2) {
         const a = alive[i], b = alive[i + 1];
+        if (!a && !b) { next.push(null); continue; }   // (an empty part of the bracket)
         const g = { kind: final ? 'final' : 'bracket', a: side(a), b: side(b), weeks, winner: '' };
         if (a === TBD || b === TBD) { next.push(TBD); games.push(g); continue; }
         if (!a || !b) { g.winner = a ? 'a' : 'b'; g.bye = true; next.push(a || b); games.push(g); continue; }
@@ -171,7 +190,8 @@
       }
       // The semifinal losers meet for third place
       if (r === R - 2) thirdPair = games.filter(g => !g.bye).map(g => g.winner ? (g.winner === 'a' ? g.b : g.a) : null).map(x => x && x.seed ? bySeed[x.seed] : null);
-      rounds.push({ round: r + 1, weeks, name: final ? 'Championship' : (r === R - 2 ? 'Semifinals' : r === R - 3 ? 'Quarterfinals' : 'Round ' + (r + 1)), games });
+      const dn = r < divRounds ? (r === divRounds - 1 ? 'Division Finals' : 'Division Round ' + (r + 1)) : '';
+      rounds.push({ round: r + 1, weeks, name: final ? 'Championship' : dn || (r === R - 2 ? 'Semifinals' : r === R - 3 ? 'Quarterfinals' : 'Round ' + (r + 1)), games });
       alive = next;
     }
     const fin = rounds[R - 1].games.filter(g => g.kind === 'final')[0];

@@ -67,7 +67,7 @@
   APP.actions.dropOne = (el) => {
     const id = Number(el.getAttribute('data-id')), p = (st.plist || []).filter(x => x.id === id)[0] || APP.player(id), team = APP.myTeam();
     APP.closeDialog();
-    APP.confirm('Drop ' + p.n + '?', 'He goes on waivers, and any team can claim him.', 'Drop Him', true).then(y => {
+    APP.confirm('Drop ' + p.n + '?', 'They go on waivers, and any team can claim them.', 'Drop', true).then(y => {
       if (y) APP.run(null, 'drop', { team, drop: id }, 'Dropped ' + p.n + '.').then(() => { st.plist = null; APP.render(); }).catch(() => {});
     });
   };
@@ -83,7 +83,7 @@
     const pending = ((APP.state.me || {}).claims || []).filter(c => c.team === team && c.status === 'pending').length;
     APP.dialog((claim ? 'Claim ' : 'Add ') + p.n,
       '<form data-form="addGo"><input type="hidden" name="add" value="' + id + '"><input type="hidden" name="claim" value="' + (claim ? 1 : 0) + '">' +
-      (claim ? '<p class="muted">' + esc(p.n) + ' is on waivers until ' + esc(U.when(p.until, { date: true })) + '. If more than one team claims him, ' + ({ faab: 'the highest bid wins', rolling: 'the team highest in the waiver order gets him', reverse: 'the team highest in this week’s waiver order gets him', reverseTotal: 'the team highest in this week’s waiver order gets him' }[s.waivers.type]) + '.' +
+      (claim ? '<p class="muted">' + esc(p.n) + ' is on waivers until ' + esc(U.when(p.until, { date: true })) + '. If more than one team claims them, ' + ({ faab: 'the highest bid wins', rolling: 'the team highest in the waiver order gets them', reverse: 'the team highest in this week’s waiver order gets them', reverseTotal: 'the team highest in this week’s waiver order gets them' }[s.waivers.type]) + '.' +
         (pending ? ' This will be claim ' + (pending + 1) + ' on your Claims page, where you can change the order.' : '') + '</p>' : '') +
       '<label class="field"><span>' + (full ? 'Who do you want to drop?' : 'Drop someone? (optional)') + '</span><select class="input" name="drop"' + (full ? ' required' : '') + '>' + (full ? '<option value="">Pick a player</option>' : '<option value="">Nobody</option>') +
       dropList.map(x => '<option value="' + x.id + '">' + esc(x.n + ' (' + APP.pos(x.pos) + ', ' + x.tm + ')') + '</option>').join('') + '</select>' + (full ? '<small>Your roster is full, so someone has to go.</small>' : '') + '</label>' +
@@ -93,7 +93,7 @@
   APP.forms.addGo = (f) => {
     const d = APP.formData(f), team = APP.myTeam(), btn = f.querySelector('button[type=submit]');
     const body = { team, add: Number(d.add), drop: d.drop ? Number(d.drop) : null, bid: d.bid };
-    APP.run(btn, d.claim === '1' ? 'claim' : 'add', body, d.claim === '1' ? 'Claim saved. It’s on your Claims page, where you can change the order.' : 'Added. He’s on your bench.')
+    APP.run(btn, d.claim === '1' ? 'claim' : 'add', body, d.claim === '1' ? 'Claim saved. It’s on your Claims page, where you can change the order.' : 'Added to your bench.')
       .then(() => { APP.closeDialog(); st.plist = null; if (APP.route().name === 'players') APP.render(); }).catch(() => {});
   };
 })();

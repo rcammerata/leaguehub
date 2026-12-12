@@ -30,6 +30,7 @@ Logo, colors, and how names and scores show.
 | Text size | The starting size. Each person can change this for themselves. Choices: Normal; Large; Larger. | Normal |
 | Team defense is called | Choices: D/ST; DEF. | D/ST |
 | Show managers as | Choices: Full names; First name and last initial; Team names only. | First name and last initial |
+| Show managers’ names to people not signed in | Off: anyone not signed in sees team names only. | on |
 | Show win probability |  | on |
 | Keep showing last week until | After the week ends, This Week keeps showing the finished week for a while so everyone can see the results. | off |
 | Day | Choices: Sunday; Monday; Tuesday; Wednesday; Thursday; Friday; Saturday. | Tuesday |
@@ -44,9 +45,9 @@ Lineup spots, position limits, IR, and locks.
 | Lineup spots | FLEX takes an RB, WR, or TE. OP (sometimes called Superflex) takes a QB, RB, WR, or TE. | 1 QB, 2 RB, 2 WR, 1 TE, 1 FLEX, 1 D/ST, 1 K, 7 Bench, 1 IR |
 | Most players allowed at each position | 0 means no limit. | no limits |
 | Who can go on IR | Choices: Players marked Out, IR, or Suspended; Only players on IR. | Players marked Out, IR, or Suspended |
-| When players lock | Choices: Each player locks when his own game starts; Everyone locks when the week’s first game starts. | Each player locks when his own game starts |
+| When players lock | Choices: Each player locks when their own game starts; Everyone locks when the week’s first game starts. | Each player locks when their own game starts |
 | Let managers turn on automatic lineups | The app sets their best lineup by projection before each game, skipping players who are out or on a bye. | on |
-| Bench counts (best possible lineup) | In those weeks lineups set themselves: during the week by projection, and at the end the best possible lineup counts, so a bench player who outscores a starter at a spot he can fill takes that spot. Choices: Never: the lineup you set is what counts; In the playoffs; All season. | Never: the lineup you set is what counts |
+| Bench counts (best possible lineup) | In those weeks lineups set themselves: during the week by projection, and at the end the best possible lineup counts, so a bench player who outscores a starter at a spot they can fill takes that spot. Choices: Never: the lineup you set is what counts; In the playoffs; All season. | Never: the lineup you set is what counts |
 
 ## Scoring
 
@@ -75,6 +76,7 @@ Regular season, playoffs, and tiebreakers.
 | Top seeds get a bye | Only matters when the number of playoff teams isn’t 2, 4, 8, or 16. | on |
 | Re-seed after each round | The best remaining seed always plays the worst. | off |
 | Division winners get the top seeds |  | off |
+| Playoffs by division | The playoff teams split evenly among the divisions: the top teams in each division make it, each division has its own bracket, and the division champions meet for the title. Works with any number of divisions. | off |
 | Third-place game |  | on |
 | Teams out of the playoffs still get a matchup | Just for fun. Points still count toward total points either way. | on |
 | A tied playoff game goes to | Choices: The higher seed; The team with more bench points. | The higher seed |
@@ -85,13 +87,13 @@ Waiver order, bidding, and pickup limits.
 
 | Setting | What it Does | Starts as |
 | --- | --- | --- |
-| Who gets a player when two teams want him | Choices: Waiver order (Starts in reverse draft order. Whoever gets a player moves to the back of the line); Reverse standings each week (Each week the order resets to the reverse of the standings. Whoever gets a player moves to the back for the rest of the week); Reverse total points each week (Each week the order resets so the team with the fewest total points goes first. Whoever gets a player moves to the back for the rest of the week); Blind bidding (FAAB) (Each team has a budget for the season. The highest bid wins). | Waiver order |
+| Who gets a player when two teams want them | Choices: Waiver order (Starts in reverse draft order. Whoever gets a player moves to the back of the line); Reverse standings each week (Each week the order resets to the reverse of the standings. Whoever gets a player moves to the back for the rest of the week); Reverse total points each week (Each week the order resets so the team with the fewest total points goes first. Whoever gets a player moves to the back for the rest of the week); Blind bidding (FAAB) (Each team has a budget for the season. The highest bid wins). | Waiver order |
 | Bidding budget for the season |  | $100 |
 | Allow $0 bids |  | on |
 | Days a dropped player stays on waivers | Also how long every player nobody has stays on waivers after each week ends. 1 day (ESPN’s default): players clear at Wednesday’s waiver run; 2 days: Thursday’s. 0: no waivers. | 1 |
 | Waivers are processed at | Eastern time. | 3:00 AM |
-| Free agents go on waivers once their game starts | So nobody can pick up a player after he’s already scored. He stays on waivers until the first waiver run a waiver period after the week ends (Wednesday with the usual settings). | on |
-| Kicker and defense bye-week swap | Once a season each, a team whose kicker or defense is on a bye picks up a stand-in for free. Its own player is held for it (nobody else can take him) and comes back automatically with the first waivers after that week (Wednesday’s run with the usual settings), ahead of the claims. It doesn’t count as a pickup, costs nothing, and doesn’t change the waiver order. | off |
+| Free agents go on waivers once their game starts | So nobody can pick up a player after they’ve already scored. They stay on waivers until the first waiver run a waiver period after the week ends (Wednesday with the usual settings). | on |
+| Kicker and defense bye-week swap | Once a season each, a team whose kicker or defense is on a bye picks up a stand-in for free. Its own player is held for it (nobody else can take them) and comes back automatically with the first waivers after that week (Wednesday’s run with the usual settings), ahead of the claims. It doesn’t count as a pickup, costs nothing, and doesn’t change the waiver order. | off |
 | Bye-week drop protection for K and D/ST | If you drop your kicker or defense during their bye week, you get first priority to pick them back up for the following week. | off |
 | Most pickups per week | 0 means no limit. | 0 |
 | Most pickups per season | 0 means no limit. | 0 |
@@ -121,11 +123,11 @@ Draft type, order, clock, and keepers.
 | Auction budget |  | $200 |
 | Draft order | Choices: Random; Set by the commissioner; Reverse of last season’s standings; Reverse of last season’s total points. | Random |
 | Keepers per team | 0 means no keepers. | 0 |
-| A keeper uses the team’s pick in | Choices: The round he was drafted in last year; One round earlier than last year; The first round; The last round; One set round for every keeper; No pick: keepers are extra. | The round he was drafted in last year |
+| A keeper uses the team’s pick in | Choices: The round they were drafted in last year; One round earlier than last year; The first round; The last round; One set round for every keeper; No pick: keepers are extra. | The round they were drafted in last year |
 | Keeper round |  | 8 |
 | The keeper round in the snake | Choices: Skipped: the snake picks up after it (So the team that picks last before it doesn’t pick last again after it); Snakes like any other round. | Skipped: the snake picks up after it |
 | Undrafted keepers count as round |  | 10 |
-| A team can’t keep the same player two years in a row | Another team can still keep him (as if he went in round 1). | off |
+| A team can’t keep the same player two years in a row | Another team can still keep them (as if they went in round 1). | off |
 
 ## Money
 
@@ -143,6 +145,7 @@ Fees, prizes, and payment options.
 | Weekly high score prize | Ties split it. | $0 |
 | Keeper, pickup, and trade fees go to | Choices: The prize pot (Split by the prize percentages below); The two winners (Half to the champion and half to the total points winner). | The prize pot |
 | Prizes | Percent of what’s left after weekly prizes. | Super Bowl 60/30/10% |
+| Cents in prizes | For weekly prizes (including ties) and place prizes. Choices: Keep the cents (Prizes are exact, like $517.50); Whole dollars, extra to the commissioner (Each prize rounds down, and what’s left stays with you); Whole dollars, extra to next season (Each prize rounds down, and what’s left goes into next season’s pot); Whole dollars, rounded evenly (Prizes round up or down and still add up to the pot. Anything under a dollar stays with you). | Keep the cents |
 | Payment options | Where managers send money, and how each one wants to be paid. Only people signed in see them. | off |
 
 ## Notifications
@@ -158,8 +161,8 @@ Emails and phone notifications.
 
 ## House Rules
 
-Anything else for the League Rules page.
+Your own rules, first on the League Rules page.
 
 | Setting | What it Does | Starts as |
 | --- | --- | --- |
-| Anything else | Shown at the end of the rules page. One rule per line. | blank |
+| House rules | Optional. One rule per line: each is a bullet on its own House Rules tab. Everything else on League Rules comes from your settings. | blank |

@@ -178,8 +178,9 @@
     const w = weeks.indexOf(Number(wArg)) > -1 ? Number(wArg) : weeks[weeks.length - 1], i = weeks.indexOf(w);
     const nav = '<div class="wknav"><button type="button" class="wkstep" data-go="#week/' + (weeks[i - 1] || w) + '"' + (i ? '' : ' disabled') + ' aria-label="Earlier week">' + APP.icon('back') + '</button>' +
       '<label class="wkpick past"><span class="wkv" aria-hidden="true">Week ' + w + '</span><select data-change="weekGo" aria-label="Week">' + weeks.slice().reverse().map(x => '<option value="' + x + '"' + (x === w ? ' selected' : '') + '>Week ' + x + '</option>').join('') + '</select></label>' +
-      '<button type="button" class="wkstep nx" data-go="#week/' + (weeks[i + 1] || w) + '"' + (i < weeks.length - 1 ? '' : ' disabled') + ' aria-label="Later week">' + APP.icon('back') + '</button><span class="wkfinal">Final</span></div>';
-    const head = APP.title('Week ' + w, w > s.schedule.regularWeeks ? 'Playoffs' : 'Regular Season') + nav;
+      '<button type="button" class="wkstep nx" data-go="#week/' + (weeks[i + 1] || w) + '"' + (i < weeks.length - 1 ? '' : ' disabled') + ' aria-label="Later week">' + APP.icon('back') + '</button></div>';
+    // "Week 13 Final" in the heading, Final in grey at the same size
+    const head = APP.title('Week ' + w, w > s.schedule.regularWeeks ? 'Playoffs' : 'Regular Season').replace('<h1>Week ' + w + '</h1>', '<h1>Week ' + w + ' <span class="h1-tag">Final</span></h1>') + nav;
     const d = APP.weekData(w);
     if (!d) return head + loading;
     if (d.error) return head + failed(d);
@@ -309,13 +310,16 @@
     let html = (past ? APP.back('#week/' + past, 'Week ' + past) : APP.back('#home', 'This Week')) + '<div class="card mh" style="--mc:' + colorOf(g) + '">' +
       (past ? '<div class="mh-k">' + esc((gameLabel(g) ? gameLabel(g) + ', ' : '') + 'Week ' + wk + ', Final') + '</div>' : gameLabel(g) ? '<div class="mh-k">' + esc(gameLabel(g)) + ' (Week ' + wk + ')</div>' : '') + '<div class="mh-grid">' + head(g.a, A, r[0], 'L') + head(g.b, B, r[1], 'R') + '</div>';
     if (APP.settings().display.winProb && (A.starters.length || B.starters.length)) {
-      const pa = V.shownPct(APP.winProb(A, B), r[2]), fa = pa > 50 ? ' class="fav"' : '', fb = pa < 50 ? ' class="fav"' : '';
+      const pa = V.shownPct(APP.winProb(A, B), r[2]), my = APP.state.token ? APP.myTeam() : '';
+      // your own matchup: your side green when you're favored, red when you're not (the other side plain)
+      const side = (mine, pct) => mine ? (pct > 50 ? ' class="me-up"' : pct < 50 ? ' class="me-down"' : '') : my === g.a || my === g.b ? '' : pct > 50 ? ' class="fav"' : '';
+      const fa = side(my === g.a, pa), fb = side(my === g.b, 100 - pa);
       html += '<div class="wpl">Win Probability</div><div class="wp"><b' + fa + '>' + pa + '%</b><div class="wpbar" role="img" aria-label="Win probability ' + pa + ' to ' + (100 - pa) + ' percent"><i' + fa + ' style="width:' + pa + '%"></i><i' + fb + ' style="width:' + (100 - pa) + '%"></i></div><b' + fb + '>' + (100 - pa) + '%</b></div>';
     }
     html += '</div>';
     if (A.bestBall) html += '<div class="notice" style="margin-top:12px">Your bench counts this week. Players move between starter and bench by their projection, and at the end the best possible lineup counts.</div>';
     const ta = APP.team(g.a).name, tb = APP.team(g.b).name;
-    if (!A.starters.length && !B.starters.length) html += '<div class="card empty" style="margin-top:12px"><p class="sub">Player scores show up here after the next score update.</p></div>';
+    if (!A.starters.length && !B.starters.length) html += '<div class="card empty" style="margin-top:12px"><p class="sub">' + (A.noPlayers ? 'Only the final scores are kept for this week.' : 'Player scores show up here after the next score update.') + '</p></div>';
     else html += '<div class="card lineup">' + rows(A.starters, B.starters, ta, tb) + (A.bench.length || B.bench.length ? '<div class="lsec">Bench' + (A.benchPts || B.benchPts ? ': ' + APP.pts(A.benchPts) + ' to ' + APP.pts(B.benchPts) : '') + '</div>' + rows(A.bench, B.bench, ta, tb) : '') + '</div>';
     APP.onScreen(APP.fitLines);
     APP.onScreen(APP.refreshCard);
@@ -331,7 +335,14 @@
       if (hit) return Object.assign({ team: t, bench: sc.bench.indexOf(hit) > -1 }, hit);
     }
     const p = APP.player(id), owner = Object.keys(b.rosters || {}).filter(t => b.rosters[t].some(e => Number(e.id) === Number(id)))[0];
-    return Object.assign({ id: Number(id), team: owner || '' }, p);
+    return Object.assign({ id: Number(id), team: owner || '' }, p, withProj(id));
+  };
+  // A player on nobody's lineup (a free agent, or someone on waivers): this week's projection and score from the
+  // Players list, or looked up when the card opens
+  const withProj = (id) => {
+    const x = (APP.state.extraPlayers || {})[id]; if (!x || x.proj == null) return {};
+    const g = ((APP.state.boot.nfl || {}).games || {})[x.tm];
+    return { p: x.proj, a: x.pts || 0, sa: x.sa || null, started: !!(g && g.s && g.s !== 'pre' && x.sa) };
   };
   const cardHtml = (p) => {
     const b = APP.state.boot, s = APP.settings(), g = gameOf(p), def = APP.isDef(p), wk = b.week.shown || b.week.current || '';
@@ -378,6 +389,13 @@
     st.pseason = st.pseason || {}; st.pinj = st.pinj || {};
     if (!(id in st.pseason)) asks.push(APP.seasonLine(id).then(v => { st.pseason[id] = v; }));
     if (p.inj && !APP.isDef(p) && !(id in st.pinj)) asks.push(APP.injuryReport(id).then(v => { st.pinj[id] = v; }));
+    // (a free agent opened from somewhere other than the Players page: find their projection)
+    if (!p.team && p.p == null && p.n && !/^Player \d/.test(p.n) && APP.state.boot.week.current != null) {
+      asks.push(APP.api('players', { q: p.n, show: 'all', limit: 10 }).then(r => {
+        const hit = (r.players || []).filter(x => Number(x.id) === id)[0];
+        if (hit) { st.extraPlayers = st.extraPlayers || {}; st.extraPlayers[id] = Object.assign({}, st.extraPlayers[id], hit); }
+      }).catch(() => {}));
+    }
     if (asks.length) Promise.all(asks).then(() => { if (pcOpen && pcOpen.id === id) APP.refreshCard(); });
   };
   let pcOpen = null;

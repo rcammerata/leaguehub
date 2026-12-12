@@ -1,6 +1,6 @@
-/* League Hub app, built 2026-12-12 12:19 */
+/* League Hub app, built 2026-12-12 15:05 */
 ;
-window.LH_CONFIG = {"api":"","product":{"id":"leaguehub","name":"League Hub","shortName":"League Hub","color":"#2f81f7","logo":{"type":"preset","value":"football","color":"#2f81f7"},"marks":{},"defaults":{"brand.color":"#2f81f7","brand.logo":{"type":"preset","value":"football","color":"#2f81f7"}},"appUrl":"","docsUrl":"https://github.com/rcammerata/leaguehub/blob/main/docs/setup.md","history":[],"publicTabs":null,"espnTrial":false,"iconUrl":"https://raw.githubusercontent.com/rcammerata/leaguehub/main/docs/images/icon-192.png","oneTime":[],"selfHost":true},"version":"2026-12-12 12:19","demo":true};
+window.LH_CONFIG = {"api":"","product":{"id":"leaguehub","name":"League Hub","shortName":"League Hub","color":"#2f81f7","logo":{"type":"preset","value":"football","color":"#2f81f7"},"marks":{},"defaults":{"brand.color":"#2f81f7","brand.logo":{"type":"preset","value":"football","color":"#2f81f7"}},"appUrl":"","docsUrl":"https://github.com/rcammerata/leaguehub/blob/main/docs/setup.md","history":[],"publicTabs":null,"espnTrial":false,"txRule":null,"iconUrl":"https://raw.githubusercontent.com/rcammerata/leaguehub/main/docs/images/icon-192.png","oneTime":[],"selfHost":true},"version":"2026-12-12 15:05","demo":true};
 ;
 /*
  * League engine, part 1: shared helpers.
@@ -266,6 +266,21 @@ window.LH_CONFIG = {"api":"","product":{"id":"leaguehub","name":"League Hub","sh
   B.mix = (a, b, t) => { const x = B.rgb(a), y = B.rgb(b); return B.hex(x.map((v, i) => v + (y[i] - v) * t)); };
   B.luminance = (hex) => { const c = B.rgb(hex).map(v => { v /= 255; return v <= 0.03928 ? v / 12.92 : Math.pow((v + 0.055) / 1.055, 2.4); }); return 0.2126 * c[0] + 0.7152 * c[1] + 0.0722 * c[2]; };
   B.contrast = (a, b) => { const x = B.luminance(a), y = B.luminance(b); return (Math.max(x, y) + 0.05) / (Math.min(x, y) + 0.05); };
+  // Hue (0-360) and how colorful a color is (0-1)
+  B.hsl = (hex) => {
+    const [r, g, b] = B.rgb(hex).map(v => v / 255), mx = Math.max(r, g, b), mn = Math.min(r, g, b), d = mx - mn, l = (mx + mn) / 2;
+    if (!d) return [0, 0, l];
+    const h = mx === r ? ((g - b) / d) % 6 : mx === g ? (b - r) / d + 2 : (r - g) / d + 4;
+    return [(h * 60 + 360) % 360, d / (1 - Math.abs(2 * l - 1)), l];
+  };
+  // 'red' or 'green' when a league color could be mistaken for "down" or "up"
+  B.kind = (hex) => {
+    const [h, s] = B.hsl(hex);
+    if (s < 0.3) return '';
+    if (h < 22 || h >= 325) return 'red';
+    if (h >= 75 && h < 180) return 'green';
+    return '';
+  };
   B.textOn = (bg) => B.contrast(bg, '#111111') >= B.contrast(bg, '#ffffff') ? '#111111' : '#ffffff';
   // A version of the color that reads well as text on a dark or light page
   B.readable = (color, pageBg) => {
@@ -380,6 +395,7 @@ window.LH_CONFIG = {"api":"","product":{"id":"leaguehub","name":"League Hub","sh
       { key: 'brand.textSize', label: 'Text size', type: 'choice', dflt: 'normal', options: [['normal', 'Normal'], ['large', 'Large'], ['larger', 'Larger']], help: 'The starting size. Each person can change this for themselves.' },
       { key: 'display.dstLabel', label: 'Team defense is called', type: 'choice', dflt: 'D/ST', options: [['D/ST', 'D/ST'], ['DEF', 'DEF']] },
       { key: 'display.managerNames', label: 'Show managers as', type: 'choice', dflt: 'short', options: [['full', 'Full names'], ['short', 'First name and last initial'], ['hidden', 'Team names only']] },
+      { key: 'display.publicNames', label: 'Show managers’ names to people not signed in', type: 'toggle', dflt: true, help: 'Off: anyone not signed in sees team names only.' },
       { key: 'display.winProb', label: 'Show win probability', type: 'toggle', dflt: true },
       { key: 'display.holdLastWeek', label: 'Keep showing last week until', type: 'toggle', dflt: false, help: 'After the week ends, This Week keeps showing the finished week for a while so everyone can see the results.' },
       { key: 'display.holdDay', label: 'Day', type: 'choice', options: DOW_OPTS, dflt: 2, when: 'display.holdLastWeek=true' },
@@ -391,11 +407,11 @@ window.LH_CONFIG = {"api":"","product":{"id":"leaguehub","name":"League Hub","sh
       { key: 'roster.limits', label: 'Most players allowed at each position', type: 'limits', dflt: { QB: 0, RB: 0, WR: 0, TE: 0, K: 0, DST: 0 }, help: '0 means no limit.' },
       { key: 'roster.irWho', label: 'Who can go on IR', type: 'choice', dflt: 'out', options: [['out', 'Players marked Out, IR, or Suspended'], ['ir', 'Only players on IR']] },
       { key: 'lineup.lock', label: 'When players lock', type: 'choice', dflt: 'player', options: [
-        ['player', 'Each player locks when his own game starts'], ['week', 'Everyone locks when the week’s first game starts']] },
+        ['player', 'Each player locks when their own game starts'], ['week', 'Everyone locks when the week’s first game starts']] },
       { key: 'lineup.autoAllowed', label: 'Let managers turn on automatic lineups', type: 'toggle', dflt: true, help: 'The app sets their best lineup by projection before each game, skipping players who are out or on a bye.' },
       { key: 'lineup.bestBall', label: 'Bench counts (best possible lineup)', type: 'choice', dflt: 'off', options: [
         ['off', 'Never: the lineup you set is what counts'], ['playoffs', 'In the playoffs'], ['all', 'All season']],
-        help: 'In those weeks lineups set themselves: during the week by projection, and at the end the best possible lineup counts, so a bench player who outscores a starter at a spot he can fill takes that spot.' }
+        help: 'In those weeks lineups set themselves: during the week by projection, and at the end the best possible lineup counts, so a bench player who outscores a starter at a spot they can fill takes that spot.' }
     ]},
     { id: 'scoring', title: 'Scoring', help: 'Points for each stat', fields: [
       { key: 'scoring.preset', label: 'Scoring', type: 'choice', dflt: 'standard', options: [
@@ -417,12 +433,14 @@ window.LH_CONFIG = {"api":"","product":{"id":"leaguehub","name":"League Hub","sh
       { key: 'playoffs.byes', label: 'Top seeds get a bye', type: 'toggle', dflt: true, help: 'Only matters when the number of playoff teams isn’t 2, 4, 8, or 16.' },
       { key: 'playoffs.reseed', label: 'Re-seed after each round', type: 'toggle', dflt: false, help: 'The best remaining seed always plays the worst.' },
       { key: 'playoffs.divisionWinners', label: 'Division winners get the top seeds', type: 'toggle', dflt: false },
+      { key: 'playoffs.byDivision', label: 'Playoffs by division', type: 'toggle', dflt: false,
+        help: 'The playoff teams split evenly among the divisions: the top teams in each division make it, each division has its own bracket, and the division champions meet for the title. Works with any number of divisions.' },
       { key: 'playoffs.thirdPlace', label: 'Third-place game', type: 'toggle', dflt: true },
       { key: 'playoffs.consolation', label: 'Teams out of the playoffs still get a matchup', type: 'toggle', dflt: true, help: 'Just for fun. Points still count toward total points either way.' },
       { key: 'playoffs.tie', label: 'A tied playoff game goes to', type: 'choice', dflt: 'seed', options: [['seed', 'The higher seed'], ['bench', 'The team with more bench points']] }
     ]},
     { id: 'waivers', title: 'Waivers & Free Agents', help: 'Waiver order, bidding, and pickup limits', fields: [
-      { key: 'waivers.type', label: 'Who gets a player when two teams want him', type: 'choice', dflt: 'rolling', options: [
+      { key: 'waivers.type', label: 'Who gets a player when two teams want them', type: 'choice', dflt: 'rolling', options: [
         ['rolling', 'Waiver order', 'Starts in reverse draft order. Whoever gets a player moves to the back of the line.'],
         ['reverse', 'Reverse standings each week', 'Each week the order resets to the reverse of the standings. Whoever gets a player moves to the back for the rest of the week.'],
         ['reverseTotal', 'Reverse total points each week', 'Each week the order resets so the team with the fewest total points goes first. Whoever gets a player moves to the back for the rest of the week.'],
@@ -432,9 +450,9 @@ window.LH_CONFIG = {"api":"","product":{"id":"leaguehub","name":"League Hub","sh
       { key: 'waivers.days', label: 'Days a dropped player stays on waivers', type: 'number', min: 0, max: 7, dflt: 1,
         help: 'Also how long every player nobody has stays on waivers after each week ends. 1 day (ESPN’s default): players clear at Wednesday’s waiver run; 2 days: Thursday’s. 0: no waivers.' },
       { key: 'waivers.hour', label: 'Waivers are processed at', type: 'choice', options: HOURS, dflt: 3, help: 'Eastern time.' },
-      { key: 'waivers.gameLock', label: 'Free agents go on waivers once their game starts', type: 'toggle', dflt: true, help: 'So nobody can pick up a player after he’s already scored. He stays on waivers until the first waiver run a waiver period after the week ends (Wednesday with the usual settings).' },
+      { key: 'waivers.gameLock', label: 'Free agents go on waivers once their game starts', type: 'toggle', dflt: true, help: 'So nobody can pick up a player after they’ve already scored. They stay on waivers until the first waiver run a waiver period after the week ends (Wednesday with the usual settings).' },
       { key: 'waivers.byeSwap', label: 'Kicker and defense bye-week swap', type: 'toggle', dflt: false,
-        help: 'Once a season each, a team whose kicker or defense is on a bye picks up a stand-in for free. Its own player is held for it (nobody else can take him) and comes back automatically with the first waivers after that week (Wednesday’s run with the usual settings), ahead of the claims. It doesn’t count as a pickup, costs nothing, and doesn’t change the waiver order.' },
+        help: 'Once a season each, a team whose kicker or defense is on a bye picks up a stand-in for free. Its own player is held for it (nobody else can take them) and comes back automatically with the first waivers after that week (Wednesday’s run with the usual settings), ahead of the claims. It doesn’t count as a pickup, costs nothing, and doesn’t change the waiver order.' },
       { key: 'waivers.byeDrop', label: 'Bye-week drop protection for K and D/ST', type: 'toggle', dflt: false,
         help: 'If you drop your kicker or defense during their bye week, you get first priority to pick them back up for the following week.' },
       { key: 'waivers.addsPerWeek', label: 'Most pickups per week', type: 'number', min: 0, max: 50, dflt: 0, help: '0 means no limit.' },
@@ -461,13 +479,13 @@ window.LH_CONFIG = {"api":"","product":{"id":"leaguehub","name":"League Hub","sh
         ['reverseStandings', 'Reverse of last season’s standings'], ['reverseTotal', 'Reverse of last season’s total points']] },
       { key: 'keepers.max', label: 'Keepers per team', type: 'number', min: 0, max: 10, dflt: 0, help: '0 means no keepers.' },
       { key: 'keepers.cost', label: 'A keeper uses the team’s pick in', type: 'choice', dflt: 'round', when: 'keepers.max>0', options: [
-        ['round', 'The round he was drafted in last year'], ['earlier', 'One round earlier than last year'], ['first', 'The first round'], ['last', 'The last round'],
+        ['round', 'The round they were drafted in last year'], ['earlier', 'One round earlier than last year'], ['first', 'The first round'], ['last', 'The last round'],
         ['fixed', 'One set round for every keeper'], ['none', 'No pick: keepers are extra']] },
       { key: 'keepers.round', label: 'Keeper round', type: 'number', min: 1, max: 30, dflt: 8, when: 'keepers.max>0&keepers.cost=fixed' },
       { key: 'draft.keeperSnake', label: 'The keeper round in the snake', type: 'choice', dflt: 'skip', when: 'keepers.max>0&keepers.cost=fixed', options: [
         ['skip', 'Skipped: the snake picks up after it', 'So the team that picks last before it doesn’t pick last again after it.'], ['snake', 'Snakes like any other round']] },
       { key: 'keepers.undraftedRound', label: 'Undrafted keepers count as round', type: 'number', min: 1, max: 30, dflt: 10, when: 'keepers.max>0&keepers.cost=round|earlier' },
-      { key: 'keepers.noRepeat', label: 'A team can’t keep the same player two years in a row', type: 'toggle', dflt: false, when: 'keepers.max>0', help: 'Another team can still keep him (as if he went in round 1).' }
+      { key: 'keepers.noRepeat', label: 'A team can’t keep the same player two years in a row', type: 'toggle', dflt: false, when: 'keepers.max>0', help: 'Another team can still keep them (as if they went in round 1).' }
     ]},
     { id: 'money', title: 'Money', help: 'Fees, prizes, and payment options', fields: [
       { key: 'money.enabled', label: 'Track money', type: 'toggle', dflt: false },
@@ -482,6 +500,12 @@ window.LH_CONFIG = {"api":"","product":{"id":"leaguehub","name":"League Hub","sh
         ['pot', 'The prize pot', 'Split by the prize percentages below.'], ['winners', 'The two winners', 'Half to the champion and half to the total points winner.']] },
       { key: 'money.payouts', label: 'Prizes', type: 'payouts', dflt: { champion: [60, 30, 10], points: [] }, when: 'money.enabled=true',
         help: 'Percent of what’s left after weekly prizes.' },
+      { key: 'money.rounding', label: 'Cents in prizes', type: 'choice', dflt: 'cents', when: 'money.enabled=true', options: [
+        ['cents', 'Keep the cents', 'Prizes are exact, like $517.50.'],
+        ['down', 'Whole dollars, extra to the commissioner', 'Each prize rounds down, and what’s left stays with you.'],
+        ['carry', 'Whole dollars, extra to next season', 'Each prize rounds down, and what’s left goes into next season’s pot.'],
+        ['nearest', 'Whole dollars, rounded evenly', 'Prizes round up or down and still add up to the pot. Anything under a dollar stays with you.']],
+        help: 'For weekly prizes (including ties) and place prizes.' },
       { key: 'money.payOptions', label: 'Payment options', type: 'toggle', dflt: false, when: 'money.enabled=true',
         help: 'Where managers send money, and how each one wants to be paid. Only people signed in see them.' }
     ]},
@@ -491,8 +515,8 @@ window.LH_CONFIG = {"api":"","product":{"id":"leaguehub","name":"League Hub","sh
       { key: 'notify.push', label: 'Offer phone notifications (ntfy app)', type: 'toggle', dflt: true, help: 'Free. Each person turns them on in their settings.' },
       { key: 'notify.ntfyServer', label: 'ntfy server', type: 'text', dflt: 'https://ntfy.sh', when: 'notify.push=true', advanced: true }
     ]},
-    { id: 'rules', title: 'House Rules', help: 'Anything else for the League Rules page', fields: [
-      { key: 'rules.notes', label: 'Anything else', type: 'longtext', dflt: '', help: 'Shown at the end of the rules page. One rule per line.' }
+    { id: 'rules', title: 'House Rules', help: 'Your own rules, first on the League Rules page', fields: [
+      { key: 'rules.notes', label: 'House rules', type: 'longtext', dflt: '', help: 'Optional. One rule per line: each is a bullet on its own House Rules tab. Everything else on League Rules comes from your settings.' }
     ]}
   ];
   S.FIELDS = [];
@@ -526,8 +550,19 @@ window.LH_CONFIG = {"api":"","product":{"id":"leaguehub","name":"League Hub","sh
     return out;
   };
 
+  // Teams in each division's bracket, and how many divisions, when the playoffs go by division (divCount: the app
+  // fills it in from the league's divisions); otherwise null
+  S.divPlayoffs = (s) => {
+    const d = s.playoffs.byDivision ? Number(s.playoffs.divCount) || 0 : 0;
+    return d > 1 ? { divs: d, per: Math.max(1, Math.floor(s.playoffs.teams / d)) } : null;
+  };
+  // How many bracket spots there are (byes fill the rest)
+  S.bracketSize = (s) => {
+    const p2 = (n) => Math.pow(2, Math.ceil(Math.log2(Math.max(1, n)))), dp = S.divPlayoffs(s);
+    return dp ? p2(dp.per) * p2(dp.divs) : p2(Math.max(2, s.playoffs.teams));
+  };
   S.playoffWeeks = (s) => {
-    const rounds = Math.ceil(Math.log2(Math.max(2, s.playoffs.teams)));
+    const rounds = Math.round(Math.log2(S.bracketSize(s)));
     const out = [];
     for (let i = 0; i < rounds * s.playoffs.weeksPerRound; i++) out.push(s.playoffs.startWeek + i);
     return out;
@@ -625,11 +660,11 @@ window.LH_CONFIG = {"api":"","product":{"id":"leaguehub","name":"League Hub","sh
       if (!sl) throw new Error('That isn’t a lineup spot.');
       if (e.slot !== was && locked(e.id)) {
         const nm = p.n || 'That player', w = why ? why(e.id) : '';
-        throw new Error(w === 'week' ? 'Lineups locked when this week’s first game started, so ' + nm + ' stays in his spot until next week.'
-          : w === 'over' ? nm + '’s game is over, so he stays in his spot until next week.' : nm + '’s game has started, so he stays in his spot until next week.');
+        throw new Error(w === 'week' ? 'Lineups locked when this week’s first game started, so ' + nm + ' stays in place until next week.'
+          : w === 'over' ? nm + '’s game is over, so they stay in place until next week.' : nm + '’s game has started, so they stay in place until next week.');
       }
       if (!L.fits(p.pos, e.slot)) throw new Error((p.n || 'That player') + ' can’t play ' + S.slotLabel(s, e.slot) + '.');
-      if (sl.ir && e.slot !== was && !L.irOk(s, p.inj)) throw new Error((p.n || 'That player') + ' can only go on IR when he’s ' + (s.roster.irWho === 'ir' ? 'on IR' : 'out, on IR, or suspended') + '.');
+      if (sl.ir && e.slot !== was && !L.irOk(s, p.inj)) throw new Error((p.n || 'That player') + ' can only go on IR when they’re ' + (s.roster.irWho === 'ir' ? 'on IR' : 'out, on IR, or suspended') + '.');
       counts[e.slot] = (counts[e.slot] || 0) + 1;
     });
     S.SLOTS.forEach(sl => {
@@ -924,7 +959,15 @@ window.LH_CONFIG = {"api":"","product":{"id":"leaguehub","name":"League Hub","sh
   };
 
   // ---- Playoff seeds: the top teams in the standings (division winners first if the league says so)
+  // (playoffs by division: the top teams of each division, seeded division winners first, then the second places…)
   SE.seeds = (s, standings) => {
+    const dp = S.divPlayoffs(s);
+    if (dp) {
+      const byDiv = {}, tiers = [];
+      standings.forEach(r => { const d = r.division || ''; const list = byDiv[d] = byDiv[d] || []; if (list.length < dp.per) { (tiers[list.length] = tiers[list.length] || []).push(r); list.push(r); } });
+      let n = 0;
+      return [].concat.apply([], tiers.filter(Boolean)).map(r => ({ team: r.id, seed: ++n, division: r.division || '' }));
+    }
     let order = standings.slice();
     if (s.playoffs.divisionWinners) {
       const winners = [], seen = {};
@@ -942,14 +985,24 @@ window.LH_CONFIG = {"api":"","product":{"id":"leaguehub","name":"League Hub","sh
   SE.bracket = (s, seeds, points, done, benchPts) => {
     const n = seeds.length;
     if (n < 2) return null;
-    const R = Math.ceil(Math.log2(n)), size = Math.pow(2, R), wpr = s.playoffs.weeksPerRound;
+    const dp = S.divPlayoffs(s), wpr = s.playoffs.weeksPerRound;
     const bySeed = U.byKey(seeds, 'seed'), TBD = { tbd: true };
     const rounds = [];
-    let alive = order(size).map(x => bySeed[x] || null);   // null = a bye
+    let R = Math.ceil(Math.log2(n)), alive = order(Math.pow(2, R)).map(x => bySeed[x] || null);   // null = a bye
+    // By division: each division's own bracket, side by side, so the division champions meet in the last rounds
+    // (the divisions in the order of their winners' seeds)
+    let divRounds = 0;
+    if (dp) {
+      const p2 = (x) => Math.pow(2, Math.ceil(Math.log2(Math.max(1, x)))), P = p2(dp.per), C = p2(dp.divs);
+      const divs = U.uniq(seeds.map(x => x.division));
+      alive = [];
+      order(C).forEach(ci => { const ds = seeds.filter(x => x.division === divs[ci - 1]); order(P).forEach(pi => alive.push(ds[pi - 1] || null)); });
+      R = Math.round(Math.log2(P * C)); divRounds = Math.round(Math.log2(P));
+    }
     let thirdPair = null;
     for (let r = 0; r < R; r++) {
       const weeks = []; for (let i = 0; i < wpr; i++) weeks.push(s.playoffs.startWeek + r * wpr + i);
-      if (r > 0 && s.playoffs.reseed) {
+      if (r > 0 && s.playoffs.reseed && !dp) {
         const left = alive.filter(Boolean).sort((a, b) => a.seed - b.seed);
         alive = []; for (let i = 0; i < left.length / 2; i++) alive.push(left[i], left[left.length - 1 - i]);
       }
@@ -958,6 +1011,7 @@ window.LH_CONFIG = {"api":"","product":{"id":"leaguehub","name":"League Hub","sh
       const side = (x) => x === TBD ? { team: '', seed: null, tbd: true } : x ? { team: x.team, seed: x.seed } : null;
       for (let i = 0; i < alive.length; i += 2) {
         const a = alive[i], b = alive[i + 1];
+        if (!a && !b) { next.push(null); continue; }   // (an empty part of the bracket)
         const g = { kind: final ? 'final' : 'bracket', a: side(a), b: side(b), weeks, winner: '' };
         if (a === TBD || b === TBD) { next.push(TBD); games.push(g); continue; }
         if (!a || !b) { g.winner = a ? 'a' : 'b'; g.bye = true; next.push(a || b); games.push(g); continue; }
@@ -991,7 +1045,8 @@ window.LH_CONFIG = {"api":"","product":{"id":"leaguehub","name":"League Hub","sh
       }
       // The semifinal losers meet for third place
       if (r === R - 2) thirdPair = games.filter(g => !g.bye).map(g => g.winner ? (g.winner === 'a' ? g.b : g.a) : null).map(x => x && x.seed ? bySeed[x.seed] : null);
-      rounds.push({ round: r + 1, weeks, name: final ? 'Championship' : (r === R - 2 ? 'Semifinals' : r === R - 3 ? 'Quarterfinals' : 'Round ' + (r + 1)), games });
+      const dn = r < divRounds ? (r === divRounds - 1 ? 'Division Finals' : 'Division Round ' + (r + 1)) : '';
+      rounds.push({ round: r + 1, weeks, name: final ? 'Championship' : dn || (r === R - 2 ? 'Semifinals' : r === R - 3 ? 'Quarterfinals' : 'Round ' + (r + 1)), games });
       alive = next;
     }
     const fin = rounds[R - 1].games.filter(g => g.kind === 'final')[0];
@@ -1101,7 +1156,7 @@ window.LH_CONFIG = {"api":"","product":{"id":"leaguehub","name":"League Hub","sh
   const checkDrop = (st, team, drop, ctx) => {
     if (!drop) return;
     if (M.owner(st, drop) !== team) fail(name(ctx, drop) + ' isn’t on your team anymore.');
-    if (ctx.locked(drop)) fail(name(ctx, drop) + '’s game has started, so he can’t be dropped until next week.');
+    if (ctx.locked(drop)) fail(name(ctx, drop) + '’s game has started, so they can’t be dropped until next week.');
   };
   const log = (st, ctx, t) => { const tx = Object.assign({ id: U.id('x'), at: ctx.now, week: ctx.week, by: ctx.by || '' }, t); st.tx.push(tx); return tx; };
 
@@ -1139,7 +1194,7 @@ window.LH_CONFIG = {"api":"","product":{"id":"leaguehub","name":"League Hub","sh
 
   // ---- Waiver claims
   M.claim = (st, s, team, add, drop, bid, ctx) => {
-    if (M.status(st, s, add, ctx) !== 'waivers') fail(name(ctx, add) + ' isn’t on waivers' + (M.owner(st, add) ? '.' : '. You can pick him up right away.'));
+    if (M.status(st, s, add, ctx) !== 'waivers') fail(name(ctx, add) + ' isn’t on waivers' + (M.owner(st, add) ? '.' : '. You can pick them up right away.'));
     if (drop) checkDrop(st, team, drop, ctx);
     if (st.claims.some(c => c.status === 'pending' && c.team === team && String(c.add) === String(add) && String(c.drop || '') === String(drop || ''))) fail('You already have that claim in.');
     bid = s.waivers.type === 'faab' ? U.round(Number(bid) || 0, 0) : 0;
@@ -1181,7 +1236,7 @@ window.LH_CONFIG = {"api":"","product":{"id":"leaguehub","name":"League Hub","sh
     if (s.waivers.type === 'faab') st.faab[team] = U.round(U.num(st.faab[team]) - bid, 2);
     else st.order = st.order.filter(t => t !== team).concat([team]);
     c.status = 'won'; c.note = why || ''; c.doneAt = ctx.now;
-    st.claims.forEach(o => { if (o !== c && o.status === 'pending' && String(o.add) === String(c.add)) { o.status = 'lost'; o.note = 'Another team got him.'; o.wonBy = team; } });
+    st.claims.forEach(o => { if (o !== c && o.status === 'pending' && String(o.add) === String(c.add)) { o.status = 'lost'; o.note = 'Another team got them.'; o.wonBy = team; } });
     return log(st, ctx, { type: 'claim', team, adds: [c.add], drops: c.drop ? [c.drop] : [], fee, bid, by: c.by });
   };
   M.cancelClaim = (st, team, id) => { const c = st.claims.filter(x => x.id === id && x.team === team && x.status === 'pending')[0]; if (!c) fail('That claim already went through or was canceled.'); c.status = 'cancelled'; return c; };
@@ -1202,7 +1257,7 @@ window.LH_CONFIG = {"api":"","product":{"id":"leaguehub","name":"League Hub","sh
     st.held = st.held || {}; st.held[w.original] = { team: w.team, swap: w.id, week: w.week };
     delete st.waivers[add];
     w.temp = Number(add); w.status = 'active'; w.doneAt = ctx.now;
-    st.claims.forEach(o => { if (o.status === 'pending' && String(o.add) === String(add) && o.team !== w.team) { o.status = 'lost'; o.note = 'Another team got him.'; o.wonBy = w.team; } });
+    st.claims.forEach(o => { if (o.status === 'pending' && String(o.add) === String(add) && o.team !== w.team) { o.status = 'lost'; o.note = 'Another team got them.'; o.wonBy = w.team; } });
     return log(st, ctx, { type: 'swap', team: w.team, adds: [Number(add)], drops: [Number(w.original)], fee: 0, note: 'Bye-week swap' });
   };
   // A stand-in has to have his game still ahead of him this week
@@ -1303,7 +1358,7 @@ window.LH_CONFIG = {"api":"","product":{"id":"leaguehub","name":"League Hub","sh
     const order = () => st.order.slice();
     const valid = (c) => {
       if (c.status !== 'pending' || !due[c.add] || M.owner(st, c.add)) return false;
-      if (c.swap && !playsLater(ctx, c.add)) { c.status = 'lost'; c.note = 'His game had already started.'; return false; }
+      if (c.swap && !playsLater(ctx, c.add)) { c.status = 'lost'; c.note = 'Their game had already started.'; return false; }
       if (c.drop && M.owner(st, c.drop) !== c.team) { c.status = 'lost'; c.note = 'The player you were dropping is no longer on your team.'; results.push(c); return false; }
       if (s.waivers.type === 'faab' && c.bid > U.num(st.faab[c.team])) { c.status = 'lost'; c.note = 'You no longer have enough left to bid that much.'; results.push(c); return false; }
       try {
@@ -1329,7 +1384,7 @@ window.LH_CONFIG = {"api":"","product":{"id":"leaguehub","name":"League Hub","sh
       else { st.order = order().filter(t => t !== c.team).concat([c.team]); }
       c.status = 'won'; c.note = why || ''; c.doneAt = ctx.now;
       log(st, ctx, { type: 'claim', team: c.team, adds: [c.add], drops: c.drop ? [c.drop] : [], fee, bid: c.bid, by: c.by });
-      st.claims.forEach(o => { if (o !== c && o.status === 'pending' && String(o.add) === String(c.add)) { o.status = 'lost'; o.note = 'Another team got him.'; o.wonBy = c.team; results.push(o); } });
+      st.claims.forEach(o => { if (o !== c && o.status === 'pending' && String(o.add) === String(c.add)) { o.status = 'lost'; o.note = 'Another team got them.'; o.wonBy = c.team; results.push(o); } });
       results.push(c);
     };
     // Bye-week protection first: the team that dropped its K or D/ST on his bye gets him back if it claimed him
@@ -1337,7 +1392,7 @@ window.LH_CONFIG = {"api":"","product":{"id":"leaguehub","name":"League Hub","sh
       const w = st.waivers[pid], bd = w && w.byeDrop;
       if (!bd) return;
       const mine = st.claims.filter(c => String(c.add) === String(pid) && c.team === bd.team).sort((a, b) => a.rank - b.rank).filter(valid)[0];
-      if (mine) award(mine, 'Bye-week protection: you dropped him on his bye.');
+      if (mine) award(mine, 'Bye-week protection: you dropped them on their bye.');
     });
     // Then everyone else: FAAB by highest bid (ties to waiver priority), otherwise by waiver priority
     for (let guard = 0; guard < 500; guard++) {
@@ -1817,17 +1872,37 @@ window.LH_CONFIG = {"api":"","product":{"id":"leaguehub","name":"League Hub","sh
     const r = keptLastYear ? 1 : Number(lastRound) || Number(s.keepers.undraftedRound) || 0;
     return r ? U.num((s.money.keeperFees || [])[r - 1]) : 0;
   };
+  // The round a keeper's fee goes by (shown as "R2" on the Money page)
+  MO.keeperRound = (s, lastRound, keptLastYear) => keptLastYear ? 1 : Number(lastRound) || Number(s.keepers.undraftedRound) || 0;
+  // Whole-dollar winnings, the way the commissioner picked (money.rounding): 'cents' exact; 'down' and 'carry' round
+  // each amount down (what's left stays with the commissioner, or goes into next season's pot); 'nearest' rounds so the
+  // amounts still add up to the same total, to the dollar (the biggest leftovers get the extra dollars). Returns the new amounts.
+  MO.roundAll = (amounts, mode) => {
+    const raw = amounts.map(v => U.round(U.num(v), 2));
+    if (!mode || mode === 'cents') return raw;
+    const down = raw.map(v => Math.floor(v + 1e-9));
+    if (mode !== 'nearest') return down;
+    let extra = Math.floor(U.sum(raw, v => v) + 1e-9) - U.sum(down, v => v);   // (never more than the real total)
+    raw.map((v, i) => ({ i, f: v - down[i] })).filter(x => x.f > 1e-9).sort((x, y) => y.f - x.f || x.i - y.i).forEach(x => { if (extra > 0) { down[x.i]++; extra--; } });
+    return down;
+  };
   // results: { week: { teamId: points } } for finished weeks; tx: the transaction log;
   // keepers: [{ team, player, lastRound, kept }] (this season's keepers: last year's round, and whether he was kept then)
   // places: { champion: [ids], points: [ids] } (1st, 2nd, 3rd…) once the season is over; payments: [{ team, amount }]
-  MO.summary = (s, teams, results, tx, keepers, places, payments) => {
+  // carryIn: what last season's rounding left for this season's pot (money.rounding 'carry')
+  MO.summary = (s, teams, results, tx, keepers, places, payments, carryIn) => {
     const m = s.money, row = {};
-    teams.forEach(t => { row[t.id] = { team: t.id, entry: m.entry, keeper: 0, moves: 0, moveFees: 0, trades: 0, tradeFees: 0, weekly: 0, weeklyWins: [], prizes: 0, paid: 0 }; });
-    (keepers || []).forEach(k => { const r = row[k.team]; if (r) r.keeper += MO.keeperFee(s, k.lastRound != null ? k.lastRound : k.round, k.kept); });
+    teams.forEach(t => { row[t.id] = { team: t.id, entry: m.entry, keeper: 0, keepers: [], moves: 0, moveFees: 0, trades: 0, tradeFees: 0, weekly: 0, weeklyWins: [], prizes: 0, paid: 0 }; });
+    (keepers || []).forEach(k => {
+      const r = row[k.team]; if (!r) return;
+      const last = k.lastRound != null ? k.lastRound : k.round, fee = MO.keeperFee(s, last, k.kept);
+      r.keeper += fee; r.keepers.push({ id: k.player, round: MO.keeperRound(s, last, k.kept), fee });
+    });
     const counted = {};
     (tx || []).filter(t => !t.undone).sort((a, b) => a.at - b.at).forEach(t => {
       const r = row[t.team]; if (!r) return;
-      if (t.type === 'add' || t.type === 'claim') { r.moves++; counted[t.team] = (counted[t.team] || 0) + 1; if (counted[t.team] > m.freeMoves) r.moveFees += m.moveFee; }
+      // (moves brought in from ESPN keep the fee they had then)
+      if (t.type === 'add' || t.type === 'claim') { r.moves++; counted[t.team] = (counted[t.team] || 0) + 1; r.moveFees += t.imported ? U.num(t.fee) : counted[t.team] > m.freeMoves ? m.moveFee : 0; }
       if (t.type === 'trade') { r.trades++; r.tradeFees += m.tradeFee; }
     });
     // Weekly high score: ties split it
@@ -1842,14 +1917,24 @@ window.LH_CONFIG = {"api":"","product":{"id":"leaguehub","name":"League Hub","sh
     const weekly = U.sum(teams, t => row[t.id].weekly);
     // What the season prizes split: everything left after the weekly prizes, unless fees go straight to the winners
     const feesToWinners = m.feesTo === 'winners';
-    const prizePool = entries - weekly + (feesToWinners ? 0 : keeperFees + fees);
-    const give = (ids, pcts) => (ids || []).forEach((id, i) => { if (row[id] && pcts[i]) row[id].prizes += prizePool * pcts[i] / 100; });
-    if (places) {
-      give(places.champion, m.payouts.champion);
-      give(places.points, m.payouts.points);
-      if (feesToWinners) [places.champion && places.champion[0], places.points && places.points[0]].forEach(id => { if (row[id]) row[id].prizes += (keeperFees + fees) / 2; });
-    }
+    const carry = U.round(U.num(carryIn), 2);
+    const prizePool = entries - weekly + carry + (feesToWinners ? 0 : keeperFees + fees);
     (payments || []).forEach(p => { if (row[p.team]) row[p.team].paid += U.num(p.amount); });
+    // Every prize, rounded together the way the commissioner picked: each team's weekly prizes, then each place's prize
+    // (who has it, once the season is over), then the fees' halves when fees go to the winners
+    const mode = m.rounding || 'cents', ids = teams.map(t => t.id), items = [];
+    ids.forEach(id => items.push({ team: id, weekly: true, amt: row[id].weekly }));
+    const placeAmts = {};
+    ['champion', 'points'].forEach(k => { placeAmts[k] = []; (m.payouts[k] || []).forEach((p, i) => { if (p) items.push({ team: places && places[k] ? places[k][i] : null, place: k, i, amt: prizePool * p / 100 }); }); });
+    if (feesToWinners) ['champion', 'points'].forEach(k => items.push({ team: places && places[k] ? places[k][0] : null, amt: (keeperFees + fees) / 2 }));
+    const rounded = MO.roundAll(items.map(x => x.amt), mode);
+    let leftover = 0;
+    items.forEach((x, n) => {
+      if (x.place) placeAmts[x.place][x.i] = rounded[n];
+      const r = row[x.team]; if (!r) return;
+      leftover += x.amt - rounded[n];
+      if (x.weekly) r.weekly = rounded[n]; else r.prizes += rounded[n];
+    });
     const list = teams.map(t => {
       const r = row[t.id];
       r.owes = U.round(r.entry + r.keeper + r.moveFees + r.tradeFees, 2);
@@ -1858,7 +1943,9 @@ window.LH_CONFIG = {"api":"","product":{"id":"leaguehub","name":"League Hub","sh
       ['weekly', 'prizes', 'paid', 'moveFees', 'tradeFees', 'keeper'].forEach(k => { r[k] = U.round(r[k], 2); });
       return r;
     });
-    return { teams: list, pot: U.round(entries + keeperFees + fees, 2), entries, keeperFees, fees: U.round(fees, 2), weekly: U.round(weekly, 2), prizePool: U.round(prizePool, 2) };
+    // leftover: what rounding kept back (only the commissioner sees it); places, once known, have whole-dollar prizes too
+    return { teams: list, pot: U.round(entries + keeperFees + fees + carry, 2), entries, keeperFees, fees: U.round(fees, 2), weekly: U.round(weekly, 2), prizePool: U.round(prizePool, 2),
+      places: placeAmts, carryIn: carry || undefined, rounding: mode, leftover: mode === 'cents' ? 0 : Math.max(0, U.round(leftover, 2)) };
   };
 
   // ---- Payment options: where managers send money ({ id, title, detail, note }, set by the commissioner), and how each
@@ -1917,9 +2004,9 @@ window.LH_CONFIG = {"api":"","product":{"id":"leaguehub","name":"League Hub","sh
     out.push(draftName + ' draft' + (s.keepers.max ? ', and each team can keep ' + U.plural(s.keepers.max, 'player') : '') + '.');
     const pw = S.playoffWeeks(s);
     out.push('The regular season is ' + s.schedule.regularWeeks + ' weeks. The top ' + s.playoffs.teams + ' teams make the playoffs, weeks ' + pw[0] + ' through ' + pw[pw.length - 1] + '.');
-    if (s.lineup.bestBall === 'playoffs') out.push('In the playoffs, your bench counts. At the end of each week your best possible lineup is used, so a bench player who outscored a starter at a spot he can fill takes that spot.');
+    if (s.lineup.bestBall === 'playoffs') out.push('In the playoffs, your bench counts. At the end of each week your best possible lineup is used, so a bench player who outscored a starter at a spot they can fill takes that spot.');
     if (s.lineup.bestBall === 'all') out.push('Your bench counts every week. Your best possible lineup is used, so you never have to set a lineup.');
-    out.push(s.lineup.lock === 'week' ? 'Lineups lock when the week’s first game starts.' : 'Each player locks when his game starts. Until then you can change your lineup any time.');
+    out.push(s.lineup.lock === 'week' ? 'Lineups lock when the week’s first game starts.' : 'Each player locks when their game starts. Until then you can change your lineup any time.');
     const order = { rolling: 'Waiver priority starts in reverse draft order, and whoever gets a player moves to the back of the line.',
       reverse: 'The waiver order resets each week to the reverse of the standings.',
       reverseTotal: 'The waiver order resets each week by total points, so the team with the fewest goes first.',
@@ -1930,7 +2017,7 @@ window.LH_CONFIG = {"api":"","product":{"id":"leaguehub","name":"League Hub","sh
     const DAYS = ['Sunday', 'Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday'];
     const clearDay = DAYS[(Number(s.league.rolloverDay) + (Number(s.waivers.days) || 0) + (Number(s.waivers.hour) < Number(s.league.rolloverHour) ? 1 : 0)) % 7];
     if (s.waivers.days) out.push('When a week ends, every player not on a team is on waivers until the ' + clearDay + ' waiver run, so every team gets a fair shot at them.');
-    if (s.waivers.gameLock) out.push('Once a player’s game starts, he’s on waivers until the ' + clearDay + ' waiver run after the week.');
+    if (s.waivers.gameLock) out.push('Once a player’s game starts, they’re on waivers until the ' + clearDay + ' waiver run after the week.');
     if (s.waivers.byeDrop) out.push('If you drop your kicker or defense during their bye week, you get first priority to pick them back up for the following week.');
     if (s.waivers.byeSwap) out.push('Once a season each, while your kicker or defense is on a bye, you can pick up a stand-in for free. Yours is held for you and comes back with the ' + clearDay + ' waivers after the week.');
     if (s.waivers.addsPerWeek || s.waivers.addsPerSeason) out.push('Pickup limits: ' + [s.waivers.addsPerWeek ? s.waivers.addsPerWeek + ' a week' : '', s.waivers.addsPerSeason ? s.waivers.addsPerSeason + ' a season' : ''].filter(Boolean).join(' and ') + '.');
@@ -1945,8 +2032,86 @@ window.LH_CONFIG = {"api":"","product":{"id":"leaguehub","name":"League Hub","sh
       if (m.weeklyPrize) out.push('The top scorer each week wins ' + U.money(m.weeklyPrize) + '. Ties split it.');
     }
     out.push('Total points count every week, playoffs included.');
-    String(s.rules.notes || '').split(/\n+/).map(x => x.trim()).filter(Boolean).forEach(x => out.push(x));
     return out;
+  };
+
+  // ---- The League Rules page as short tables, one tab each: [{ id, title, rows: [[label, value]], list? }]. House Rules
+  // (the commissioner's own list, one per line) comes first when there are any. Everything else comes from the settings.
+  LH.houseRules = (s) => String((s.rules || {}).notes || '').split(/\n+/).map(x => x.trim().replace(/^[-•*]\s*/, '')).filter(Boolean);
+  LH.rulesTables = (s, teamCount, divisions) => {
+    const m = s.money, tabs = [], and = (l) => l.length > 2 ? l.slice(0, -1).join(', ') + ', and ' + l[l.length - 1] : l.join(' and ');
+    const field = (k) => S.FIELDS.filter(f => f.key === k)[0] || {};
+    const opt = (k) => { const v = U.deepGet(s, k), o = (field(k).options || []).filter(x => String(x[0]) === String(v))[0]; return o ? o[1] : String(v == null ? '' : v); };
+    const DAYS = ['Sunday', 'Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday'];
+    const hour = (h) => ((Number(h) % 12) || 12) + (Number(h) < 12 ? ' AM' : ' PM');
+    const clearDay = DAYS[(Number(s.league.rolloverDay) + (Number(s.waivers.days) || 0) + (Number(s.waivers.hour) < Number(s.league.rolloverHour) ? 1 : 0)) % 7];
+    const house = LH.houseRules(s);
+    if (house.length) tabs.push({ id: 'house', title: 'House Rules', list: house });
+    // League
+    const pw = S.playoffWeeks(s), divs = Number(divisions) || 0;
+    const league = [['Teams', String(teamCount) + (divs > 1 ? ' in ' + divs + ' divisions' : '')],
+      ['Matchups', 'Head to head every week' + (s.schedule.median ? ', plus a game against the league median' : '')],
+      ['Regular Season', U.plural(s.schedule.regularWeeks, 'week')],
+      ['Schedule', opt('schedule.type')],
+      ['Playoffs', s.playoffs.byDivision && divs > 1 ? 'Top ' + Math.max(1, Math.floor(s.playoffs.teams / divs)) + ' in each division, weeks ' + pw[0] + ' to ' + pw[pw.length - 1] : 'Top ' + s.playoffs.teams + ' teams, weeks ' + pw[0] + ' to ' + pw[pw.length - 1]]];
+    if (s.playoffs.byDivision && divs > 1) league.push(['Title Game', 'The division champions meet']);
+    if (Number(s.playoffs.weeksPerRound) === 2) league.push(['Playoff Rounds', 'Two weeks each (scores add up)']);
+    if (s.playoffs.thirdPlace) league.push(['Third Place', 'A third-place game']);
+    league.push(['Standings Ties', opt('schedule.tiebreak')], ['Playoff Ties', opt('playoffs.tie')], ['Total Points', 'Every week counts, playoffs included']);
+    tabs.push({ id: 'league', title: 'League', rows: league });
+    // Lineup
+    const counts = []; S.starterSlots(s).forEach(k => { const lb = S.slotLabel(s, k), last = counts[counts.length - 1]; if (last && last[0] === lb) last[1]++; else counts.push([lb, 1]); });
+    const lineup = [['Starters', counts.map(x => (x[1] > 1 ? x[1] + ' ' : '') + x[0]).join(', ')], ['Bench', U.plural(s.roster.slots.BN || 0, 'spot')], ['IR', s.roster.slots.IR ? U.plural(s.roster.slots.IR, 'spot') + ' (' + opt('roster.irWho').replace(/^Players marked /, '') + ')' : 'None'],
+      ['Lineups Lock', s.lineup.lock === 'week' ? 'When the week’s first game starts' : 'When each player’s game starts'],
+      ['Bench Counts', { off: 'Never', playoffs: 'In the playoffs (best possible lineup)', all: 'Every week (best possible lineup)' }[s.lineup.bestBall] || 'Never']];
+    const lim = Object.keys(s.roster.limits || {}).filter(k => s.roster.limits[k] > 0);
+    if (lim.length) lineup.push(['Position Limits', lim.map(k => (k === 'DST' ? s.display.dstLabel : k) + ' ' + s.roster.limits[k]).join(', ')]);
+    tabs.push({ id: 'lineup', title: 'Lineup', rows: lineup });
+    // Scoring (the stat tables are drawn by the page; these are the extra rules)
+    const P = s.scoring.partial || {}, yards = ['passing', 'rushing', 'receiving'].filter(k => P[k]), allowed = [P.yardsAllowed ? 'yards' : '', P.pointsAllowed ? 'points' : ''].filter(Boolean);
+    const scoring = [['Scoring', opt('scoring.preset')]];
+    if (yards.length) scoring.push(['Partial Yards', 'Every ' + and(yards) + ' yard counts']);
+    if (P.kicking) scoring.push(['Field Goals', 'Distance ÷ 10 (a 45-yarder is 4.5)']);
+    if (allowed.length) scoring.push(['Defense Allowed', 'Slides between tiers (' + and(allowed) + ')']);
+    if (P.returns) scoring.push(['Returns', 'Every return yard and tackle counts']);
+    if (LH.scoring.rounds(s.scoring)) scoring.push(['Decimals', (s.scoring.decimals === 2 ? 'Two' : 'One') + ', never rounded up']);
+    tabs.push({ id: 'scoring', title: 'Scoring', rows: scoring });
+    // Moves
+    const moves = [['Waiver Order', { rolling: 'Reverse draft order; whoever gets a player goes to the back', reverse: 'Reverse standings, reset weekly', reverseTotal: 'Reverse total points, reset weekly', faab: 'Blind bidding, ' + U.money(s.waivers.budget) + ' for the season' }[s.waivers.type]],
+      ['Waivers Run', 'Every day at ' + hour(s.waivers.hour) + ' Eastern']];
+    if (s.waivers.days) moves.push(['Dropped Players', 'On waivers for ' + U.plural(s.waivers.days, 'day')], ['After Each Week', 'Everyone available is on waivers until ' + clearDay]);
+    else moves.push(['Waivers', 'None: drops are free agents right away']);
+    if (s.waivers.gameLock) moves.push(['Game Started', 'Free agents go on waivers']);
+    if (s.waivers.byeSwap) moves.push(['Bye-Week Swap', 'K and ' + s.display.dstLabel + ', once a season each, free']);
+    if (s.waivers.byeDrop) moves.push(['Bye-Week Drop', 'First dibs on your K or ' + s.display.dstLabel + ' back']);
+    if (s.waivers.addsPerWeek || s.waivers.addsPerSeason) moves.push(['Pickup Limits', [s.waivers.addsPerWeek ? s.waivers.addsPerWeek + ' a week' : '', s.waivers.addsPerSeason ? s.waivers.addsPerSeason + ' a season' : ''].filter(Boolean).join(', ')]);
+    moves.push(['Trades', s.trades.allowed ? { none: 'Go through when accepted', commish: 'The commissioner approves them', vote: 'The league can veto (' + s.trades.vetoVotes + ' votes in ' + s.trades.reviewHours + ' hours)' }[s.trades.review] : 'Not allowed']);
+    if (s.trades.allowed && s.trades.deadlineWeek) moves.push(['Trade Deadline', 'Week ' + s.trades.deadlineWeek]);
+    tabs.push({ id: 'moves', title: 'Moves', rows: moves });
+    // Draft & Keepers
+    const draft = [['Draft', opt('draft.type') + (s.draft.type === 'auction' ? ' (' + U.money(s.draft.budget) + ' budget)' : '')], ['Draft Order', opt('draft.order')]];
+    if (s.draft.clock) draft.push(['Pick Clock', s.draft.clock + ' seconds']);
+    if (s.keepers.max) {
+      draft.push(['Keepers', U.plural(s.keepers.max, 'player') + ' per team']);
+      draft.push(['Keeper Pick', s.keepers.cost === 'fixed' ? 'Round ' + s.keepers.round : opt('keepers.cost').replace(/^The /, 'The ')]);
+      if (s.keepers.noRepeat) draft.push(['Repeat Keepers', 'Not two years in a row']);
+    }
+    tabs.push({ id: 'draft', title: s.keepers.max ? 'Draft & Keepers' : 'Draft', rows: draft });
+    // Money
+    if (m.enabled) {
+      const money = [];
+      if (m.entry) money.push(['Entry', U.money(m.entry)]);
+      (m.keeperFees || []).forEach((f, i) => { if (f) money.push(['Keeper, Round ' + (i + 1), U.money(f)]); });
+      if (m.moveFee) money.push(['Pickups', U.money(m.moveFee) + ' each' + (m.freeMoves ? ' after your first ' + m.freeMoves : '') + (s.waivers.byeSwap ? ' (the bye-week swap is free)' : '')]);
+      if (m.tradeFee) money.push(['Trades', U.money(m.tradeFee) + ' per team']);
+      if (m.weeklyPrize) money.push(['Weekly High Score', U.money(m.weeklyPrize) + ' (ties split it)']);
+      const pct = (l) => (l || []).filter(Boolean).map((x, i) => U.ordinal(i + 1) + ' ' + x + '%').join(', ');
+      if ((m.payouts.champion || []).some(Boolean)) money.push([s.league.champLabel || 'Championship', pct(m.payouts.champion)]);
+      if ((m.payouts.points || []).some(Boolean)) money.push(['Total Points', pct(m.payouts.points)]);
+      money.push(['Fees Go To', m.feesTo === 'winners' ? 'Half to the champion, half to the total points winner' : 'The prize pot']);
+      tabs.push({ id: 'money', title: 'Money', rows: money, note: 'Prize percentages are of what’s left after the weekly prizes' });
+    }
+    return tabs;
   };
 })(typeof globalThis !== 'undefined' ? globalThis : this);
 
@@ -1958,7 +2123,8 @@ window.LH_CONFIG = {"api":"","product":{"id":"leaguehub","name":"League Hub","sh
 (function () {
   const LH = window.LH, U = LH.util, C = window.LH_CONFIG || {};
   const APP = window.APP = { views: {}, actions: {}, state: { boot: null, me: null, token: '', busy: false } };
-  const KEY = 'lh2_' + ((C.product || {}).id || 'app') + '_';
+  // (each demo keeps its own things on the device, so one demo never shows another's league)
+  const KEY = 'lh2_' + ((C.product || {}).id || 'app') + '_' + (C.demo && window.LH_DEMO && window.LH_DEMO.key ? window.LH_DEMO.key + '_' : '');
   APP.C = C;
 
   // ---- Saved on this device
@@ -2023,7 +2189,7 @@ window.LH_CONFIG = {"api":"","product":{"id":"leaguehub","name":"League Hub","sh
     APP.state.busy = true; if (!quiet) APP.paintStatus();
     const get = APP.selfHosted || APP.demo ? APP.send(bk ? { a: 'boot', k: bk } : { a: 'boot' }) : fetch(url + (url.indexOf('?') > -1 ? '&' : '?') + q, { redirect: 'follow' }).then(r => r.json()).catch(() => jsonp(bk ? url + (url.indexOf('?') > -1 ? '&' : '?') + 'k=' + bk : url));
     return get
-      .then(d => d && d.private && APP.state.token ? APP.send({ a: 'boot', t: APP.state.token }) : d)
+      .then(d => d && (d.private || d.namesHidden) && APP.state.token ? APP.send({ a: 'boot', t: APP.state.token }) : d)
       .then(d => { if (d && d.ok) { APP.state.boot = d; APP.state.fetched = Date.now(); APP.save('boot', d); APP.state.err = ''; } else if (d && d.error) APP.state.err = d.error; })
       .catch(e => { APP.state.err = e.message; })
       .then(() => APP.state.token ? APP.api('me').then(r => { APP.state.me = r.me; APP.save('me', r.me); }).catch(() => {}) : null)
@@ -2106,11 +2272,16 @@ window.LH_CONFIG = {"api":"","product":{"id":"leaguehub","name":"League Hub","sh
     root.style.setProperty('--brand-text', LH.brand.readable(color, dark ? '#1e262f' : '#ffffff'));
     root.style.setProperty('--on-brand', LH.brand.textOn(color));
     // The league's own color in place of the gold (the gold itself keeps the league site's exact shades)
-    ['--gold', '--gold-text', '--on-gold'].forEach(k => root.style.removeProperty(k));
+    ['--gold', '--gold-text', '--on-gold', '--gold-edge', '--win', '--win-text', '--plan'].forEach(k => root.style.removeProperty(k));
     if (String(color).toLowerCase() !== '#ffb612') {
       root.style.setProperty('--gold', color);
       root.style.setProperty('--gold-text', LH.brand.readable(color, dark ? '#1e262f' : '#ffffff'));
       root.style.setProperty('--on-gold', LH.brand.textOn(color));
+      root.style.setProperty('--gold-edge', LH.brand.mix(color, '#000000', 0.3));
+      // a red league color would make winners look like losers, and a green one would look like "next week" on My Team
+      const kind = LH.brand.kind(color);
+      if (kind === 'red') { root.style.setProperty('--win', '#ffb612'); root.style.setProperty('--win-text', dark ? '#ffc53d' : '#8f6200'); }
+      if (kind === 'green') root.style.setProperty('--plan', dark ? '#7fb0f5' : '#2f6fc8');
     }
     const meta = document.querySelector('meta[name="theme-color"]'); if (meta) meta.setAttribute('content', bg);
     if (!b || !b.settings) return;
@@ -2151,7 +2322,7 @@ window.LH_CONFIG = {"api":"","product":{"id":"leaguehub","name":"League Hub","sh
   const SECTION = { m: 'home', teamview: 'standings', points: 'standings', playoffs: 'standings', claims: 'team' };
   // The public page: anyone not signed in sees these pages (when the league's public page is on), with their own tabs
   // and a Sign In prompt. An edition can give them its own tabs (publicTabs in its products file).
-  const PUBLIC = { home: 1, m: 1, week: 1, wm: 1, standings: 1, points: 1, playoffs: 1, teamview: 1, money: 1, history: 1, rules: 1, activity: 1, league: 1 };
+  const PUBLIC = { home: 1, m: 1, week: 1, wm: 1, standings: 1, points: 1, playoffs: 1, teamview: 1, money: 1, history: 1, rules: 1, activity: 1, league: 1, keepers: 1 };
   // (a league on ESPN is always open: its link is the league's page, and only the commissioner signs in)
   APP.publicOn = () => { const b = APP.state.boot; return !!(b && !b.setup && !b.private && (U.deepGet(b, 'settings.league.public') !== false || U.deepGet(b, 'settings.league.mode') === 'espn')); };
   APP.visitor = () => !APP.state.token && APP.publicOn();
@@ -2163,14 +2334,26 @@ window.LH_CONFIG = {"api":"","product":{"id":"leaguehub","name":"League Hub","sh
   const visitorSection = (name) => {
     const tabs = APP.visitorTabs().map(t => t[0]);
     if (tabs.indexOf(name) > -1) return name;
-    return { m: 'home', teamview: 'standings', playoffs: 'standings', points: 'standings', week: 'league', wm: 'league', keepers: 'league', money: 'league', history: 'league', rules: 'league', activity: 'league' }[name] || name;
+    return { m: 'home', teamview: 'standings', playoffs: 'standings', points: 'standings', week: 'league', wm: 'league', keepers: 'league', money: 'league', history: 'league', rules: 'league', activity: 'league', install: 'league' }[name] || name;
+  };
+  // A back link at the top of each page opened from More (or, for visitors, League). A page opened from a button on
+  // My Team (Add a Player, Trades) goes back to My Team instead, for as long as you stay on it.
+  const backFor = (r, html) => {
+    if (/^<a class="back"/.test(html)) return '';
+    const from = APP.state.from;
+    if (from && from.page === r.name) return APP.back(from.href, from.label);
+    if (APP.visitor()) return r.name !== 'league' && visitorSection(r.name) === 'league' && APP.visitorTabs().every(t => t[0] !== r.name) ? APP.back('#league', 'League') : '';
+    if (!APP.state.token) return '';
+    return r.name !== 'more' && (APP.MORE.indexOf(r.name) > -1 || r.name === 'messages') && !(r.name === 'trades' && r.args[0]) ? APP.back('#more', 'More') : '';
   };
   APP.route = () => { const h = location.hash.replace(/^#/, ''); const parts = h.split('/'); return { name: parts[0] || 'home', args: parts.slice(1).map(decodeURIComponent) }; };
   APP.go = (hash) => { if (location.hash === hash) APP.render(); else location.hash = hash; };
   // A new page starts at the top; switching between the standings' divisions stays where you are
   let lastPage = APP.route().name;
   window.addEventListener('hashchange', () => {
-    APP.closeDialog && APP.closeDialog(); APP.closeCard && APP.closeCard(); APP.render();
+    APP.closeDialog && APP.closeDialog(); APP.closeCard && APP.closeCard();
+    if (APP.state.from && APP.route().name !== APP.state.from.page) APP.state.from = null;
+    APP.render();
     // (the TV board's own link opened while the app is already open: load the league again with its key)
     if (APP.boardKey() && APP.state.boot && APP.state.boot.private) APP.refresh(true);
     const page = APP.route().name;
@@ -2208,7 +2391,7 @@ window.LH_CONFIG = {"api":"","product":{"id":"leaguehub","name":"League Hub","sh
     if (!b && !OPEN[r.name]) return show(APP.state.err ? '<div class="err">' + U.esc(APP.state.err) + '</div><button class="btn gold" data-act="reload">Try Again</button>' : '<div class="loading"><span class="spin"></span>Loading the league…</div>');
     if (b && b.setup && r.name !== 'setup') return show(APP.title('Almost Ready') + '<p class="sub intro">This league hasn’t been created yet. In the spreadsheet, click League, then Set Up, to create it.</p>');
     APP.state.loginShown = false;
-    if (!APP.state.token && !OPEN[r.name] && !(APP.publicOn() && (PUBLIC[r.name] || (r.name === 'keepers' && APP.onEspn())))) {
+    if (!APP.state.token && !OPEN[r.name] && !(APP.publicOn() && PUBLIC[r.name])) {
       if (r.name !== 'login') APP.state.afterLogin = location.hash;
       APP.state.loginShown = true;
       return show(APP.views.login(r.name));
@@ -2222,7 +2405,7 @@ window.LH_CONFIG = {"api":"","product":{"id":"leaguehub","name":"League Hub","sh
     let html;
     APP.state.title = ''; APP.state.pastWk = 0;
     APP.state.cta = APP.visitor() && !!PUBLIC[r.name] && !APP.onEspn();
-    try { html = view.apply(null, r.args); } catch (e) { console.error(e); html = '<div class="err">This page had a problem: ' + U.esc(e.message) + '</div>'; }
+    try { html = view.apply(null, r.args); html = backFor(r, html) + html; } catch (e) { console.error(e); html = '<div class="err">This page had a problem: ' + U.esc(e.message) + '</div>'; }
     // (a page that starts with a back link instead, like a matchup or a team: the Sign In goes beside that link)
     if (APP.state.cta) { const m = /^<a class="back"[^>]*>[\s\S]*?<\/a>/.exec(html); if (m) html = '<div class="backrow">' + m[0] + ctaHtml() + '</div>' + html.slice(m[0].length); }
     APP.state.cta = false;
@@ -2257,7 +2440,7 @@ window.LH_CONFIG = {"api":"","product":{"id":"leaguehub","name":"League Hub","sh
     const short = (s && s.brand.appName) || P.shortName || name;
     APP.onScreen(APP.fitBrand);
     return '<header class="top"><div class="top-in"><a class="brand" href="#home" aria-label="' + U.esc(name) + ' home"><img class="lg" alt="" src="' + U.esc(LH.brand.dataUrl(logo, color)) + '">' +
-      '<div class="wordmark" data-full="' + U.esc(name) + '" data-short="' + U.esc(short) + '">' + U.esc(name) + '<span>Fantasy Football</span></div></a>' + desk +
+      '<div class="wordmark" data-full="' + U.esc(name) + '" data-short="' + U.esc(short) + '">' + U.esc(name) + '<span>Fantasy Football' + (s && s.league.season ? ' ’' + String(s.league.season).slice(-2) : '') + '</span></div></a>' + desk +
       (title ? '<div class="status" id="status" aria-live="polite"><b>' + U.esc(title) + '</b><small>' + U.esc(updated) + '</small></div>' : '<div class="status"></div>') +
       (b && !b.setup ? '<button class="refresh' + (APP.state.busy ? ' busy' : '') + '" type="button" data-act="reload" aria-label="Refresh">' + APP.icon('refresh') + '</button>' : '') + '</div></header>' +
       banner + '<main id="main">' + inner + '</main>' + bar;
@@ -2294,7 +2477,13 @@ window.LH_CONFIG = {"api":"","product":{"id":"leaguehub","name":"League Hub","sh
   // ---- Clicks: data-go="#page" moves, data-act="name" runs APP.actions[name](element)
   document.addEventListener('click', (e) => {
     const go = e.target.closest('[data-go]');
-    if (go) { e.preventDefault(); APP.go(go.getAttribute('data-go')); return; }
+    // (data-from="#team|My Team": the page it opens gets a back link to where you came from)
+    if (go) {
+      e.preventDefault();
+      const to = go.getAttribute('data-go'), from = go.getAttribute('data-from');
+      if (from) { const f = from.split('|'); APP.state.from = { page: to.replace(/^#/, '').split('/')[0], href: f[0], label: f[1] }; }
+      APP.go(to); return;
+    }
     const act = e.target.closest('[data-act]');
     if (act && APP.actions[act.getAttribute('data-act')]) { e.preventDefault(); APP.actions[act.getAttribute('data-act')](act, e); }
   });
@@ -2314,6 +2503,7 @@ window.LH_CONFIG = {"api":"","product":{"id":"leaguehub","name":"League Hub","sh
     if (a === 'boot') return ok(Object.assign({}, A.boot, { at: Date.now() }));
     if (a === 'login' || a === 'me') return ok({ token: 'demo', me: (A.me || {}).me });
     if (a === 'dm') return ok({ with: req.with, msgs: (D.dms || {})[req.with] || [] });
+    if (a === 'week') return (D.weeks || {})[req.week] ? ok(D.weeks[req.week]) : Promise.resolve({ ok: false, error: 'That week isn’t in this demo.' });
     if (a === 'players') {
       let list = D.players || [];
       if (req.pos) list = list.filter(p => p.pos === req.pos);
@@ -2329,7 +2519,7 @@ window.LH_CONFIG = {"api":"","product":{"id":"leaguehub","name":"League Hub","sh
 
   // ---- Start
   APP.start = () => {
-    if (APP.demo && !APP.state.token) { APP.state.token = 'demo'; APP.state.me = ((window.LH_DEMO || {}).answers || {}).me ? window.LH_DEMO.answers.me.me : null; }
+    if (APP.demo && !APP.state.token && !(window.LH_DEMO || {}).visitor) { APP.state.token = 'demo'; APP.state.me = ((window.LH_DEMO || {}).answers || {}).me ? window.LH_DEMO.answers.me.me : null; }
     const saved = APP.load('boot');
     if (saved && saved.ok) { APP.state.boot = saved; APP.state.me = APP.load('me'); }
     APP.render();
@@ -2812,8 +3002,9 @@ window.LH_CONFIG = {"api":"","product":{"id":"leaguehub","name":"League Hub","sh
     const w = weeks.indexOf(Number(wArg)) > -1 ? Number(wArg) : weeks[weeks.length - 1], i = weeks.indexOf(w);
     const nav = '<div class="wknav"><button type="button" class="wkstep" data-go="#week/' + (weeks[i - 1] || w) + '"' + (i ? '' : ' disabled') + ' aria-label="Earlier week">' + APP.icon('back') + '</button>' +
       '<label class="wkpick past"><span class="wkv" aria-hidden="true">Week ' + w + '</span><select data-change="weekGo" aria-label="Week">' + weeks.slice().reverse().map(x => '<option value="' + x + '"' + (x === w ? ' selected' : '') + '>Week ' + x + '</option>').join('') + '</select></label>' +
-      '<button type="button" class="wkstep nx" data-go="#week/' + (weeks[i + 1] || w) + '"' + (i < weeks.length - 1 ? '' : ' disabled') + ' aria-label="Later week">' + APP.icon('back') + '</button><span class="wkfinal">Final</span></div>';
-    const head = APP.title('Week ' + w, w > s.schedule.regularWeeks ? 'Playoffs' : 'Regular Season') + nav;
+      '<button type="button" class="wkstep nx" data-go="#week/' + (weeks[i + 1] || w) + '"' + (i < weeks.length - 1 ? '' : ' disabled') + ' aria-label="Later week">' + APP.icon('back') + '</button></div>';
+    // "Week 13 Final" in the heading, Final in grey at the same size
+    const head = APP.title('Week ' + w, w > s.schedule.regularWeeks ? 'Playoffs' : 'Regular Season').replace('<h1>Week ' + w + '</h1>', '<h1>Week ' + w + ' <span class="h1-tag">Final</span></h1>') + nav;
     const d = APP.weekData(w);
     if (!d) return head + loading;
     if (d.error) return head + failed(d);
@@ -2943,13 +3134,16 @@ window.LH_CONFIG = {"api":"","product":{"id":"leaguehub","name":"League Hub","sh
     let html = (past ? APP.back('#week/' + past, 'Week ' + past) : APP.back('#home', 'This Week')) + '<div class="card mh" style="--mc:' + colorOf(g) + '">' +
       (past ? '<div class="mh-k">' + esc((gameLabel(g) ? gameLabel(g) + ', ' : '') + 'Week ' + wk + ', Final') + '</div>' : gameLabel(g) ? '<div class="mh-k">' + esc(gameLabel(g)) + ' (Week ' + wk + ')</div>' : '') + '<div class="mh-grid">' + head(g.a, A, r[0], 'L') + head(g.b, B, r[1], 'R') + '</div>';
     if (APP.settings().display.winProb && (A.starters.length || B.starters.length)) {
-      const pa = V.shownPct(APP.winProb(A, B), r[2]), fa = pa > 50 ? ' class="fav"' : '', fb = pa < 50 ? ' class="fav"' : '';
+      const pa = V.shownPct(APP.winProb(A, B), r[2]), my = APP.state.token ? APP.myTeam() : '';
+      // your own matchup: your side green when you're favored, red when you're not (the other side plain)
+      const side = (mine, pct) => mine ? (pct > 50 ? ' class="me-up"' : pct < 50 ? ' class="me-down"' : '') : my === g.a || my === g.b ? '' : pct > 50 ? ' class="fav"' : '';
+      const fa = side(my === g.a, pa), fb = side(my === g.b, 100 - pa);
       html += '<div class="wpl">Win Probability</div><div class="wp"><b' + fa + '>' + pa + '%</b><div class="wpbar" role="img" aria-label="Win probability ' + pa + ' to ' + (100 - pa) + ' percent"><i' + fa + ' style="width:' + pa + '%"></i><i' + fb + ' style="width:' + (100 - pa) + '%"></i></div><b' + fb + '>' + (100 - pa) + '%</b></div>';
     }
     html += '</div>';
     if (A.bestBall) html += '<div class="notice" style="margin-top:12px">Your bench counts this week. Players move between starter and bench by their projection, and at the end the best possible lineup counts.</div>';
     const ta = APP.team(g.a).name, tb = APP.team(g.b).name;
-    if (!A.starters.length && !B.starters.length) html += '<div class="card empty" style="margin-top:12px"><p class="sub">Player scores show up here after the next score update.</p></div>';
+    if (!A.starters.length && !B.starters.length) html += '<div class="card empty" style="margin-top:12px"><p class="sub">' + (A.noPlayers ? 'Only the final scores are kept for this week.' : 'Player scores show up here after the next score update.') + '</p></div>';
     else html += '<div class="card lineup">' + rows(A.starters, B.starters, ta, tb) + (A.bench.length || B.bench.length ? '<div class="lsec">Bench' + (A.benchPts || B.benchPts ? ': ' + APP.pts(A.benchPts) + ' to ' + APP.pts(B.benchPts) : '') + '</div>' + rows(A.bench, B.bench, ta, tb) : '') + '</div>';
     APP.onScreen(APP.fitLines);
     APP.onScreen(APP.refreshCard);
@@ -2965,7 +3159,14 @@ window.LH_CONFIG = {"api":"","product":{"id":"leaguehub","name":"League Hub","sh
       if (hit) return Object.assign({ team: t, bench: sc.bench.indexOf(hit) > -1 }, hit);
     }
     const p = APP.player(id), owner = Object.keys(b.rosters || {}).filter(t => b.rosters[t].some(e => Number(e.id) === Number(id)))[0];
-    return Object.assign({ id: Number(id), team: owner || '' }, p);
+    return Object.assign({ id: Number(id), team: owner || '' }, p, withProj(id));
+  };
+  // A player on nobody's lineup (a free agent, or someone on waivers): this week's projection and score from the
+  // Players list, or looked up when the card opens
+  const withProj = (id) => {
+    const x = (APP.state.extraPlayers || {})[id]; if (!x || x.proj == null) return {};
+    const g = ((APP.state.boot.nfl || {}).games || {})[x.tm];
+    return { p: x.proj, a: x.pts || 0, sa: x.sa || null, started: !!(g && g.s && g.s !== 'pre' && x.sa) };
   };
   const cardHtml = (p) => {
     const b = APP.state.boot, s = APP.settings(), g = gameOf(p), def = APP.isDef(p), wk = b.week.shown || b.week.current || '';
@@ -3012,6 +3213,13 @@ window.LH_CONFIG = {"api":"","product":{"id":"leaguehub","name":"League Hub","sh
     st.pseason = st.pseason || {}; st.pinj = st.pinj || {};
     if (!(id in st.pseason)) asks.push(APP.seasonLine(id).then(v => { st.pseason[id] = v; }));
     if (p.inj && !APP.isDef(p) && !(id in st.pinj)) asks.push(APP.injuryReport(id).then(v => { st.pinj[id] = v; }));
+    // (a free agent opened from somewhere other than the Players page: find their projection)
+    if (!p.team && p.p == null && p.n && !/^Player \d/.test(p.n) && APP.state.boot.week.current != null) {
+      asks.push(APP.api('players', { q: p.n, show: 'all', limit: 10 }).then(r => {
+        const hit = (r.players || []).filter(x => Number(x.id) === id)[0];
+        if (hit) { st.extraPlayers = st.extraPlayers || {}; st.extraPlayers[id] = Object.assign({}, st.extraPlayers[id], hit); }
+      }).catch(() => {}));
+    }
     if (asks.length) Promise.all(asks).then(() => { if (pcOpen && pcOpen.id === id) APP.refreshCard(); });
   };
   let pcOpen = null;
@@ -3101,8 +3309,8 @@ window.LH_CONFIG = {"api":"","product":{"id":"leaguehub","name":"League Hub","sh
   // Why a player can't move, in plain words: his game is over, or it has started
   const lockWhy = (p) => {
     const g = APP.nflGame(p.tm), s = APP.settings();
-    if (s.lineup.lock === 'week') return 'Lineups locked when this week’s first game started, so ' + p.n + ' stays in his spot until next week.';
-    return g && g !== 'BYE' && g.s === 'post' ? p.n + '’s game is over, so he stays in his spot until next week.' : p.n + '’s game has started, so he stays in his spot until next week.';
+    if (s.lineup.lock === 'week') return 'Lineups locked when this week’s first game started, so ' + p.n + ' stays in place until next week.';
+    return g && g !== 'BYE' && g.s === 'post' ? p.n + '’s game is over, so they stay in place until next week.' : p.n + '’s game has started, so they stay in place until next week.';
   };
   const slotName = (k) => k === 'BN' ? 'BE' : APP.slot(k);
   // One roster row: the spot (a button), the picture, the name with the NFL logo and injury tag, the game, the stats,
@@ -3142,6 +3350,7 @@ window.LH_CONFIG = {"api":"","product":{"id":"leaguehub","name":"League Hub","sh
     if (d.error) return startersHead('', picker) + '<div class="err">' + esc(d.error) + '</div><button class="btn" data-act="weekRetry">Try Again</button>';
     return APP.withWeek(d, () => {
       const sc = (d.scores || {})[team] || { starters: [], bench: [] };
+      if (sc.noPlayers) return startersHead('Final: ' + APP.pts(sc.actual) + ' points', picker) + '<div class="card empty"><p class="sub">Only the final score is kept for this week.</p></div>';
       const st = sc.starters.map(p => row(p && p.id ? p : null, p.slot, { ro: true })).join(''), bench = sc.bench.filter(p => p.slot !== 'IR').map(p => row(p, 'BN', { ro: true })).join('');
       return startersHead('Final: ' + APP.pts(sc.actual) + ' points', picker) + '<div class="card list rlist">' + (st || '<div class="item two"><div class="faint">No lineup that week.</div><div></div></div>') + '</div>' +
         APP.section('Bench') + '<div class="card list rlist">' + (bench || '<div class="item two"><div class="faint">Nobody on the bench.</div><div></div></div>') + '</div>';
@@ -3189,7 +3398,7 @@ window.LH_CONFIG = {"api":"","product":{"id":"leaguehub","name":"League Hub","sh
       (APP.byeSwapCard ? APP.byeSwapCard(team) : '') +
       startersHead(espn || bestBall ? '' : 'Tap a spot to change your lineup', picker) + '<div class="card list rlist">' + st[0] + '</div>' + APP.section('Bench') + '<div class="card list rlist">' + (bench || '<div class="item two"><div class="faint">Nobody on the bench.</div><div></div></div>') + '</div>' +
       (s.roster.slots.IR ? APP.section('IR') + '<div class="card list rlist">' + (ir || '<div class="item two"><div class="faint">Nobody on IR.</div><div></div></div>') + '</div>' : '') +
-      (espn ? '' : '<div class="btns row4" style="margin-top:12px"><button class="btn" data-go="#players">Add a Player</button><button class="btn" data-act="dropPick">Drop a Player</button><button class="btn" data-go="#claims">My Claims</button><button class="btn" data-go="#trades">Trades</button></div>');
+      (espn ? '' : '<div class="btns row4" style="margin-top:12px"><button class="btn" data-go="#players" data-from="#team|My Team">Add a Player</button><button class="btn" data-act="dropPick">Drop a Player</button><button class="btn" data-go="#claims">My Claims</button><button class="btn" data-go="#trades" data-from="#team|My Team">Trades</button></div>');
   };
   APP.actions.pickTeam = (el) => { APP.save('team', el.value); APP.render(); };
 
@@ -3218,16 +3427,15 @@ window.LH_CONFIG = {"api":"","product":{"id":"leaguehub","name":"League Hub","sh
       if (!ok || q.slot === 'IR' && !p) return;
       options.push({ q, lk: locked(q) });
     });
-    // a starter can also just go to an empty bench spot (his spot stays open), and a bench player to an empty starting spot
+    // a starter can always go to the bench, even a full one (the spot stays open), and a bench player to an empty starting spot
     const starters = LH.lineup.ordered(s, roster.reduce((o, x) => { if (LH.lineup.isStarter(x.slot)) o[x.id] = x.slot; return o; }, {}));
     const emptyStarts = p && p.slot === 'BN' ? starters.filter(x => !x.id && LH.lineup.fits(p.pos, x.slot)) : [];
-    const benchRoom = S.rosterSize(s) - roster.filter(x => x.slot !== 'IR').length + (s.roster.slots.BN ? 0 : 0);
     const groups = { start: options.filter(o => LH.lineup.isStarter(o.q.slot)), bench: options.filter(o => o.q.slot === 'BN' || o.q.slot === 'IR') };
     const opt = (o) => row(o.q, o.q.slot, { pick: !o.lk && !o.cant, dim: o.lk || !!o.cant, why: o.cant || (o.lk ? (APP.nflGame(o.q.tm) && APP.nflGame(o.q.tm).s === 'post' ? 'Game over, can’t move' : 'Game started, can’t move') : '') });
     const html = '<div class="card list rlist">' + (p ? row(p, p.slot, { on: true, act: 'noop' }) : row(null, slot, { on: true, act: 'noop' })) + '</div>' +
-      (groups.start.length || emptyStarts.length ? '<div class="sheet-h">' + (p && p.slot === 'BN' ? 'Start Him Instead Of' : 'Swap With a Starter') + '</div><div class="card list rlist">' + groups.start.map(opt).join('') + emptyStarts.map(x => '<div class="rrow empty" data-act="sheetPick" data-slot="' + esc(x.slot) + '" role="button" tabindex="0"><span class="spot">' + esc(APP.slot(x.slot)) + '</span><span class="phc"></span><div class="who"><div class="tn">Start Him at ' + esc(APP.slot(x.slot)) + '</div><div class="t2">That spot is open</div><div class="t3">–</div></div><div class="val"></div></div>').join('') + '</div>' : '') +
-      (groups.bench.length || (p && LH.lineup.isStarter(p.slot) && benchRoom > 0) ? '<div class="sheet-h">' + (p ? 'Bench Him' : 'From the Bench') + '</div><div class="card list rlist">' + groups.bench.map(opt).join('') +
-        (p && LH.lineup.isStarter(p.slot) ? '<div class="rrow empty" data-act="sheetPick" data-slot="BN" role="button" tabindex="0"><span class="spot">BE</span><span class="phc"></span><div class="who"><div class="tn">Move Him to the Bench</div><div class="t2">His spot stays open</div><div class="t3">–</div></div><div class="val"></div></div>' : '') + '</div>' : '') +
+      (groups.start.length || emptyStarts.length ? '<div class="sheet-h">' + (p && p.slot === 'BN' ? 'Start Instead Of' : 'Swap With a Starter') + '</div><div class="card list rlist">' + groups.start.map(opt).join('') + emptyStarts.map(x => '<div class="rrow empty" data-act="sheetPick" data-slot="' + esc(x.slot) + '" role="button" tabindex="0"><span class="spot">' + esc(APP.slot(x.slot)) + '</span><span class="phc"></span><div class="who"><div class="tn">Start at ' + esc(APP.slot(x.slot)) + '</div><div class="t2">That spot is open</div><div class="t3">–</div></div><div class="val"></div></div>').join('') + '</div>' : '') +
+      (groups.bench.length || (p && LH.lineup.isStarter(p.slot)) ? '<div class="sheet-h">' + (p ? 'Bench' : 'From the Bench') + '</div><div class="card list rlist">' + groups.bench.map(opt).join('') +
+        (p && LH.lineup.isStarter(p.slot) ? '<div class="rrow empty" data-act="sheetPick" data-slot="BN" role="button" tabindex="0"><span class="spot">BE</span><span class="phc"></span><div class="who"><div class="tn">Move to the Bench</div><div class="t2">The spot stays open</div><div class="t3">–</div></div><div class="val"></div></div>' : '') + '</div>' : '') +
       (!options.length && !emptyStarts.length && !(p && LH.lineup.isStarter(p.slot)) ? '<p class="sheet-why">Nobody else on your roster can play this spot.</p>' : '');
     APP.state.sheet = { team, id, slot };
     APP.dialog('Edit Lineup', html, { cls: 'sheet', noFocus: true });
@@ -3271,7 +3479,7 @@ window.LH_CONFIG = {"api":"","product":{"id":"leaguehub","name":"League Hub","sh
       (i < n - 1 ? '<button class="iconbtn" data-act="claimMove" data-id="' + c.id + '" data-d="1" aria-label="Move down">' + APP.icon('down') + '</button>' : '<span class="iconbtn ghost"></span>') +
       '<button class="btn sm drop" data-act="claimCancel" data-id="' + c.id + '">Cancel</button></div></div>';
     const res = (c) => '<div class="prow crow done"><span class="ppos">' + (c.status === 'won' ? '✓' : '–') + '</span>' + APP.photo(p(c.add)) + '<div class="tn"><span class="pnn">' + esc(APP.short(p(c.add).n, p(c.add).pos)) + '</span>' + APP.nflLogo(p(c.add).tm) + '</div>' +
-      '<div class="t2">' + (c.status === 'won' ? 'Got him' + (c.drop ? ', dropped ' + esc(APP.short(p(c.drop).n, p(c.drop).pos)) : '') : 'Didn’t get him') + '</div><div class="t3">' + esc(c.note || U.when(c.doneAt || c.at)) + '</div></div>';
+      '<div class="t2">' + (c.status === 'won' ? 'Got them' + (c.drop ? ', dropped ' + esc(APP.short(p(c.drop).n, p(c.drop).pos)) : '') : 'Didn’t get them') + '</div><div class="t3">' + esc(c.note || U.when(c.doneAt || c.at)) + '</div></div>';
     return APP.back('#team', 'My Team') + APP.title('Waiver Claims', 'Tried in this order when waivers run (' + hourText(s.waivers.hour) + ' Eastern)') +
       '<div class="notice">If a claim goes through, later claims that drop the same player are skipped.</div>' +
       (pending.length ? '<div class="card list prow-list">' + pending.map((c, i) => line(c, i, pending.length)).join('') + '</div>' : '<div class="card empty"><p class="sub">No claims right now. Claim a player on waivers from the Players page.</p></div>') +
@@ -3346,8 +3554,8 @@ window.LH_CONFIG = {"api":"","product":{"id":"leaguehub","name":"League Hub","sh
 
   APP.actions.dropPick = () => {
     const team = APP.myTeam(), roster = rosterRows(team).filter(p => !locked(p));
-    APP.dialog('Drop a Player', '<p class="muted">He goes on waivers. Players whose game has started this week can’t be dropped until it’s over.</p><div class="card list">' +
-      roster.map(p => '<button class="item two" type="button" data-act="dropOne" data-id="' + p.id + '"><div><div class="tn">' + esc(p.n) + '</div><div class="t2">' + esc(APP.pos(p.pos) + ', ' + p.tm) + '</div></div>' + APP.icon('chev', 'go') + '</button>').join('') + '</div>');
+    APP.dialog('Drop a Player', '<p class="muted">They go on waivers. Players whose game has started this week can’t be dropped until it’s over.</p><div class="card list">' +
+      roster.map(p => '<button class="item two drop-p" type="button" data-act="dropOne" data-id="' + p.id + '"><div class="tw">' + APP.photo(p) + '<div><div class="tn">' + esc(p.n) + '</div><div class="t2">' + esc(APP.pos(p.pos) + ', ' + (p.tm || 'FA')) + '</div></div></div>' + APP.icon('chev', 'go') + '</button>').join('') + '</div>');
   };
 })();
 
@@ -3421,7 +3629,7 @@ window.LH_CONFIG = {"api":"","product":{"id":"leaguehub","name":"League Hub","sh
   APP.actions.dropOne = (el) => {
     const id = Number(el.getAttribute('data-id')), p = (st.plist || []).filter(x => x.id === id)[0] || APP.player(id), team = APP.myTeam();
     APP.closeDialog();
-    APP.confirm('Drop ' + p.n + '?', 'He goes on waivers, and any team can claim him.', 'Drop Him', true).then(y => {
+    APP.confirm('Drop ' + p.n + '?', 'They go on waivers, and any team can claim them.', 'Drop', true).then(y => {
       if (y) APP.run(null, 'drop', { team, drop: id }, 'Dropped ' + p.n + '.').then(() => { st.plist = null; APP.render(); }).catch(() => {});
     });
   };
@@ -3437,7 +3645,7 @@ window.LH_CONFIG = {"api":"","product":{"id":"leaguehub","name":"League Hub","sh
     const pending = ((APP.state.me || {}).claims || []).filter(c => c.team === team && c.status === 'pending').length;
     APP.dialog((claim ? 'Claim ' : 'Add ') + p.n,
       '<form data-form="addGo"><input type="hidden" name="add" value="' + id + '"><input type="hidden" name="claim" value="' + (claim ? 1 : 0) + '">' +
-      (claim ? '<p class="muted">' + esc(p.n) + ' is on waivers until ' + esc(U.when(p.until, { date: true })) + '. If more than one team claims him, ' + ({ faab: 'the highest bid wins', rolling: 'the team highest in the waiver order gets him', reverse: 'the team highest in this week’s waiver order gets him', reverseTotal: 'the team highest in this week’s waiver order gets him' }[s.waivers.type]) + '.' +
+      (claim ? '<p class="muted">' + esc(p.n) + ' is on waivers until ' + esc(U.when(p.until, { date: true })) + '. If more than one team claims them, ' + ({ faab: 'the highest bid wins', rolling: 'the team highest in the waiver order gets them', reverse: 'the team highest in this week’s waiver order gets them', reverseTotal: 'the team highest in this week’s waiver order gets them' }[s.waivers.type]) + '.' +
         (pending ? ' This will be claim ' + (pending + 1) + ' on your Claims page, where you can change the order.' : '') + '</p>' : '') +
       '<label class="field"><span>' + (full ? 'Who do you want to drop?' : 'Drop someone? (optional)') + '</span><select class="input" name="drop"' + (full ? ' required' : '') + '>' + (full ? '<option value="">Pick a player</option>' : '<option value="">Nobody</option>') +
       dropList.map(x => '<option value="' + x.id + '">' + esc(x.n + ' (' + APP.pos(x.pos) + ', ' + x.tm + ')') + '</option>').join('') + '</select>' + (full ? '<small>Your roster is full, so someone has to go.</small>' : '') + '</label>' +
@@ -3447,7 +3655,7 @@ window.LH_CONFIG = {"api":"","product":{"id":"leaguehub","name":"League Hub","sh
   APP.forms.addGo = (f) => {
     const d = APP.formData(f), team = APP.myTeam(), btn = f.querySelector('button[type=submit]');
     const body = { team, add: Number(d.add), drop: d.drop ? Number(d.drop) : null, bid: d.bid };
-    APP.run(btn, d.claim === '1' ? 'claim' : 'add', body, d.claim === '1' ? 'Claim saved. It’s on your Claims page, where you can change the order.' : 'Added. He’s on your bench.')
+    APP.run(btn, d.claim === '1' ? 'claim' : 'add', body, d.claim === '1' ? 'Claim saved. It’s on your Claims page, where you can change the order.' : 'Added to your bench.')
       .then(() => { APP.closeDialog(); st.plist = null; if (APP.route().name === 'players') APP.render(); }).catch(() => {});
   };
 })();
@@ -3492,7 +3700,7 @@ window.LH_CONFIG = {"api":"","product":{"id":"leaguehub","name":"League Hub","sh
       '<label class="field"><span>Trade with</span><select class="input" data-change="tradeTo"><option value="">Pick a team</option>' + others.map(x => '<option value="' + x.id + '"' + (x.id === t.to ? ' selected' : '') + '>' + U.esc(x.name) + '</option>').join('') + '</select></label>' +
       (t.to ? APP.section('You Give') + '<div class="card form">' + list(team, t.give, 'tradeGive') + '</div>' + APP.section('You Get') + '<div class="card form">' + list(t.to, t.get, 'tradeGet') + '</div>' +
         '<label class="field"><span>A note (optional)</span><input class="input" data-change="tradeNote" value="' + U.esc(t.note) + '" maxlength="300"></label>' +
-        '<p class="muted">You give ' + U.esc(names(t.give)) + ' and get ' + U.esc(names(t.get)) + '.</p><button class="btn gold block" data-act="tradeSend"' + (t.give.length || t.get.length ? '' : ' disabled') + '>Send the Offer</button>' : '');
+        (t.give.length || t.get.length ? '<p class="muted">You give ' + U.esc(names(t.give)) + ' and get ' + U.esc(names(t.get)) + '.</p>' : '') + '<button class="btn gold block" data-act="tradeSend"' + (t.give.length || t.get.length ? '' : ' disabled') + '>Send the Offer</button>' : '');
   };
   const tog = (arr, v, on) => { v = Number(v); const i = arr.indexOf(v); if (on && i < 0) arr.push(v); if (!on && i > -1) arr.splice(i, 1); };
   APP.actions.tradeTo = (el) => { APP.state.tdraft = { to: el.value, give: (APP.state.tdraft || {}).give || [], get: [], note: '' }; APP.render(); };
@@ -3556,10 +3764,13 @@ window.LH_CONFIG = {"api":"","product":{"id":"leaguehub","name":"League Hub","sh
     const ties = rows.some(r => r.t);
     const divSeg = divs.length ? '<div class="seg" role="group" aria-label="Choose standings">' + [['overall', 'Overall']].concat(divs.map(d => [d.id, d.name]))
       .map(x => '<button type="button" data-go="#standings/' + esc(x[0]) + '" aria-pressed="' + (mode === x[0]) + '">' + esc(x[1]) + '</button>').join('') + '</div>' : '';
-    let html = APP.title('Standings', 'The top ' + s.playoffs.teams + ' make the playoffs') + sub('standings', divSeg);
+    const dp = LH.settings.divPlayoffs(s);
+    let html = APP.title('Standings', dp ? 'The top ' + dp.per + ' in each division make the playoffs' : 'The top ' + s.playoffs.teams + ' make the playoffs') + sub('standings', divSeg);
     html += '<div class="card tbl-wrap"><table class="tbl"><thead><tr><th>#</th><th>Team</th><th class="num">Record</th><th class="num">Points</th></tr></thead><tbody>';
     // The Playoff Line takes the place of the line between the last team in and the first team out
-    const cutAt = mode === 'overall' && started && list.length > s.playoffs.teams ? s.playoffs.teams : -1;
+    // (playoffs by division: the line is in each division's own standings)
+    const cut = dp ? (mode !== 'overall' ? dp.per : 0) : mode === 'overall' ? s.playoffs.teams : 0;
+    const cutAt = cut && started && list.length > cut ? cut : -1;
     list.forEach((r, i) => {
       if (i === cutAt) html += '<tr class="cutline" aria-hidden="true"><td colspan="4"><div><span>Playoff Line</span></div></td></tr>';
       html += '<tr class="tap' + (i === cutAt - 1 ? ' cut-above' : '') + '" data-go="#teamview/' + esc(r.id) + '"><td class="rk">' + (mode === 'overall' ? r.rank : i + 1) + '</td><td class="tm">' + nameCell(r.id) + '</td><td class="num big">' + r.w + '-' + r.l + (ties ? '-' + r.t : '') + '</td><td class="num">' + APP.pts(r.pf) + '</td></tr>';
@@ -3601,13 +3812,9 @@ window.LH_CONFIG = {"api":"","product":{"id":"leaguehub","name":"League Hub","sh
         '<b class="ws">' + APP.pts(v) + '</b><span class="wr">' + (w.live ? 'So Far' : APP.ordinal(rank)) + '</span></div>';
     });
     if (!rows) return '<div class="wkl"><p class="sub">No weekly scores yet.</p></div>';
-    const more = (extra || []).map(x => '<span>' + x[0] + ' <b>' + x[1] + '</b></span>').join('');
+    const more = (extra || []).map(x => '<span>' + x[0] + ': <b>' + x[1] + '</b></span>').join('');
     let sum = more ? '<div class="wkl-sum">' + more + '</div>' : '';
-    if (fin.length > 1) {
-      let best = fin[0], low = fin[0], total = 0;
-      fin.forEach(x => { total += x.v; if (x.v > best.v) best = x; if (x.v < low.v) low = x; });
-      sum = '<div class="wkl-sum">' + more + '<span>Average <b>' + APP.projPts(total / fin.length) + '</b></span><span>Best <b>' + APP.pts(best.v) + '</b> (Week ' + best.n + ')</span><span>Lowest <b>' + APP.pts(low.v) + '</b> (Week ' + low.n + ')</span></div>';
-    }
+    if (fin.length > 1) sum = '<div class="wkl-sum">' + more + '<span>Average: <b>' + APP.projPts(U.sum(fin, x => x.v) / fin.length) + '</b></span></div>';
     return '<div class="wkl">' + sum + rows + '</div>';
   };
   APP.views.points = () => {
@@ -3657,7 +3864,7 @@ window.LH_CONFIG = {"api":"","product":{"id":"leaguehub","name":"League Hub","sh
     const b = APP.state.boot, s = APP.settings(), br = b.bracket, wk = b.week.shown || 0;
     let html = '';
     if (!br) {
-      const rows = (b.standings || []).slice(0, s.playoffs.teams), pw = LH.settings.playoffWeeks(s);
+      const byId = U.byKey(b.standings || [], 'id'), rows = LH.season.seeds(s, b.standings || []).map(x => byId[x.team]).filter(Boolean), pw = LH.settings.playoffWeeks(s);
       return html + APP.title('Playoffs', 'If the season ended today (weeks ' + pw[0] + ' through ' + pw[pw.length - 1] + ')') + sub('standings') +
         '<div class="card status-list">' + rows.map((r, i) => '<div class="st alive"><span class="sd">' + (i + 1) + '</span>' + nameCell(r.id) + '<span class="tag">' + r.w + '-' + r.l + (r.t ? '-' + r.t : '') + '</span></div>').join('') + '</div>';
     }
@@ -3735,20 +3942,26 @@ window.LH_CONFIG = {"api":"","product":{"id":"leaguehub","name":"League Hub","sh
       '<div class="card pot split"><div><div class="sub">Total Pot</div><div class="big">' + APP.money(m.pot) + '</div></div><div class="parts"><div><span>Entry Fees</span><b>' + APP.money(m.entries) + '</b></div><div><span>Keeper Fees</span><b>' + APP.money(m.keeperFees) + '</b></div>' +
       '<div><span>Transaction Fees</span><b>' + APP.money(m.fees) + '</b></div><div><span>Paid In So Far</span><b>' + APP.money(paidIn) + '</b></div></div></div>';
     const line = (label, v) => '<div><span>' + esc(label) + '</span><b>' + APP.money(v, true) + '</b></div>';
+    const count = (n) => n ? ' (' + n + ')' : '';
+    // one line per keeper: "Keeper Fee (J. Sample, R2)"
+    const keeperLines = (r) => (r.keepers && r.keepers.length ? r.keepers : r.keeper ? [{ fee: r.keeper }] : []).map(k => {
+      const p = k.id ? APP.player(k.id) : null, who = p && !/^Player \d/.test(p.n) ? APP.short(p.n, p.pos) : '';
+      return line('Keeper Fee' + (who || k.round ? ' (' + [who, k.round ? 'R' + k.round : ''].filter(Boolean).join(', ') + ')' : ''), -k.fee);
+    }).join('');
     html += APP.section('Balances', 'Click name for further details') + '<div class="card people">' + m.teams.slice().sort((x, y) => (x.balance - y.balance) || APP.team(x.team).name.localeCompare(APP.team(y.team).name)).map(r => {
       const cls = r.balance < 0 ? 'owes' : r.balance > 0 ? 'owed' : '', word = r.balance < 0 ? 'Owes' : r.balance > 0 ? 'Is Owed' : 'Even', t = APP.team(r.team);
       return '<details class="person"><summary><div class="tw">' + APP.logo(r.team, 'sm') + '<div><div class="tn">' + esc(t.manager || t.name) + '</div><div class="mg">' + esc(t.manager ? t.name : '') + '</div></div></div>' +
         '<div class="bal ' + cls + '"><small>' + word + '</small> <b>' + (r.balance ? APP.money(Math.abs(r.balance)) : '$0') + '</b></div>' + chev() + '</summary>' +
-        '<div class="lines">' + line('Entry Fee', -r.entry) + (r.keeper ? line('Keeper Fee', -r.keeper) : '') + line('Transaction Fees' + (r.moves ? ' (' + APP.plural(r.moves, 'move', 'moves') + ')' : ''), -(r.moveFees + r.tradeFees)) +
-        line('Paid In', r.paid) + line('Weekly High Scores', r.weekly) + line('Place Winnings', r.prizes) + '<div class="sum"><span>Balance</span><span>' + APP.money(r.balance, true) + '</span></div></div></details>';
+        '<div class="lines">' + line('Entry Fee', -r.entry) + keeperLines(r) + line('Transactions' + count((r.moves || 0) + (r.trades || 0)), -(r.moveFees + r.tradeFees)) +
+        line('Paid In', r.paid) + line('Weekly High Scores' + count((r.weeklyWins || []).length), r.weekly) + line('Place Winnings', r.prizes) + '<div class="sum"><span>Balance</span><span>' + APP.money(r.balance, true) + '</span></div></div></details>';
     }).join('') + '</div>';
     // Place winnings: what each place is worth (and who has it, once the season is over)
     const pool = m.prizePool, br = b.bracket, label = s.league.champLabel || 'Championship';
-    const places = (pcts, who) => (pcts || []).map((p, i) => p ? '<div class="place"><span class="p">' + (i + 1) + '</span><span class="who' + (who[i] ? '' : ' tbd') + '">' + esc(who[i] ? APP.team(who[i]).name : 'TBD') + '</span><span class="amt">' + APP.money(pool * p / 100) + '</span></div>' : '').join('');
+    const places = (pcts, who, k) => (pcts || []).map((p, i) => p ? '<div class="place"><span class="p">' + (i + 1) + '</span><span class="who' + (who[i] ? '' : ' tbd') + '">' + esc(who[i] ? APP.team(who[i]).name : 'TBD') + '</span><span class="amt">' + APP.money(m.places && m.places[k] && m.places[k][i] != null ? m.places[k][i] : pool * p / 100) + '</span></div>' : '').join('');
     const champs = br && br.champion ? [br.champion, br.runnerUp, br.third] : [];
     const pts = b.week.current == null ? b.teams.map(t => ({ id: t.id, v: seasonTotal(t.id) })).sort((x, y) => y.v - x.v).map(x => x.id) : [];
-    const cards = [[label, s.money.payouts.champion, champs], ['Total Points', s.money.payouts.points, pts]].filter(c => (c[1] || []).some(Boolean));
-    if (cards.length) html += APP.section('Place Winnings') + '<div class="payouts">' + cards.map(c => '<div class="card"><h3>' + esc(c[0]) + '</h3>' + places(c[1], c[2]) + '</div>').join('') + '</div>';
+    const cards = [[label, s.money.payouts.champion, champs, 'champion'], ['Total Points', s.money.payouts.points, pts, 'points']].filter(c => (c[1] || []).some(Boolean));
+    if (cards.length) html += APP.section('Place Winnings') + '<div class="payouts">' + cards.map(c => '<div class="card"><h3>' + esc(c[0]) + '</h3>' + places(c[1], c[2], c[3]) + '</div>').join('') + '</div>';
     // Payment options, for people signed in: where to send money, and how each manager wants to be paid
     if (s.money.payOptions && APP.me()) html += payOptions();
     return html;
@@ -3887,27 +4100,24 @@ window.LH_CONFIG = {"api":"","product":{"id":"leaguehub","name":"League Hub","sh
     const every = (id, v) => { const n = v ? 1 / Math.abs(v) : 0; return (id === 3 || id === 24 || id === 42) && n > 1 && Math.abs(n - Math.round(n)) < 1e-6 ? Math.round(n) : 0; };
     const line = (id) => { const v = Number(items[id]), n = every(id, v); return '<tr><td>' + esc((n ? 'Every ' + n + ' ' : '') + LH.scoring.label(id)) + '</td><td class="num big">' + (n ? val(v > 0 ? 1 : -1) : nice(id, v)) + '</td></tr>'; };
     const tables = order.filter(g => byGroup[g]).map(g => APP.section(g, '', 'h3') + '<div class="card"><table class="tbl"><tbody>' + byGroup[g].map(line).join('') + '</tbody></table></div>').join('');
-    // the lineup in words, like "QB, 2 RB, 2 WR/TE, FLEX, D/ST, and K"
-    const spots = []; LH.settings.starterSlots(s).map(k => APP.slot(k)).forEach(k => { const last = spots[spots.length - 1]; if (last && last[0] === k) last[1]++; else spots.push([k, 1]); });
-    const roster = spots.map(x => (x[1] > 1 ? x[1] + ' ' : '') + x[0]);
-    const parts = {
-      rules: APP.section('How it Works') + '<div class="card rules-card"><ul class="rules">' + (b.rules || []).map(r => '<li>' + esc(r) + '</li>').join('') + '</ul></div>',
-      scoring: APP.section('Scoring', 'Points for each stat') + (tables || '<div class="card empty"><p class="sub">No scoring set yet.</p></div>'),
-      lineup: APP.section('Lineup') + '<div class="card rules-card"><p style="margin:0">' + esc(APP.and(roster)) + (s.roster.slots.BN ? ', plus ' + APP.plural(s.roster.slots.BN, 'bench spot', 'bench spots') : '') + (s.roster.slots.IR ? ' and ' + APP.plural(s.roster.slots.IR, 'IR spot', 'IR spots') : '') + '</p></div>'
-    };
-    part = parts[part] ? part : 'rules';
-    // a selector at the top, so nobody scrolls past one part to reach the next
-    return APP.title('League Rules') + '<div class="seg" role="group" aria-label="Choose a part">' + [['rules', 'How it Works'], ['scoring', 'Scoring'], ['lineup', 'Lineup']]
-      .map(x => '<button type="button" data-go="#rules/' + x[0] + '" aria-pressed="' + (part === x[0]) + '">' + x[1] + '</button>').join('') + '</div>' + parts[part];
+    // one short table per tab (House Rules, the commissioner's own list, first when there is one)
+    const tabs = LH.rulesTables(s, b.teams.length, (b.divisions || []).length);
+    const tid = tabs.some(t => t.id === part) ? part : tabs[0].id, tab = tabs.filter(t => t.id === tid)[0];
+    const rowsHtml = (rows) => '<div class="card"><table class="tbl rtbl"><tbody>' + rows.map(r => '<tr><td>' + esc(r[0]) + '</td><td class="v">' + esc(r[1]) + '</td></tr>').join('') + '</tbody></table></div>';
+    const body = tab.list ? '<div class="card rules-card"><ul class="rules">' + tab.list.map(r => '<li>' + esc(r) + '</li>').join('') + '</ul></div>'
+      : rowsHtml(tab.rows) + (tab.note ? '<p class="sub" style="margin-top:8px">' + esc(tab.note) + '</p>' : '') +
+        (tid === 'scoring' ? APP.section('Points for Each Stat') + (tables || '<div class="card empty"><p class="sub">No scoring set yet.</p></div>') : '');
+    return APP.title('League Rules') + '<div class="chips" role="group" aria-label="Choose a part">' + tabs
+      .map(x => '<button type="button" class="chip" data-go="#rules/' + x.id + '" aria-pressed="' + (x.id === tid) + '">' + esc(x.title) + '</button>').join('') + '</div>' + body;
   };
   // League: for anyone not signed in, the league's other pages (its history, rules, and moves); signed in, More
   APP.views.league = () => {
     if (!APP.visitor()) return APP.views.more();
     const b = APP.state.boot, s = APP.settings(), tabs = APP.visitorTabs().map(t => t[0]);
-    const items = [['#week', 'Past Weeks', 'Every finished week’s matchups and scores'], APP.onEspn() && s.keepers.max ? ['#keepers', 'Keepers', 'This season’s keepers and what each cost'] : null, ['#history', 'League History', 'Champions, past seasons, and the leaderboard'], ['#rules', 'League Rules', 'How the league works, and what every stat is worth'], ['#activity', 'Activity', 'Every pickup, drop, and trade'],
+    const items = [['#week', 'Past Weeks', 'Every finished week’s matchups and scores'], s.keepers.max ? ['#keepers', 'Keepers', 'This season’s keepers and what each cost'] : null, ['#history', 'League History', 'Champions, past seasons, and the leaderboard'], ['#rules', 'League Rules', 'How the league works, and what every stat is worth'], ['#activity', 'Activity', 'Every pickup, drop, and trade'],
       b.bracket ? ['#playoffs', 'Playoffs', 'The bracket'] : null, b.money && tabs.indexOf('money') < 0 ? ['#money', 'Money', 'Dues, fees, and winnings'] : null,
       b.draft && b.draft.status === 'live' ? ['#board', 'Draft Board', 'Every pick, live'] : null, ['#install', 'Put the App on Your Phone', 'It opens like any other app']].filter(Boolean);
-    return APP.title('League', s.league.name) + '<div class="card list says">' + items.map(i => '<a class="item two" href="' + i[0] + '"><div><div class="tn">' + esc(i[1]) + '</div><div class="t2">' + esc(i[2]) + '</div></div>' + chev() + '</a>').join('') + '</div>' +
+    return APP.title('League', s.league.name) + '<div class="card list">' + items.map(i => '<a class="item two" href="' + i[0] + '"><div class="tn">' + esc(i[1]) + '</div>' + APP.icon('chev', 'go') + '</a>').join('') + '</div>' +
       // (a league on ESPN has no Sign In prompts: the commissioner signs in here)
       (APP.onEspn() ? '<p class="sub" style="margin-top:14px"><a class="link" href="#login">Commissioner Sign In</a></p>' : '');
   };
@@ -4055,7 +4265,7 @@ window.LH_CONFIG = {"api":"","product":{"id":"leaguehub","name":"League Hub","sh
           (team && q.indexOf(p.id) < 0 ? '<button class="btn sm" data-act="dQueue" data-id="' + p.id + '">Queue</button>' : team ? '<span class="muted small">Queued</span>' : '') + '</div></div>').join('') || '<div class="item two"><div class="faint">No players found.</div><div></div></div>') + '</div>';
     } else if (tab === 'queue') {
       const q = (d.queues || {})[team] || [], canPickQ = d.status === 'live' && cur && d.type !== 'auction' && mine;
-      body = '<p class="sub" style="margin:0 0 8px">When you’re on autopick or your clock runs out, the app takes the first player here who’s still available.</p><div class="card list prow-list">' + (q.filter(id => !taken[id]).map((id, i) => '<div class="prow np"><span class="ppos">' + (i + 1) + '</span>' + APP.photo(info(id)) + '<div class="tn"><span class="pnn">' + esc(info(id).n) + '</span>' + APP.nflLogo(info(id).tm) + '</div><div class="t2">' + esc(APP.pos(info(id).pos) + ', ' + (info(id).tm || 'FA')) + '</div><div class="pact">' + (canPickQ ? '<button class="btn sm gold" data-act="dPick" data-id="' + id + '">Draft</button>' : '') + '<button class="btn sm" data-act="dUnqueue" data-id="' + id + '">Remove</button></div></div>').join('') || '<div class="item two"><div class="faint">Your queue is empty. Tap Queue next to a player to add him.</div><div></div></div>') + '</div>';
+      body = '<p class="sub" style="margin:0 0 8px">When you’re on autopick or your clock runs out, the app takes the first player here who’s still available.</p><div class="card list prow-list">' + (q.filter(id => !taken[id]).map((id, i) => '<div class="prow np"><span class="ppos">' + (i + 1) + '</span>' + APP.photo(info(id)) + '<div class="tn"><span class="pnn">' + esc(info(id).n) + '</span>' + APP.nflLogo(info(id).tm) + '</div><div class="t2">' + esc(APP.pos(info(id).pos) + ', ' + (info(id).tm || 'FA')) + '</div><div class="pact">' + (canPickQ ? '<button class="btn sm gold" data-act="dPick" data-id="' + id + '">Draft</button>' : '') + '<button class="btn sm" data-act="dUnqueue" data-id="' + id + '">Remove</button></div></div>').join('') || '<div class="item two"><div class="faint">Your queue is empty. Tap Queue next to a player to add them.</div><div></div></div>') + '</div>';
     } else if (tab === 'picks') {
       body = '<div class="card list prow-list">' + (d.picks.filter(p => p.player).slice().reverse().map(p => '<div class="prow np"><span class="ppos">' + p.round + '.' + String(p.n % d.order.length + 1).padStart(2, '0') + '</span>' + APP.photo(info(p.player)) + '<div class="tn"><span class="pnn">' + esc(info(p.player).n) + '</span>' + APP.nflLogo(info(p.player).tm) + '</div><div class="t2">' + esc(APP.pos(info(p.player).pos) + ', ' + APP.team(p.team).name + (p.price ? ', ' + U.money(p.price) : '')) + '</div>' +
         '<div class="pact">' + (p.keeper ? '<span class="tag info">Keeper</span>' : p.auto ? '<span class="tag info">Auto</span>' : '') + (commish && !p.keeper && !over ? '<button class="btn sm" data-act="dFix" data-n="' + p.n + '">Change</button>' : '') + '</div></div>').join('') || '<div class="item two"><div class="faint">No picks yet.</div><div></div></div>') + '</div>';
@@ -4149,7 +4359,7 @@ window.LH_CONFIG = {"api":"","product":{"id":"leaguehub","name":"League Hub","sh
   };
   APP.actions.dPick = (el) => {
     const id = Number(el.getAttribute('data-id')), p = info(id), cur = DR.current(st.draft), me = cur && cur.team === APP.myTeam();
-    APP.confirm('Draft ' + p.n + '?', me ? 'Round ' + cur.round + ', pick ' + cur.slot + '.' : 'For ' + esc(APP.team(cur.team).name) + ', round ' + cur.round + '.', 'Draft Him')
+    APP.confirm('Draft ' + p.n + '?', me ? 'Round ' + cur.round + ', pick ' + cur.slot + '.' : 'For ' + esc(APP.team(cur.team).name) + ', round ' + cur.round + '.', 'Draft')
       .then(y => { if (y) act('draftPick', { team: cur.team, player: id, n: cur.n, asCommish: !me }, 'Drafted ' + p.n + '.'); });
   };
   APP.actions.dQueue = (el) => { const team = APP.myTeam(), q = ((st.draft.queues || {})[team] || []).slice(); const id = Number(el.getAttribute('data-id')); if (q.indexOf(id) < 0) q.push(id); act('draftQueue', { team, ids: q }, 'Added to your queue.', el); };
@@ -4306,8 +4516,8 @@ window.LH_CONFIG = {"api":"","product":{"id":"leaguehub","name":"League Hub","sh
   const tag = (p) => p.tag;
   const feeText = (p) => APP.settings().money.enabled ? (p.fee ? APP.money(p.fee) : 'Free') : (p.round ? 'Round ' + p.round : 'Extra');
   // What the tags on next season's list mean
-  const tagHelp = (s, k) => 'R1 to R' + Math.max(5, (s.money.keeperFees || []).length) + ': the round he went in the ' + k.season + ' draft. UD: not drafted. K: kept in ' + k.season +
-    (s.keepers.noRepeat ? ', so he can’t be kept by the same team again.' : ', so he costs a round 1 keeper.');
+  const tagHelp = (s, k) => 'R1 to R' + Math.max(5, (s.money.keeperFees || []).length) + ': the round they went in the ' + k.season + ' draft. UD: not drafted. K: kept in ' + k.season +
+    (s.keepers.noRepeat ? ', so the same team can’t keep them again.' : ', so they cost a round 1 keeper.');
   const ask = () => { if (!st.keep || Date.now() - (st.keepAt || 0) > 60000) { if (!st.keepLoading) { st.keepLoading = true; setTimeout(() => load().then(() => { st.keepLoading = false; }), 0); } } };
   // One row design for every list on this page: a picture (the player's, or the team's logo), the name over a smaller
   // line, and what it costs at the right
@@ -4338,7 +4548,7 @@ window.LH_CONFIG = {"api":"","product":{"id":"leaguehub","name":"League Hub","sh
     if (tab === 'season') {
       const cur = k.current || [];
       if (!cur.length) return html + '<div class="card empty"><p class="sub">No keepers this season.</p></div>';
-      return html + seasonList(byTeam(cur)) + (cur.some(x => x.player.known === false) ? '' : '<p class="sub" style="margin:8px 0 0">The round each went in the ' + (k.season - 1) + ' draft (UD: not drafted), and what keeping him cost.</p>');
+      return html + seasonList(byTeam(cur)) + (cur.some(x => x.player.known === false) ? '' : '<p class="sub" style="margin:8px 0 0">The round each went in the ' + (k.season - 1) + ' draft (UD: not drafted), and what keeping them cost.</p>');
     }
     if (tab === 'next') return html + seasonList((k.picks || {}));
     // Your pick for next season: each of your players with his picture and what keeping him would cost
@@ -4551,7 +4761,7 @@ window.LH_CONFIG = {"api":"","product":{"id":"leaguehub","name":"League Hub","sh
   // ---- Putting the app on the home screen
   APP.views.install = () => {
     const ios = /iPhone|iPad|iPod/.test(navigator.userAgent), android = /Android/.test(navigator.userAgent);
-    const iosSteps = APP.section('iPhone or iPad') + '<ol class="card form" style="padding-left:34px"><li>Open this page in <b>Safari</b> (the compass icon).</li><li>Tap the <b>Share</b> button (a square with an arrow pointing up) at the bottom of the screen.</li><li>Scroll down and tap <b>Add to Home Screen</b>.</li><li>Tap <b>Add</b> in the top right corner.</li></ol>';
+    const iosSteps = APP.section('iPhone or iPad') + '<ol class="card form" style="padding-left:34px"><li>Open this page in <b>Safari</b> (the compass icon).</li><li>Tap the <b>Share</b> button (a square with an arrow pointing up) at the bottom of the screen.</li><li>Scroll down and tap <b>Add to Home Screen</b>.</li><li>Make sure <b>Open as Web App</b> is turned on.</li><li>Tap <b>Add</b> in the top right corner.</li></ol>';
     const andSteps = APP.section('Android') + '<ol class="card form" style="padding-left:34px"><li>Open this page in <b>Chrome</b>.</li><li>Tap the <b>three dots</b> in the top right corner.</li><li>Tap <b>Add to Home screen</b> (or <b>Install app</b>).</li><li>Tap <b>Add</b> or <b>Install</b>.</li></ol>';
     return APP.title('Put the App on Your Phone') + '<p class="sub intro">It takes about 10 seconds. Then the app opens from your home screen like any other app.</p>' +
       (ios ? iosSteps + andSteps : android ? andSteps + iosSteps : iosSteps + andSteps) +
@@ -4743,7 +4953,7 @@ window.LH_CONFIG = {"api":"","product":{"id":"leaguehub","name":"League Hub","sh
   };
   APP.actions.cTeam = (el) => { st.cteam = el.value; APP.render(); };
   APP.actions.cSlot = (el) => { const b = APP.state.boot, team = st.cteam || b.teams[0].id; const roster = b.rosters[team].map(e => ({ id: e.id, slot: Number(e.id) === Number(el.getAttribute('data-id')) ? el.value : e.slot })); APP.run(null, 'commishLineup', { team, roster, note: 'Commissioner changed the lineup' }, 'Lineup changed.'); };
-  APP.actions.cDrop = (el) => { const team = st.cteam || APP.state.boot.teams[0].id, id = Number(el.getAttribute('data-id')); APP.confirm('Drop ' + APP.player(id).n + '?', 'He’ll be a free agent right away.', 'Drop', true).then(y => { if (y) APP.run(null, 'commishMove', { team, adds: [], drops: [id] }, 'Dropped.'); }); };
+  APP.actions.cDrop = (el) => { const team = st.cteam || APP.state.boot.teams[0].id, id = Number(el.getAttribute('data-id')); APP.confirm('Drop ' + APP.player(id).n + '?', 'They’ll be a free agent right away.', 'Drop', true).then(y => { if (y) APP.run(null, 'commishMove', { team, adds: [], drops: [id] }, 'Dropped.'); }); };
   APP.forms.cAdd = (f) => APP.api('players', { q: f.q.value, show: 'all', limit: 10 }).then(r => {
     const team = st.cteam || APP.state.boot.teams[0].id;
     APP.dialog('Add to ' + APP.team(team).name, '<div class="rows">' + r.players.map(p => '<div class="row tap" data-act="cAddOne" data-id="' + p.id + '"><div class="grow"><div class="name">' + U.esc(p.n) + '</div><div class="sub">' + U.esc(APP.pos(p.pos) + ', ' + p.tm + (p.status !== 'free' && p.status !== 'waivers' ? ', on ' + APP.team(p.status).name : '')) + '</div></div></div>').join('') + '</div>');
@@ -4797,7 +5007,9 @@ window.LH_CONFIG = {"api":"","product":{"id":"leaguehub","name":"League Hub","sh
     const hist = !pi ? '<div class="loading"><span class="spin"></span>Loading payments…</div>' : list.length ? APP.section('Payments So Far') + '<div class="card list">' + list.map(p =>
       '<div class="item two pay-h"><div><div class="tn">' + U.esc(APP.team(p.team).name) + '</div><div class="t2">' + U.esc(APP.joinLine([shortDay(p.at), p.method, p.note])) + '</div></div>' +
       '<div class="pay-amt"><b class="' + (p.amount < 0 ? 'neg' : '') + '">' + (p.amount < 0 ? 'Paid out ' + APP.money(-p.amount) : APP.money(p.amount)) + '</b><button type="button" class="btn sm" data-act="payDel" data-team="' + U.esc(p.team) + '" data-at="' + p.at + '">Remove</button></div></div>').join('') + '</div>' : '';
-    return head + form + who + hist + links;
+    // what whole-dollar prizes kept back (only here: managers just see whole dollars)
+    const left = m.leftover ? '<p class="sub" style="margin-top:12px">Left over from rounding prizes to whole dollars: <b>' + APP.money(m.leftover) + '</b> (' + (m.rounding === 'carry' ? 'goes into next season’s pot' : 'stays with you') + ').' + (m.carryIn ? ' Carried in from last season: <b>' + APP.money(m.carryIn) + '</b>.' : '') + '</p>' : m.carryIn ? '<p class="sub" style="margin-top:12px">Carried in from last season: <b>' + APP.money(m.carryIn) + '</b>.</p>' : '';
+    return head + form + who + left + hist + links;
   };
   const fillPay = (f, all) => {
     const d = payFor(f.team.value), dir = all ? d.dir : (f.querySelector('[name=dir]:checked') || {}).value;

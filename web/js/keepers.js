@@ -11,8 +11,8 @@
   const tag = (p) => p.tag;
   const feeText = (p) => APP.settings().money.enabled ? (p.fee ? APP.money(p.fee) : 'Free') : (p.round ? 'Round ' + p.round : 'Extra');
   // What the tags on next season's list mean
-  const tagHelp = (s, k) => 'R1 to R' + Math.max(5, (s.money.keeperFees || []).length) + ': the round he went in the ' + k.season + ' draft. UD: not drafted. K: kept in ' + k.season +
-    (s.keepers.noRepeat ? ', so he can’t be kept by the same team again.' : ', so he costs a round 1 keeper.');
+  const tagHelp = (s, k) => 'R1 to R' + Math.max(5, (s.money.keeperFees || []).length) + ': the round they went in the ' + k.season + ' draft. UD: not drafted. K: kept in ' + k.season +
+    (s.keepers.noRepeat ? ', so the same team can’t keep them again.' : ', so they cost a round 1 keeper.');
   const ask = () => { if (!st.keep || Date.now() - (st.keepAt || 0) > 60000) { if (!st.keepLoading) { st.keepLoading = true; setTimeout(() => load().then(() => { st.keepLoading = false; }), 0); } } };
   // One row design for every list on this page: a picture (the player's, or the team's logo), the name over a smaller
   // line, and what it costs at the right
@@ -43,7 +43,7 @@
     if (tab === 'season') {
       const cur = k.current || [];
       if (!cur.length) return html + '<div class="card empty"><p class="sub">No keepers this season.</p></div>';
-      return html + seasonList(byTeam(cur)) + (cur.some(x => x.player.known === false) ? '' : '<p class="sub" style="margin:8px 0 0">The round each went in the ' + (k.season - 1) + ' draft (UD: not drafted), and what keeping him cost.</p>');
+      return html + seasonList(byTeam(cur)) + (cur.some(x => x.player.known === false) ? '' : '<p class="sub" style="margin:8px 0 0">The round each went in the ' + (k.season - 1) + ' draft (UD: not drafted), and what keeping them cost.</p>');
     }
     if (tab === 'next') return html + seasonList((k.picks || {}));
     // Your pick for next season: each of your players with his picture and what keeping him would cost

@@ -5,7 +5,8 @@
 (function () {
   const LH = window.LH, U = LH.util, C = window.LH_CONFIG || {};
   const APP = window.APP = { views: {}, actions: {}, state: { boot: null, me: null, token: '', busy: false } };
-  const KEY = 'lh2_' + ((C.product || {}).id || 'app') + '_';
+  // (each demo keeps its own things on the device, so one demo never shows another's league)
+  const KEY = 'lh2_' + ((C.product || {}).id || 'app') + '_' + (C.demo && window.LH_DEMO && window.LH_DEMO.key ? window.LH_DEMO.key + '_' : '');
   APP.C = C;
 
   // ---- Saved on this device
@@ -70,7 +71,7 @@
     APP.state.busy = true; if (!quiet) APP.paintStatus();
     const get = APP.selfHosted || APP.demo ? APP.send(bk ? { a: 'boot', k: bk } : { a: 'boot' }) : fetch(url + (url.indexOf('?') > -1 ? '&' : '?') + q, { redirect: 'follow' }).then(r => r.json()).catch(() => jsonp(bk ? url + (url.indexOf('?') > -1 ? '&' : '?') + 'k=' + bk : url));
     return get
-      .then(d => d && d.private && APP.state.token ? APP.send({ a: 'boot', t: APP.state.token }) : d)
+      .then(d => d && (d.private || d.namesHidden) && APP.state.token ? APP.send({ a: 'boot', t: APP.state.token }) : d)
       .then(d => { if (d && d.ok) { APP.state.boot = d; APP.state.fetched = Date.now(); APP.save('boot', d); APP.state.err = ''; } else if (d && d.error) APP.state.err = d.error; })
       .catch(e => { APP.state.err = e.message; })
       .then(() => APP.state.token ? APP.api('me').then(r => { APP.state.me = r.me; APP.save('me', r.me); }).catch(() => {}) : null)
@@ -153,11 +154,16 @@
     root.style.setProperty('--brand-text', LH.brand.readable(color, dark ? '#1e262f' : '#ffffff'));
     root.style.setProperty('--on-brand', LH.brand.textOn(color));
     // The league's own color in place of the gold (the gold itself keeps the league site's exact shades)
-    ['--gold', '--gold-text', '--on-gold'].forEach(k => root.style.removeProperty(k));
+    ['--gold', '--gold-text', '--on-gold', '--gold-edge', '--win', '--win-text', '--plan'].forEach(k => root.style.removeProperty(k));
     if (String(color).toLowerCase() !== '#ffb612') {
       root.style.setProperty('--gold', color);
       root.style.setProperty('--gold-text', LH.brand.readable(color, dark ? '#1e262f' : '#ffffff'));
       root.style.setProperty('--on-gold', LH.brand.textOn(color));
+      root.style.setProperty('--gold-edge', LH.brand.mix(color, '#000000', 0.3));
+      // a red league color would make winners look like losers, and a green one would look like "next week" on My Team
+      const kind = LH.brand.kind(color);
+      if (kind === 'red') { root.style.setProperty('--win', '#ffb612'); root.style.setProperty('--win-text', dark ? '#ffc53d' : '#8f6200'); }
+      if (kind === 'green') root.style.setProperty('--plan', dark ? '#7fb0f5' : '#2f6fc8');
     }
     const meta = document.querySelector('meta[name="theme-color"]'); if (meta) meta.setAttribute('content', bg);
     if (!b || !b.settings) return;
@@ -198,7 +204,7 @@
   const SECTION = { m: 'home', teamview: 'standings', points: 'standings', playoffs: 'standings', claims: 'team' };
   // The public page: anyone not signed in sees these pages (when the league's public page is on), with their own tabs
   // and a Sign In prompt. An edition can give them its own tabs (publicTabs in its products file).
-  const PUBLIC = { home: 1, m: 1, week: 1, wm: 1, standings: 1, points: 1, playoffs: 1, teamview: 1, money: 1, history: 1, rules: 1, activity: 1, league: 1 };
+  const PUBLIC = { home: 1, m: 1, week: 1, wm: 1, standings: 1, points: 1, playoffs: 1, teamview: 1, money: 1, history: 1, rules: 1, activity: 1, league: 1, keepers: 1 };
   // (a league on ESPN is always open: its link is the league's page, and only the commissioner signs in)
   APP.publicOn = () => { const b = APP.state.boot; return !!(b && !b.setup && !b.private && (U.deepGet(b, 'settings.league.public') !== false || U.deepGet(b, 'settings.league.mode') === 'espn')); };
   APP.visitor = () => !APP.state.token && APP.publicOn();
@@ -210,14 +216,26 @@
   const visitorSection = (name) => {
     const tabs = APP.visitorTabs().map(t => t[0]);
     if (tabs.indexOf(name) > -1) return name;
-    return { m: 'home', teamview: 'standings', playoffs: 'standings', points: 'standings', week: 'league', wm: 'league', keepers: 'league', money: 'league', history: 'league', rules: 'league', activity: 'league' }[name] || name;
+    return { m: 'home', teamview: 'standings', playoffs: 'standings', points: 'standings', week: 'league', wm: 'league', keepers: 'league', money: 'league', history: 'league', rules: 'league', activity: 'league', install: 'league' }[name] || name;
+  };
+  // A back link at the top of each page opened from More (or, for visitors, League). A page opened from a button on
+  // My Team (Add a Player, Trades) goes back to My Team instead, for as long as you stay on it.
+  const backFor = (r, html) => {
+    if (/^<a class="back"/.test(html)) return '';
+    const from = APP.state.from;
+    if (from && from.page === r.name) return APP.back(from.href, from.label);
+    if (APP.visitor()) return r.name !== 'league' && visitorSection(r.name) === 'league' && APP.visitorTabs().every(t => t[0] !== r.name) ? APP.back('#league', 'League') : '';
+    if (!APP.state.token) return '';
+    return r.name !== 'more' && (APP.MORE.indexOf(r.name) > -1 || r.name === 'messages') && !(r.name === 'trades' && r.args[0]) ? APP.back('#more', 'More') : '';
   };
   APP.route = () => { const h = location.hash.replace(/^#/, ''); const parts = h.split('/'); return { name: parts[0] || 'home', args: parts.slice(1).map(decodeURIComponent) }; };
   APP.go = (hash) => { if (location.hash === hash) APP.render(); else location.hash = hash; };
   // A new page starts at the top; switching between the standings' divisions stays where you are
   let lastPage = APP.route().name;
   window.addEventListener('hashchange', () => {
-    APP.closeDialog && APP.closeDialog(); APP.closeCard && APP.closeCard(); APP.render();
+    APP.closeDialog && APP.closeDialog(); APP.closeCard && APP.closeCard();
+    if (APP.state.from && APP.route().name !== APP.state.from.page) APP.state.from = null;
+    APP.render();
     // (the TV board's own link opened while the app is already open: load the league again with its key)
     if (APP.boardKey() && APP.state.boot && APP.state.boot.private) APP.refresh(true);
     const page = APP.route().name;
@@ -255,7 +273,7 @@
     if (!b && !OPEN[r.name]) return show(APP.state.err ? '<div class="err">' + U.esc(APP.state.err) + '</div><button class="btn gold" data-act="reload">Try Again</button>' : '<div class="loading"><span class="spin"></span>Loading the league…</div>');
     if (b && b.setup && r.name !== 'setup') return show(APP.title('Almost Ready') + '<p class="sub intro">This league hasn’t been created yet. In the spreadsheet, click League, then Set Up, to create it.</p>');
     APP.state.loginShown = false;
-    if (!APP.state.token && !OPEN[r.name] && !(APP.publicOn() && (PUBLIC[r.name] || (r.name === 'keepers' && APP.onEspn())))) {
+    if (!APP.state.token && !OPEN[r.name] && !(APP.publicOn() && PUBLIC[r.name])) {
       if (r.name !== 'login') APP.state.afterLogin = location.hash;
       APP.state.loginShown = true;
       return show(APP.views.login(r.name));
@@ -269,7 +287,7 @@
     let html;
     APP.state.title = ''; APP.state.pastWk = 0;
     APP.state.cta = APP.visitor() && !!PUBLIC[r.name] && !APP.onEspn();
-    try { html = view.apply(null, r.args); } catch (e) { console.error(e); html = '<div class="err">This page had a problem: ' + U.esc(e.message) + '</div>'; }
+    try { html = view.apply(null, r.args); html = backFor(r, html) + html; } catch (e) { console.error(e); html = '<div class="err">This page had a problem: ' + U.esc(e.message) + '</div>'; }
     // (a page that starts with a back link instead, like a matchup or a team: the Sign In goes beside that link)
     if (APP.state.cta) { const m = /^<a class="back"[^>]*>[\s\S]*?<\/a>/.exec(html); if (m) html = '<div class="backrow">' + m[0] + ctaHtml() + '</div>' + html.slice(m[0].length); }
     APP.state.cta = false;
@@ -304,7 +322,7 @@
     const short = (s && s.brand.appName) || P.shortName || name;
     APP.onScreen(APP.fitBrand);
     return '<header class="top"><div class="top-in"><a class="brand" href="#home" aria-label="' + U.esc(name) + ' home"><img class="lg" alt="" src="' + U.esc(LH.brand.dataUrl(logo, color)) + '">' +
-      '<div class="wordmark" data-full="' + U.esc(name) + '" data-short="' + U.esc(short) + '">' + U.esc(name) + '<span>Fantasy Football</span></div></a>' + desk +
+      '<div class="wordmark" data-full="' + U.esc(name) + '" data-short="' + U.esc(short) + '">' + U.esc(name) + '<span>Fantasy Football' + (s && s.league.season ? ' ’' + String(s.league.season).slice(-2) : '') + '</span></div></a>' + desk +
       (title ? '<div class="status" id="status" aria-live="polite"><b>' + U.esc(title) + '</b><small>' + U.esc(updated) + '</small></div>' : '<div class="status"></div>') +
       (b && !b.setup ? '<button class="refresh' + (APP.state.busy ? ' busy' : '') + '" type="button" data-act="reload" aria-label="Refresh">' + APP.icon('refresh') + '</button>' : '') + '</div></header>' +
       banner + '<main id="main">' + inner + '</main>' + bar;
@@ -341,7 +359,13 @@
   // ---- Clicks: data-go="#page" moves, data-act="name" runs APP.actions[name](element)
   document.addEventListener('click', (e) => {
     const go = e.target.closest('[data-go]');
-    if (go) { e.preventDefault(); APP.go(go.getAttribute('data-go')); return; }
+    // (data-from="#team|My Team": the page it opens gets a back link to where you came from)
+    if (go) {
+      e.preventDefault();
+      const to = go.getAttribute('data-go'), from = go.getAttribute('data-from');
+      if (from) { const f = from.split('|'); APP.state.from = { page: to.replace(/^#/, '').split('/')[0], href: f[0], label: f[1] }; }
+      APP.go(to); return;
+    }
     const act = e.target.closest('[data-act]');
     if (act && APP.actions[act.getAttribute('data-act')]) { e.preventDefault(); APP.actions[act.getAttribute('data-act')](act, e); }
   });
@@ -361,6 +385,7 @@
     if (a === 'boot') return ok(Object.assign({}, A.boot, { at: Date.now() }));
     if (a === 'login' || a === 'me') return ok({ token: 'demo', me: (A.me || {}).me });
     if (a === 'dm') return ok({ with: req.with, msgs: (D.dms || {})[req.with] || [] });
+    if (a === 'week') return (D.weeks || {})[req.week] ? ok(D.weeks[req.week]) : Promise.resolve({ ok: false, error: 'That week isn’t in this demo.' });
     if (a === 'players') {
       let list = D.players || [];
       if (req.pos) list = list.filter(p => p.pos === req.pos);
@@ -376,7 +401,7 @@
 
   // ---- Start
   APP.start = () => {
-    if (APP.demo && !APP.state.token) { APP.state.token = 'demo'; APP.state.me = ((window.LH_DEMO || {}).answers || {}).me ? window.LH_DEMO.answers.me.me : null; }
+    if (APP.demo && !APP.state.token && !(window.LH_DEMO || {}).visitor) { APP.state.token = 'demo'; APP.state.me = ((window.LH_DEMO || {}).answers || {}).me ? window.LH_DEMO.answers.me.me : null; }
     const saved = APP.load('boot');
     if (saved && saved.ok) { APP.state.boot = saved; APP.state.me = APP.load('me'); }
     APP.render();

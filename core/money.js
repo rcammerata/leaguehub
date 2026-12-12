@@ -12,17 +12,37 @@
     const r = keptLastYear ? 1 : Number(lastRound) || Number(s.keepers.undraftedRound) || 0;
     return r ? U.num((s.money.keeperFees || [])[r - 1]) : 0;
   };
+  // The round a keeper's fee goes by (shown as "R2" on the Money page)
+  MO.keeperRound = (s, lastRound, keptLastYear) => keptLastYear ? 1 : Number(lastRound) || Number(s.keepers.undraftedRound) || 0;
+  // Whole-dollar winnings, the way the commissioner picked (money.rounding): 'cents' exact; 'down' and 'carry' round
+  // each amount down (what's left stays with the commissioner, or goes into next season's pot); 'nearest' rounds so the
+  // amounts still add up to the same total, to the dollar (the biggest leftovers get the extra dollars). Returns the new amounts.
+  MO.roundAll = (amounts, mode) => {
+    const raw = amounts.map(v => U.round(U.num(v), 2));
+    if (!mode || mode === 'cents') return raw;
+    const down = raw.map(v => Math.floor(v + 1e-9));
+    if (mode !== 'nearest') return down;
+    let extra = Math.floor(U.sum(raw, v => v) + 1e-9) - U.sum(down, v => v);   // (never more than the real total)
+    raw.map((v, i) => ({ i, f: v - down[i] })).filter(x => x.f > 1e-9).sort((x, y) => y.f - x.f || x.i - y.i).forEach(x => { if (extra > 0) { down[x.i]++; extra--; } });
+    return down;
+  };
   // results: { week: { teamId: points } } for finished weeks; tx: the transaction log;
   // keepers: [{ team, player, lastRound, kept }] (this season's keepers: last year's round, and whether he was kept then)
   // places: { champion: [ids], points: [ids] } (1st, 2nd, 3rd…) once the season is over; payments: [{ team, amount }]
-  MO.summary = (s, teams, results, tx, keepers, places, payments) => {
+  // carryIn: what last season's rounding left for this season's pot (money.rounding 'carry')
+  MO.summary = (s, teams, results, tx, keepers, places, payments, carryIn) => {
     const m = s.money, row = {};
-    teams.forEach(t => { row[t.id] = { team: t.id, entry: m.entry, keeper: 0, moves: 0, moveFees: 0, trades: 0, tradeFees: 0, weekly: 0, weeklyWins: [], prizes: 0, paid: 0 }; });
-    (keepers || []).forEach(k => { const r = row[k.team]; if (r) r.keeper += MO.keeperFee(s, k.lastRound != null ? k.lastRound : k.round, k.kept); });
+    teams.forEach(t => { row[t.id] = { team: t.id, entry: m.entry, keeper: 0, keepers: [], moves: 0, moveFees: 0, trades: 0, tradeFees: 0, weekly: 0, weeklyWins: [], prizes: 0, paid: 0 }; });
+    (keepers || []).forEach(k => {
+      const r = row[k.team]; if (!r) return;
+      const last = k.lastRound != null ? k.lastRound : k.round, fee = MO.keeperFee(s, last, k.kept);
+      r.keeper += fee; r.keepers.push({ id: k.player, round: MO.keeperRound(s, last, k.kept), fee });
+    });
     const counted = {};
     (tx || []).filter(t => !t.undone).sort((a, b) => a.at - b.at).forEach(t => {
       const r = row[t.team]; if (!r) return;
-      if (t.type === 'add' || t.type === 'claim') { r.moves++; counted[t.team] = (counted[t.team] || 0) + 1; if (counted[t.team] > m.freeMoves) r.moveFees += m.moveFee; }
+      // (moves brought in from ESPN keep the fee they had then)
+      if (t.type === 'add' || t.type === 'claim') { r.moves++; counted[t.team] = (counted[t.team] || 0) + 1; r.moveFees += t.imported ? U.num(t.fee) : counted[t.team] > m.freeMoves ? m.moveFee : 0; }
       if (t.type === 'trade') { r.trades++; r.tradeFees += m.tradeFee; }
     });
     // Weekly high score: ties split it
@@ -37,14 +57,24 @@
     const weekly = U.sum(teams, t => row[t.id].weekly);
     // What the season prizes split: everything left after the weekly prizes, unless fees go straight to the winners
     const feesToWinners = m.feesTo === 'winners';
-    const prizePool = entries - weekly + (feesToWinners ? 0 : keeperFees + fees);
-    const give = (ids, pcts) => (ids || []).forEach((id, i) => { if (row[id] && pcts[i]) row[id].prizes += prizePool * pcts[i] / 100; });
-    if (places) {
-      give(places.champion, m.payouts.champion);
-      give(places.points, m.payouts.points);
-      if (feesToWinners) [places.champion && places.champion[0], places.points && places.points[0]].forEach(id => { if (row[id]) row[id].prizes += (keeperFees + fees) / 2; });
-    }
+    const carry = U.round(U.num(carryIn), 2);
+    const prizePool = entries - weekly + carry + (feesToWinners ? 0 : keeperFees + fees);
     (payments || []).forEach(p => { if (row[p.team]) row[p.team].paid += U.num(p.amount); });
+    // Every prize, rounded together the way the commissioner picked: each team's weekly prizes, then each place's prize
+    // (who has it, once the season is over), then the fees' halves when fees go to the winners
+    const mode = m.rounding || 'cents', ids = teams.map(t => t.id), items = [];
+    ids.forEach(id => items.push({ team: id, weekly: true, amt: row[id].weekly }));
+    const placeAmts = {};
+    ['champion', 'points'].forEach(k => { placeAmts[k] = []; (m.payouts[k] || []).forEach((p, i) => { if (p) items.push({ team: places && places[k] ? places[k][i] : null, place: k, i, amt: prizePool * p / 100 }); }); });
+    if (feesToWinners) ['champion', 'points'].forEach(k => items.push({ team: places && places[k] ? places[k][0] : null, amt: (keeperFees + fees) / 2 }));
+    const rounded = MO.roundAll(items.map(x => x.amt), mode);
+    let leftover = 0;
+    items.forEach((x, n) => {
+      if (x.place) placeAmts[x.place][x.i] = rounded[n];
+      const r = row[x.team]; if (!r) return;
+      leftover += x.amt - rounded[n];
+      if (x.weekly) r.weekly = rounded[n]; else r.prizes += rounded[n];
+    });
     const list = teams.map(t => {
       const r = row[t.id];
       r.owes = U.round(r.entry + r.keeper + r.moveFees + r.tradeFees, 2);
@@ -53,7 +83,9 @@
       ['weekly', 'prizes', 'paid', 'moveFees', 'tradeFees', 'keeper'].forEach(k => { r[k] = U.round(r[k], 2); });
       return r;
     });
-    return { teams: list, pot: U.round(entries + keeperFees + fees, 2), entries, keeperFees, fees: U.round(fees, 2), weekly: U.round(weekly, 2), prizePool: U.round(prizePool, 2) };
+    // leftover: what rounding kept back (only the commissioner sees it); places, once known, have whole-dollar prizes too
+    return { teams: list, pot: U.round(entries + keeperFees + fees + carry, 2), entries, keeperFees, fees: U.round(fees, 2), weekly: U.round(weekly, 2), prizePool: U.round(prizePool, 2),
+      places: placeAmts, carryIn: carry || undefined, rounding: mode, leftover: mode === 'cents' ? 0 : Math.max(0, U.round(leftover, 2)) };
   };
 
   // ---- Payment options: where managers send money ({ id, title, detail, note }, set by the commissioner), and how each

@@ -15,6 +15,8 @@
     const league = ST.get('league');
     if (!league) return null;
     league.settings = S.normalize(league.settings);
+    // (how many divisions have teams, for playoffs by division)
+    league.settings.playoffs.divCount = U.uniq((league.teams || []).map(t => t.division || '').filter(Boolean)).length;
     return league;
   };
   G.state = () => ST.get('state', null);
@@ -233,9 +235,16 @@
       draft: draft ? { status: draft.status, type: draft.type, when: s.draft.when } : { status: 'none', when: s.draft.when },
       rules: LH.rulesText(s, league.teams.length),
       backup: LH.backup ? LH.backup.publicInfo() : null,
-      money: s.money.enabled ? LH.money.summary(s, league.teams, sd.results || {}, st.tx || [], sd.keepers || [], G.places(league, sd, standings, bracket), sd.payments || []) : null,
+      money: s.money.enabled ? G.money(league, st, sd, standings, bracket, players, addP) : null,
       history: league.history || []
     };
+  };
+  // The Money page's numbers, with this season's keepers (and their names, for "Keeper Fee (J. Sample, R2)"). What
+  // rounding kept back is shown only in the commissioner's Payments screen.
+  G.money = (league, st, sd, standings, bracket, players, addP) => {
+    const s = league.settings, keepers = (sd.keepers || []).filter(k => sd.keepersFor == null || sd.keepersFor === s.league.season);
+    keepers.forEach(k => { if (k.player) addP(k.player); });
+    return LH.money.summary(s, league.teams, sd.results || {}, st.tx || [], keepers, G.places(league, sd, standings, bracket), sd.payments || [], sd.carryIn);
   };
   // ---- Any week of the season, for the Past Weeks pages and My Team's week picker: a week that's begun has its
   // lineups and scores (a finished week the saved ones), a later week only its matchups and NFL games
@@ -246,13 +255,16 @@
     const begun = clk.current == null ? true : w <= clk.current;
     const standings = G.standings(league, sd, (clk.current || 99) - 1);
     const bracket = w >= s.playoffs.startWeek ? G.bracket(league, sd, standings) : null;
-    const scores = begun ? G.scores(league, st, clk, w, sd) : {};
+    const done = !!(sd.final || {})[w] || (clk.current != null && w < clk.current);
+    // (a finished week with no saved lineups, like one played before the league came here: just its scores)
+    const res = (sd.results || {})[w], noLineups = done && res && !(sd.lineups || {})[w];
+    const scores = noLineups ? league.teams.reduce((o, t) => { const v = U.num(res[t.id]); o[t.id] = { actual: v, proj: v, done: true, final: true, starters: [], bench: [], benchPts: 0, noPlayers: true }; return o; }, {})
+      : begun ? G.scores(league, st, clk, w, sd) : {};
     const players = {};
     Object.keys(scores).forEach(t => (scores[t].starters || []).concat(scores[t].bench || []).forEach(p => { if (p && p.id) players[p.id] = { n: p.n, pos: p.pos, tm: p.tm, inj: p.inj, j: p.j }; }));
-    const done = !!(sd.final || {})[w] || (clk.current != null && w < clk.current);
     const nflWeek = (clk.nfl.weeks || {})[w] || {}, live = w === clk.current || w === clk.shown ? (D.live.cached || {}) : {}, nfl = {};
     Object.keys(nflWeek).forEach(tm => { const g = nflWeek[tm], l = live[tm] || {}; nfl[tm] = { opp: g.opp, home: g.home, at: g.at, tbd: !!g.tbd || undefined, s: done ? 'post' : l.s || (clk.now >= g.at ? 'in' : 'pre'), d: done ? '' : l.d || '', sc: l.sc || null }; });
-    return { ok: true, week: w, current: clk.current, final: done, playoff: w >= s.playoffs.startWeek, bestBall: S.bestBallWeek(s, w),
+    return { ok: true, week: w, current: clk.current, final: done, playoff: w >= s.playoffs.startWeek, bestBall: S.bestBallWeek(s, w), teams: league.teams.map(t => ({ id: t.id, name: t.name })),
       scores, games: SE.weekGames(s, w, sd.schedule || {}, bracket, standings), nfl, players };
   };
   // A lineup set ahead for a later week takes over when that week begins: each player still on the team goes to his

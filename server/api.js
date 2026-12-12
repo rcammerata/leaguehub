@@ -23,6 +23,33 @@
     try { const o = {}; let n = 0; for (let i = 0; i < text.length; i += 90000) o[key + '_' + (n++)] = text.slice(i, i + 90000); o[key + '_n'] = String(n); c.putAll(o, 45); } catch (e) {}
     return text;
   };
+  // A league that hides managers' names from visitors (display.publicNames off): the snapshot for anyone not signed in
+  // has team names only (signed in, the app asks again by POST with the sign-in)
+  API.forVisitors = (text) => {
+    const lg = G.load();
+    if (!lg || lg.settings.display.publicNames !== false) return text;
+    const d = JSON.parse(text); d.namesHidden = true;
+    (d.teams || []).forEach(t => { t.manager = ''; });
+    (d.history || []).forEach(h => ['champion', 'points'].forEach(k => (h[k] || []).forEach(x => { if (x) x.manager = ''; })));
+    return JSON.stringify(d);
+  };
+  // Any week of the season for anyone (kept for 6 hours once it's final, 2 minutes before that)
+  API.publicWeek = (w) => {
+    const c = CacheService.getScriptCache(), season = G.load().settings.league.season;
+    const fin = 'LH_PW_' + season + '_' + Number(w), cur = fin + '_' + (c.get('LH_BOOT_V') || '0');
+    try { const hit = c.get(fin) || c.get(cur); if (hit) return JSON.parse(hit); } catch (e) {}
+    const d = G.week(Number(w));
+    try { const t = JSON.stringify(d); if (t.length < 95000) c.put(d.final ? fin : cur, t, d.final ? 21600 : 120); } catch (e) {}
+    return d;
+  };
+  // The latest 100 pickups, drops and trades, with each player's name (fees only when the league shows them)
+  API.publicActivity = () => {
+    const league = G.load(), st = G.state(), s = league.settings, uni = LH.data.universe(s.league.season).p;
+    const list = (st.tx || []).filter(t => !t.undone && ((t.adds || []).length || (t.drops || []).length)).slice(-100).reverse(), players = {};
+    list.forEach(t => (t.adds || []).concat(t.drops || []).forEach(id => { const u = uni[id] || []; players[id] = { n: u[0] || 'Player ' + id, pos: u[1] || '', tm: u[2] || '' }; }));
+    return { ok: true, teams: league.teams.map(t => ({ id: t.id, name: t.name })), players,
+      tx: list.map(t => ({ at: t.at, type: t.type, team: t.team, adds: t.adds || [], drops: t.drops || [], tradeId: t.tradeId || undefined, fee: s.money.showFees ? t.fee : undefined })) };
+  };
   // A picture from the web (ESPN's own pictures need the ESPN codes): { type, bytes }, or an error in plain words
   // A picture's width and height from its first bytes (PNG, GIF, JPEG, WebP; null for anything else, like SVG)
   API.picSize = (bytes) => {
@@ -199,7 +226,10 @@
       if (p.a === 'logos') return json(API.publicLogos(p.have), p.callback);
       if (p.a === 'ping') return json({ ok: true, at: Date.now(), version: LH.VERSION || '' }, p.callback);
       if (API.isPrivate() && !API.boardOk(p.k)) return json(API.privateBoot(), p.callback);
-      const text = API.bootCached();
+      // (a finished week's matchups and scores, and the latest moves: for the league's own website)
+      if (p.a === 'week') return json(API.publicWeek(p.w), p.callback);
+      if (p.a === 'activity') return json(API.publicActivity(), p.callback);
+      const text = API.forVisitors(API.bootCached());
       if (p.callback && /^[A-Za-z_$][\w$]{0,60}$/.test(p.callback)) return ContentService.createTextOutput(p.callback + '(' + text + ');').setMimeType(ContentService.MimeType.JAVASCRIPT);
       return ContentService.createTextOutput(text).setMimeType(ContentService.MimeType.JSON);
     } catch (err) { return json({ ok: false, error: String(err && err.message || err) }, p.callback); }
@@ -273,7 +303,7 @@
   };
 
   API.HANDLERS = {
-    boot: (req) => API.closed(req) ? API.privateBoot() : JSON.parse(API.bootCached()),
+    boot: (req) => API.closed(req) ? API.privateBoot() : JSON.parse(req.t && A.who(req.t) ? API.bootCached() : API.forVisitors(API.bootCached())),
     // Any week's matchups, lineups and scores (Past Weeks, My Team's week picker), plus your own lineup set ahead for
     // a later week (req.team)
     week: (req) => {

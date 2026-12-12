@@ -120,7 +120,7 @@ const check = async (label, fn) => { try { await fn(); console.log('ok  ' + labe
     LH.api.changed(); await page.evaluate(() => APP.refresh()); await settle(page);
     await visit(page, '#more', 'more'); assert.ok(await page.$('#main a[href="#week"]'), 'More has Past Weeks');
     await visit(page, '#week', '24-past-week');
-    assert.strictEqual(await page.locator('#main a.match').count(), 6); assert.ok(await page.$('#main .wkfinal'), 'marked Final');
+    assert.strictEqual(await page.locator('#main a.match').count(), 6); assert.match(await page.textContent('#main h1'), /Week \d+ Final/, 'marked Final in the heading');
     await page.click('#main a.match'); await settle(page); await page.waitForSelector('#main .mh-k', { timeout: 10000 });
     assert.match(await page.evaluate(() => location.hash), /^#wm\/\d+\//); assert.match(await page.textContent('#main .mh-k'), /Final/);
     await shot(page, '25-past-matchup');

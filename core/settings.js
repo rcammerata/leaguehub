@@ -56,6 +56,7 @@
       { key: 'brand.textSize', label: 'Text size', type: 'choice', dflt: 'normal', options: [['normal', 'Normal'], ['large', 'Large'], ['larger', 'Larger']], help: 'The starting size. Each person can change this for themselves.' },
       { key: 'display.dstLabel', label: 'Team defense is called', type: 'choice', dflt: 'D/ST', options: [['D/ST', 'D/ST'], ['DEF', 'DEF']] },
       { key: 'display.managerNames', label: 'Show managers as', type: 'choice', dflt: 'short', options: [['full', 'Full names'], ['short', 'First name and last initial'], ['hidden', 'Team names only']] },
+      { key: 'display.publicNames', label: 'Show managers’ names to people not signed in', type: 'toggle', dflt: true, help: 'Off: anyone not signed in sees team names only.' },
       { key: 'display.winProb', label: 'Show win probability', type: 'toggle', dflt: true },
       { key: 'display.holdLastWeek', label: 'Keep showing last week until', type: 'toggle', dflt: false, help: 'After the week ends, This Week keeps showing the finished week for a while so everyone can see the results.' },
       { key: 'display.holdDay', label: 'Day', type: 'choice', options: DOW_OPTS, dflt: 2, when: 'display.holdLastWeek=true' },
@@ -67,11 +68,11 @@
       { key: 'roster.limits', label: 'Most players allowed at each position', type: 'limits', dflt: { QB: 0, RB: 0, WR: 0, TE: 0, K: 0, DST: 0 }, help: '0 means no limit.' },
       { key: 'roster.irWho', label: 'Who can go on IR', type: 'choice', dflt: 'out', options: [['out', 'Players marked Out, IR, or Suspended'], ['ir', 'Only players on IR']] },
       { key: 'lineup.lock', label: 'When players lock', type: 'choice', dflt: 'player', options: [
-        ['player', 'Each player locks when his own game starts'], ['week', 'Everyone locks when the week’s first game starts']] },
+        ['player', 'Each player locks when their own game starts'], ['week', 'Everyone locks when the week’s first game starts']] },
       { key: 'lineup.autoAllowed', label: 'Let managers turn on automatic lineups', type: 'toggle', dflt: true, help: 'The app sets their best lineup by projection before each game, skipping players who are out or on a bye.' },
       { key: 'lineup.bestBall', label: 'Bench counts (best possible lineup)', type: 'choice', dflt: 'off', options: [
         ['off', 'Never: the lineup you set is what counts'], ['playoffs', 'In the playoffs'], ['all', 'All season']],
-        help: 'In those weeks lineups set themselves: during the week by projection, and at the end the best possible lineup counts, so a bench player who outscores a starter at a spot he can fill takes that spot.' }
+        help: 'In those weeks lineups set themselves: during the week by projection, and at the end the best possible lineup counts, so a bench player who outscores a starter at a spot they can fill takes that spot.' }
     ]},
     { id: 'scoring', title: 'Scoring', help: 'Points for each stat', fields: [
       { key: 'scoring.preset', label: 'Scoring', type: 'choice', dflt: 'standard', options: [
@@ -93,12 +94,14 @@
       { key: 'playoffs.byes', label: 'Top seeds get a bye', type: 'toggle', dflt: true, help: 'Only matters when the number of playoff teams isn’t 2, 4, 8, or 16.' },
       { key: 'playoffs.reseed', label: 'Re-seed after each round', type: 'toggle', dflt: false, help: 'The best remaining seed always plays the worst.' },
       { key: 'playoffs.divisionWinners', label: 'Division winners get the top seeds', type: 'toggle', dflt: false },
+      { key: 'playoffs.byDivision', label: 'Playoffs by division', type: 'toggle', dflt: false,
+        help: 'The playoff teams split evenly among the divisions: the top teams in each division make it, each division has its own bracket, and the division champions meet for the title. Works with any number of divisions.' },
       { key: 'playoffs.thirdPlace', label: 'Third-place game', type: 'toggle', dflt: true },
       { key: 'playoffs.consolation', label: 'Teams out of the playoffs still get a matchup', type: 'toggle', dflt: true, help: 'Just for fun. Points still count toward total points either way.' },
       { key: 'playoffs.tie', label: 'A tied playoff game goes to', type: 'choice', dflt: 'seed', options: [['seed', 'The higher seed'], ['bench', 'The team with more bench points']] }
     ]},
     { id: 'waivers', title: 'Waivers & Free Agents', help: 'Waiver order, bidding, and pickup limits', fields: [
-      { key: 'waivers.type', label: 'Who gets a player when two teams want him', type: 'choice', dflt: 'rolling', options: [
+      { key: 'waivers.type', label: 'Who gets a player when two teams want them', type: 'choice', dflt: 'rolling', options: [
         ['rolling', 'Waiver order', 'Starts in reverse draft order. Whoever gets a player moves to the back of the line.'],
         ['reverse', 'Reverse standings each week', 'Each week the order resets to the reverse of the standings. Whoever gets a player moves to the back for the rest of the week.'],
         ['reverseTotal', 'Reverse total points each week', 'Each week the order resets so the team with the fewest total points goes first. Whoever gets a player moves to the back for the rest of the week.'],
@@ -108,9 +111,9 @@
       { key: 'waivers.days', label: 'Days a dropped player stays on waivers', type: 'number', min: 0, max: 7, dflt: 1,
         help: 'Also how long every player nobody has stays on waivers after each week ends. 1 day (ESPN’s default): players clear at Wednesday’s waiver run; 2 days: Thursday’s. 0: no waivers.' },
       { key: 'waivers.hour', label: 'Waivers are processed at', type: 'choice', options: HOURS, dflt: 3, help: 'Eastern time.' },
-      { key: 'waivers.gameLock', label: 'Free agents go on waivers once their game starts', type: 'toggle', dflt: true, help: 'So nobody can pick up a player after he’s already scored. He stays on waivers until the first waiver run a waiver period after the week ends (Wednesday with the usual settings).' },
+      { key: 'waivers.gameLock', label: 'Free agents go on waivers once their game starts', type: 'toggle', dflt: true, help: 'So nobody can pick up a player after they’ve already scored. They stay on waivers until the first waiver run a waiver period after the week ends (Wednesday with the usual settings).' },
       { key: 'waivers.byeSwap', label: 'Kicker and defense bye-week swap', type: 'toggle', dflt: false,
-        help: 'Once a season each, a team whose kicker or defense is on a bye picks up a stand-in for free. Its own player is held for it (nobody else can take him) and comes back automatically with the first waivers after that week (Wednesday’s run with the usual settings), ahead of the claims. It doesn’t count as a pickup, costs nothing, and doesn’t change the waiver order.' },
+        help: 'Once a season each, a team whose kicker or defense is on a bye picks up a stand-in for free. Its own player is held for it (nobody else can take them) and comes back automatically with the first waivers after that week (Wednesday’s run with the usual settings), ahead of the claims. It doesn’t count as a pickup, costs nothing, and doesn’t change the waiver order.' },
       { key: 'waivers.byeDrop', label: 'Bye-week drop protection for K and D/ST', type: 'toggle', dflt: false,
         help: 'If you drop your kicker or defense during their bye week, you get first priority to pick them back up for the following week.' },
       { key: 'waivers.addsPerWeek', label: 'Most pickups per week', type: 'number', min: 0, max: 50, dflt: 0, help: '0 means no limit.' },
@@ -137,13 +140,13 @@
         ['reverseStandings', 'Reverse of last season’s standings'], ['reverseTotal', 'Reverse of last season’s total points']] },
       { key: 'keepers.max', label: 'Keepers per team', type: 'number', min: 0, max: 10, dflt: 0, help: '0 means no keepers.' },
       { key: 'keepers.cost', label: 'A keeper uses the team’s pick in', type: 'choice', dflt: 'round', when: 'keepers.max>0', options: [
-        ['round', 'The round he was drafted in last year'], ['earlier', 'One round earlier than last year'], ['first', 'The first round'], ['last', 'The last round'],
+        ['round', 'The round they were drafted in last year'], ['earlier', 'One round earlier than last year'], ['first', 'The first round'], ['last', 'The last round'],
         ['fixed', 'One set round for every keeper'], ['none', 'No pick: keepers are extra']] },
       { key: 'keepers.round', label: 'Keeper round', type: 'number', min: 1, max: 30, dflt: 8, when: 'keepers.max>0&keepers.cost=fixed' },
       { key: 'draft.keeperSnake', label: 'The keeper round in the snake', type: 'choice', dflt: 'skip', when: 'keepers.max>0&keepers.cost=fixed', options: [
         ['skip', 'Skipped: the snake picks up after it', 'So the team that picks last before it doesn’t pick last again after it.'], ['snake', 'Snakes like any other round']] },
       { key: 'keepers.undraftedRound', label: 'Undrafted keepers count as round', type: 'number', min: 1, max: 30, dflt: 10, when: 'keepers.max>0&keepers.cost=round|earlier' },
-      { key: 'keepers.noRepeat', label: 'A team can’t keep the same player two years in a row', type: 'toggle', dflt: false, when: 'keepers.max>0', help: 'Another team can still keep him (as if he went in round 1).' }
+      { key: 'keepers.noRepeat', label: 'A team can’t keep the same player two years in a row', type: 'toggle', dflt: false, when: 'keepers.max>0', help: 'Another team can still keep them (as if they went in round 1).' }
     ]},
     { id: 'money', title: 'Money', help: 'Fees, prizes, and payment options', fields: [
       { key: 'money.enabled', label: 'Track money', type: 'toggle', dflt: false },
@@ -158,6 +161,12 @@
         ['pot', 'The prize pot', 'Split by the prize percentages below.'], ['winners', 'The two winners', 'Half to the champion and half to the total points winner.']] },
       { key: 'money.payouts', label: 'Prizes', type: 'payouts', dflt: { champion: [60, 30, 10], points: [] }, when: 'money.enabled=true',
         help: 'Percent of what’s left after weekly prizes.' },
+      { key: 'money.rounding', label: 'Cents in prizes', type: 'choice', dflt: 'cents', when: 'money.enabled=true', options: [
+        ['cents', 'Keep the cents', 'Prizes are exact, like $517.50.'],
+        ['down', 'Whole dollars, extra to the commissioner', 'Each prize rounds down, and what’s left stays with you.'],
+        ['carry', 'Whole dollars, extra to next season', 'Each prize rounds down, and what’s left goes into next season’s pot.'],
+        ['nearest', 'Whole dollars, rounded evenly', 'Prizes round up or down and still add up to the pot. Anything under a dollar stays with you.']],
+        help: 'For weekly prizes (including ties) and place prizes.' },
       { key: 'money.payOptions', label: 'Payment options', type: 'toggle', dflt: false, when: 'money.enabled=true',
         help: 'Where managers send money, and how each one wants to be paid. Only people signed in see them.' }
     ]},
@@ -167,8 +176,8 @@
       { key: 'notify.push', label: 'Offer phone notifications (ntfy app)', type: 'toggle', dflt: true, help: 'Free. Each person turns them on in their settings.' },
       { key: 'notify.ntfyServer', label: 'ntfy server', type: 'text', dflt: 'https://ntfy.sh', when: 'notify.push=true', advanced: true }
     ]},
-    { id: 'rules', title: 'House Rules', help: 'Anything else for the League Rules page', fields: [
-      { key: 'rules.notes', label: 'Anything else', type: 'longtext', dflt: '', help: 'Shown at the end of the rules page. One rule per line.' }
+    { id: 'rules', title: 'House Rules', help: 'Your own rules, first on the League Rules page', fields: [
+      { key: 'rules.notes', label: 'House rules', type: 'longtext', dflt: '', help: 'Optional. One rule per line: each is a bullet on its own House Rules tab. Everything else on League Rules comes from your settings.' }
     ]}
   ];
   S.FIELDS = [];
@@ -202,8 +211,19 @@
     return out;
   };
 
+  // Teams in each division's bracket, and how many divisions, when the playoffs go by division (divCount: the app
+  // fills it in from the league's divisions); otherwise null
+  S.divPlayoffs = (s) => {
+    const d = s.playoffs.byDivision ? Number(s.playoffs.divCount) || 0 : 0;
+    return d > 1 ? { divs: d, per: Math.max(1, Math.floor(s.playoffs.teams / d)) } : null;
+  };
+  // How many bracket spots there are (byes fill the rest)
+  S.bracketSize = (s) => {
+    const p2 = (n) => Math.pow(2, Math.ceil(Math.log2(Math.max(1, n)))), dp = S.divPlayoffs(s);
+    return dp ? p2(dp.per) * p2(dp.divs) : p2(Math.max(2, s.playoffs.teams));
+  };
   S.playoffWeeks = (s) => {
-    const rounds = Math.ceil(Math.log2(Math.max(2, s.playoffs.teams)));
+    const rounds = Math.round(Math.log2(S.bracketSize(s)));
     const out = [];
     for (let i = 0; i < rounds * s.playoffs.weeksPerRound; i++) out.push(s.playoffs.startWeek + i);
     return out;

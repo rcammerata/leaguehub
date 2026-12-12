@@ -8,7 +8,8 @@ League Hub works in any web browser, and it can sit on your phone's home screen 
 
 1. Open your league's link in **Safari** (the compass icon).
 2. Tap the **Share** button (a square with an arrow pointing up).
-3. Scroll down and tap **Add to Home Screen**, then **Add**.
+3. Scroll down and tap **Add to Home Screen**.
+4. Make sure **Open as Web App** is turned on, then tap **Add**.
 
 **Android**
 

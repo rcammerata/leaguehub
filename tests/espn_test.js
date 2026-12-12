@@ -5,7 +5,7 @@ const assert = require('assert'), fs = require('fs'), os = require('os'), path =
 const { loadServer, makeGas } = require('./gas');
 const out = fs.mkdtempSync(path.join(os.tmpdir(), 'lh-espn-'));
 execFileSync('node', [path.join(__dirname, '..', 'build.js'), require('./product').id, out]);
-let fake = null, sawCookie = '';
+let fake = null, sawCookie = '', espnTx = [];
 const real = makeGas().UrlFetchApp.fetch;
 const fetch = (url, o) => {
   if (/mystique-api\.fantasy\.espn\.com\/apis\/v1\/domains\/lm\/images\/abc/.test(url)) {
@@ -25,6 +25,11 @@ const fetch = (url, o) => {
     sawCookie = ((o || {}).headers || {}).Cookie || '';
     if (!sawCookie) return { getResponseCode: () => 401, getContentText: () => '{}' };
     // the draft: this season's (two keepers) and last season's (where those two went)
+    // earlier moves: the ones the filter asks for
+    if (/view=mTransactions2/.test(url)) {
+      const want = ((JSON.parse(((o || {}).headers || {})['x-fantasy-filter'] || '{}').transactions || {}).filterType || {}).value || [];
+      return { getResponseCode: () => 200, getContentText: () => JSON.stringify({ transactions: espnTx.filter(x => want.indexOf(x.type) > -1) }) };
+    }
     if (/view=mDraftDetail/.test(url)) { const yr = Number((/seasons\/(\d+)/.exec(url) || [])[1]); return { getResponseCode: () => 200, getContentText: () => JSON.stringify({ draftDetail: { picks: yr === season ? draftNow() : draftLast() } }) }; }
     return { getResponseCode: () => 200, getContentText: () => JSON.stringify(fake) };
   }
@@ -137,6 +142,26 @@ check('mirror: copies moves and lineups, and logs them', () => {
   assert.ok(st.rosters.t3.some(e => e.id === tradeB) && st.rosters.t4.some(e => e.id === tradeA), 'trade copied');
   assert.ok(r.log.length >= 2, 'logged');
   assert.ok(st0.rosters.t2.some(e => e.id === dropped));
+});
+check('mirror: the moves made on ESPN before the copying started come in once, with the fee charged then', () => {
+  const P = g.PropertiesService.getScriptProperties(), key = 'LH_TXIMPORT_' + season, map = LH.league.load().espn.teams;
+  const appOf = (eid) => map[eid], day = 864e5, old = Date.now() - 30 * day;
+  const add = (id, type, team, pid, at, extra) => Object.assign({ id, type, status: 'EXECUTED', scoringPeriodId: 3, processDate: at, items: [{ type: 'ADD', playerId: pid, fromTeamId: 0, toTeamId: team }] }, extra || {});
+  const p = () => byPos.WR.shift();
+  espnTx = [add('a1', 'FREEAGENT', 5, p(), old), add('a2', 'WAIVER', 5, p(), old + day), add('a3', 'FREEAGENT', 5, p(), old + 2 * day), add('a4', 'FREEAGENT', 5, p(), old + 3 * day), add('a5', 'WAIVER', 5, p(), old + 4 * day),
+    add('bad', 'WAIVER', 5, p(), old, { status: 'FAILED_INVALIDPLAYERSOURCE' }), add('late', 'FREEAGENT', 5, p(), Date.now() + day)];
+  espnTx[0].items.push({ type: 'DROP', playerId: 99999901, fromTeamId: 5, toTeamId: 0 });
+  P.deleteProperty(key); P.deleteProperty(key + '_AT');
+  call('mirror', { t: T, run: true });
+  const mine = LH.league.state().tx.filter(t => t.imported);
+  assert.deepStrictEqual(mine.map(t => t.id), ['ea1', 'ea2', 'ea3', 'ea4', 'ea5'], 'only finished moves from before the copying started');
+  assert.ok(mine.every(t => t.team === appOf(5))); assert.deepStrictEqual(mine[0].drops, [99999901]); assert.strictEqual(mine[1].type, 'claim');
+  const rule = (LH.PRODUCT || {}).txRule;
+  if (rule) assert.deepStrictEqual(mine.map(t => t.fee), [0, 0, 0, 0, rule.moveFee], 'the first 4 free, then the fee');
+  P.deleteProperty(key); P.deleteProperty(key + '_AT');
+  call('mirror', { t: T, run: true });
+  assert.strictEqual(LH.league.state().tx.filter(t => t.imported).length, 5, 'never twice');
+  espnTx = [];
 });
 // The trial run makes moves the way a manager would here. (Games may be under way while this runs, so nobody's locked.)
 // (no game locks, and no week's waivers: from Tuesday's rollover until Wednesday's run everyone is on waivers, which
