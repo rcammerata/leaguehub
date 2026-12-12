@@ -71,7 +71,8 @@ function makeGas(opts) {
       getUuid: () => crypto.randomUUID(), DigestAlgorithm: { SHA_256: 'sha256' }, sleep: () => {},
       formatDate: (d, tz, pat) => d.toISOString()
     },
-    UrlFetchApp: { fetch: opts.fetch || realFetch },
+    // (a test's own fetch gets the real one too, to pass requests on: the live demos record ESPN's answers that way)
+    UrlFetchApp: { fetch: opts.fetch ? (url, o) => opts.fetch(url, o, realFetch) : realFetch },
     MailApp: { sendEmail: (m) => { mail.push(m); }, getRemainingDailyQuota: () => 100 },
     ScriptApp: { newTrigger: (fn) => ({ timeBased: () => ({ everyMinutes: (n) => ({ create: () => { triggers.push({ fn, n }); } }) }) }),
       getProjectTriggers: () => triggers.map(t => ({ getHandlerFunction: () => t.fn, t })), deleteTrigger: (x) => { triggers.splice(triggers.indexOf(x.t), 1); }, getService: () => ({ getUrl: () => 'https://script.google.com/macros/s/TEST/exec' }) },

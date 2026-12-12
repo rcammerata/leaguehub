@@ -42,13 +42,20 @@
     try { const t = JSON.stringify(d); if (t.length < 95000) c.put(d.final ? fin : cur, t, d.final ? 21600 : 120); } catch (e) {}
     return d;
   };
-  // The latest 100 pickups, drops and trades, with each player's name (fees only when the league shows them)
-  API.publicActivity = () => {
-    const league = G.load(), st = G.state(), s = league.settings, uni = LH.data.universe(s.league.season).p;
-    const list = (st.tx || []).filter(t => !t.undone && ((t.adds || []).length || (t.drops || []).length)).slice(-100).reverse(), players = {};
+  // Activity, newest first, 30 moves a page (page 1 is the newest), with each player's name; a trade counts once and
+  // comes with both teams' sides (fees only when the league shows them)
+  API.activityPage = (page, per) => {
+    const league = G.load(), st = G.state(), s = league.settings, uni = LH.data.universe(s.league.season).p, n = per || 30;
+    const all = (st.tx || []).filter(t => !t.undone && ((t.adds || []).length || (t.drops || []).length)), byTrade = {};
+    all.forEach(t => { if (t.type === 'trade' && t.tradeId) (byTrade[t.tradeId] = byTrade[t.tradeId] || []).push(t); });
+    const main = all.filter(t => !(t.type === 'trade' && t.mirror && (byTrade[t.tradeId] || []).length > 1)).reverse();
+    const pages = Math.max(1, Math.ceil(main.length / n)), pg = Math.min(Math.max(1, Math.floor(Number(page)) || 1), pages), list = [];
+    main.slice((pg - 1) * n, pg * n).forEach(t => { if (t.type === 'trade' && t.tradeId && byTrade[t.tradeId]) byTrade[t.tradeId].forEach(x => list.push(x)); else list.push(t); });
+    const players = {};
     list.forEach(t => (t.adds || []).concat(t.drops || []).forEach(id => { const u = uni[id] || []; players[id] = { n: u[0] || 'Player ' + id, pos: u[1] || '', tm: u[2] || '' }; }));
-    return { ok: true, teams: league.teams.map(t => ({ id: t.id, name: t.name })), players,
-      tx: list.map(t => ({ at: t.at, type: t.type, team: t.team, adds: t.adds || [], drops: t.drops || [], tradeId: t.tradeId || undefined, fee: s.money.showFees ? t.fee : undefined })) };
+    return { ok: true, page: pg, pages, total: main.length, teams: league.teams.map(t => ({ id: t.id, name: t.name })), players,
+      tx: list.map(t => ({ at: t.at, type: t.type, team: t.team, adds: t.adds || [], drops: t.drops || [], tradeId: t.tradeId || undefined, mirror: t.mirror || undefined,
+        note: t.type === 'commish' || t.type === 'undo' ? t.note : undefined, fee: s.money.enabled && s.money.showFees ? t.fee : undefined })) };
   };
   // A picture from the web (ESPN's own pictures need the ESPN codes): { type, bytes }, or an error in plain words
   // A picture's width and height from its first bytes (PNG, GIF, JPEG, WebP; null for anything else, like SVG)
@@ -228,7 +235,7 @@
       if (API.isPrivate() && !API.boardOk(p.k)) return json(API.privateBoot(), p.callback);
       // (a finished week's matchups and scores, and the latest moves: for the league's own website)
       if (p.a === 'week') return json(API.publicWeek(p.w), p.callback);
-      if (p.a === 'activity') return json(API.publicActivity(), p.callback);
+      if (p.a === 'activity') return json(API.activityPage(p.p), p.callback);
       const text = API.forVisitors(API.bootCached());
       if (p.callback && /^[A-Za-z_$][\w$]{0,60}$/.test(p.callback)) return ContentService.createTextOutput(p.callback + '(' + text + ');').setMimeType(ContentService.MimeType.JAVASCRIPT);
       return ContentService.createTextOutput(text).setMimeType(ContentService.MimeType.JSON);
@@ -249,6 +256,8 @@
     if (u.role !== 'commish' && (u.teams || []).indexOf(team) < 0) fail('That isn’t your team.');
     return team;
   };
+  // Adds, drops, trades, and lineups are closed in the preseason and once the league's last game is over
+  const open = (league, st, sd, clk) => { const why = G.closed(league, st, sd, clk); if (why) fail(why); };
   // Load, change and save the league state inside the lock
   const change = (fn) => ST.locked(() => {
     const league = G.load(); if (!league) fail('The league isn’t set up yet.');
@@ -369,6 +378,7 @@
     // ---- Lineups
     lineup: (req) => change((league, st, sd, clk) => {
       const u = me(req), team = myTeam(u, req.team, league), s = league.settings;
+      open(league, st, sd, clk);
       if (S.bestBallWeek(s, clk.current)) fail('Lineups set themselves this week: your best possible lineup counts.');
       const ctx = G.ctx(league, st, clk, u.id);
       const next = (req.roster || []).map(e => ({ id: Number(e.id), slot: String(e.slot) }));
@@ -380,6 +390,7 @@
     // A lineup for a later week (My Team's week picker): kept until that week begins, then it becomes the lineup
     lineupPlan: (req) => change((league, st, sd, clk) => {
       const u = me(req), team = myTeam(u, req.team, league), s = league.settings, w = Number(req.week);
+      open(league, st, sd, clk);
       if (!w || clk.current == null || w <= clk.current || w > S.lastWeek(s)) fail('Pick a week that hasn’t started yet.');
       if (S.bestBallWeek(s, w)) fail('Lineups set themselves that week: your best possible lineup counts.');
       const ctx = G.ctx(league, st, clk, u.id), next = (req.roster || []).map(e => ({ id: Number(e.id), slot: String(e.slot) }));
@@ -396,12 +407,14 @@
     }),
     bestLineup: (req) => change((league, st, sd, clk) => {
       const u = me(req), team = myTeam(u, req.team, league), s = league.settings;
+      open(league, st, sd, clk);
       const ctx = G.ctx(league, st, clk, u.id), rows = G.rows(league, st, clk, clk.current);
       st.rosters[team] = L.autoSet(s, st.rosters[team], ctx.info, ctx.locked, id => { const r = G.row(league, clk, clk.current, id, rows); return r.bye ? null : r.p; });
       return {};
     }),
 
     // ---- Players, pickups and waivers
+    activity: (req) => { if (API.isPrivate()) me(req); return API.activityPage(req.page); },
     players: (req) => {
       if (API.isPrivate()) me(req);
       const league = G.load(), st = G.state(), s = league.settings, clk = G.clock(league, Date.now());
@@ -423,19 +436,19 @@
       });
       return { players: list, week: clk.current };
     },
-    add: (req) => change((league, st, sd, clk) => { const u = me(req), team = myTeam(u, req.team, league); const tx = M.addFree(st, league.settings, team, Number(req.add), req.drop ? Number(req.drop) : null, G.ctx(league, st, clk, u.id)); LH.notify.moveNews(league, tx); return { tx }; }),
-    drop: (req) => change((league, st, sd, clk) => { const u = me(req), team = myTeam(u, req.team, league); return { tx: M.drop(st, league.settings, team, Number(req.drop), G.ctx(league, st, clk, u.id)) }; }),
-    claim: (req) => change((league, st, sd, clk) => { const u = me(req), team = myTeam(u, req.team, league); return { claim: M.claim(st, league.settings, team, Number(req.add), req.drop ? Number(req.drop) : null, req.bid, G.ctx(league, st, clk, u.id)) }; }),
+    add: (req) => change((league, st, sd, clk) => { const u = me(req), team = myTeam(u, req.team, league); open(league, st, sd, clk); const tx = M.addFree(st, league.settings, team, Number(req.add), req.drop ? Number(req.drop) : null, G.ctx(league, st, clk, u.id)); LH.notify.moveNews(league, tx); return { tx }; }),
+    drop: (req) => change((league, st, sd, clk) => { const u = me(req), team = myTeam(u, req.team, league); open(league, st, sd, clk); return { tx: M.drop(st, league.settings, team, Number(req.drop), G.ctx(league, st, clk, u.id)) }; }),
+    claim: (req) => change((league, st, sd, clk) => { const u = me(req), team = myTeam(u, req.team, league); open(league, st, sd, clk); return { claim: M.claim(st, league.settings, team, Number(req.add), req.drop ? Number(req.drop) : null, req.bid, G.ctx(league, st, clk, u.id)) }; }),
     cancelClaim: (req) => change((league, st) => { const u = me(req), team = myTeam(u, req.team, league); M.cancelClaim(st, team, req.id); return {}; }),
-    editClaim: (req) => change((league, st, sd, clk) => { const u = me(req), team = myTeam(u, req.team, league); return { claim: M.editClaim(st, league.settings, team, req.id, req.drop, req.bid, G.ctx(league, st, clk, u.id)) }; }),
+    editClaim: (req) => change((league, st, sd, clk) => { const u = me(req), team = myTeam(u, req.team, league); open(league, st, sd, clk); return { claim: M.editClaim(st, league.settings, team, req.id, req.drop, req.bid, G.ctx(league, st, clk, u.id)) }; }),
     // The kicker and defense bye-week swap
-    byeSwap: (req) => change((league, st, sd, clk) => { const u = me(req), team = myTeam(u, req.team, league); return { swap: M.byeSwap(st, league.settings, team, String(req.pos || ''), Number(req.original), req.choices || [], !!req.best, G.ctx(league, st, clk, u.id)) }; }),
+    byeSwap: (req) => change((league, st, sd, clk) => { const u = me(req), team = myTeam(u, req.team, league); open(league, st, sd, clk); return { swap: M.byeSwap(st, league.settings, team, String(req.pos || ''), Number(req.original), req.choices || [], !!req.best, G.ctx(league, st, clk, u.id)) }; }),
     cancelSwap: (req) => change((league, st) => { const u = me(req), team = myTeam(u, req.team, league); return { swap: M.cancelSwap(st, team, req.id) }; }),
     rankClaims: (req) => change((league, st) => { const u = me(req), team = myTeam(u, req.team, league); M.rankClaims(st, team, req.ids || []); return {}; }),
 
     // ---- Trades
-    trade: (req) => change((league, st, sd, clk) => { const u = me(req), from = myTeam(u, req.from, league); const t = M.propose(st, league.settings, from, req.to, req.give, req.get, G.ctx(league, st, clk, u.id), { dropFrom: req.dropFrom, note: req.note }); LH.notify.tradeNews(league, t, 'offered'); return { trade: t }; }),
-    tradeRespond: (req) => change((league, st, sd, clk) => { const u = me(req), team = myTeam(u, req.team, league); const t = M.respond(st, league.settings, team, req.id, !!req.accept, G.ctx(league, st, clk, u.id), req.dropTo); LH.notify.tradeNews(league, t, t.status); return { trade: t }; }),
+    trade: (req) => change((league, st, sd, clk) => { const u = me(req), from = myTeam(u, req.from, league); open(league, st, sd, clk); const t = M.propose(st, league.settings, from, req.to, req.give, req.get, G.ctx(league, st, clk, u.id), { dropFrom: req.dropFrom, note: req.note }); LH.notify.tradeNews(league, t, 'offered'); return { trade: t }; }),
+    tradeRespond: (req) => change((league, st, sd, clk) => { const u = me(req), team = myTeam(u, req.team, league); if (req.accept) open(league, st, sd, clk); const t = M.respond(st, league.settings, team, req.id, !!req.accept, G.ctx(league, st, clk, u.id), req.dropTo); LH.notify.tradeNews(league, t, t.status); return { trade: t }; }),
     tradeCancel: (req) => change((league, st, sd, clk) => { const u = me(req), team = myTeam(u, req.team, league); return { trade: M.cancelTrade(st, team, req.id, G.ctx(league, st, clk, u.id)) }; }),
     tradeVote: (req) => change((league, st, sd, clk) => { const u = me(req), team = myTeam(u, req.team, league); return { trade: M.vote(st, league.settings, team, req.id, !!req.veto, G.ctx(league, st, clk, u.id)) }; }),
 
@@ -452,7 +465,19 @@
     draftPlayers: () => { const league = G.load(); return { ranked: LH.drafting.ranked(league), players: LH.drafting.playerList(league) }; },
 
     // ---- Commissioner
-    settings: (req) => change((league) => { commish(req); league.settings = S.apply(league.settings, req.changes || {}); ST.put('league', league); return { settings: league.settings }; }),
+    settings: (req) => change((league, st, sd) => {
+      commish(req);
+      league.settings = S.apply(league.settings, req.changes || {});
+      // a longer regular season gets matchups for its new weeks (the weeks already scheduled stay as they are; a
+      // league on ESPN, or copying one, gets ESPN's)
+      const sc = league.settings.schedule, copying = league.settings.league.mode === 'espn' || (league.settings.data.mirror && (LH.PRODUCT || {}).espnTrial);
+      if (sd && sd.schedule && !copying) {
+        let fresh = null;
+        for (let w = sc.startWeek; w < sc.startWeek + sc.regularWeeks; w++) if (!(sd.schedule[w] || []).length) { fresh = fresh || LH.season.makeSchedule(league.settings, league.teams); sd.schedule[w] = fresh[w]; }
+      }
+      ST.put('league', league);
+      return { settings: league.settings };
+    }),
     teams: (req) => change((league) => {
       commish(req);
       const moved = {};

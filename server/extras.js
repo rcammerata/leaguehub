@@ -213,18 +213,34 @@
     return Object.keys(kept).map(pid => ({ team: kept[pid], player: Number(pid), tag: '', fee: 0, round: null, known: false }));
   };
   const kdoc = (season) => { const d = ST.get('keepers'); return d && d.season === season ? d : { season, picks: {}, at: {}, locked: false }; };
-  // Picking opens when the season is over and closes when the commissioner locks it (or the next draft starts)
-  const pickState = (league, clk) => {
-    const s = league.settings, sd = G.seasonDoc(), over = clk.current == null && Object.keys(sd.results || {}).length > 0, d = kdoc(s.league.season + 1);
-    return { over, open: s.keepers.max > 0 && over && !d.locked, doc: d };
+  // Keeper picks are for next season once this one is over, or, in the preseason (after Start the Next Season and
+  // until the draft starts), for this season, from last season's teams. Either way a player's cost comes from the
+  // draft before (info), and picking closes when the commissioner closes it or the draft starts.
+  const pickState = (league, clk, st) => {
+    const s = league.settings, sd = G.seasonDoc(), pre = G.preseason(league, st || G.state());
+    const over = !pre && clk.current == null && Object.keys(sd.results || {}).length > 0, forSeason = pre ? s.league.season : s.league.season + 1, d = kdoc(forSeason);
+    const draft = ST.get('draft'), started = pre && !!draft && ['live', 'paused', 'done'].indexOf(draft.status) > -1;
+    return { pre, over, forSeason, started, open: s.keepers.max > 0 && (over || pre) && !d.locked && !started, doc: d, info: (pre ? sd.lastInfo : sd.draftInfo) || {} };
   };
-  const checkPicks = (league, s, sd, team, players, st) => {
-    const roster = (st.rosters[team] || []).map(e => Number(e.id)), info = sd.draftInfo || {};
+  // Whether everyone's keepers for this season show (in the preseason, once picking is closed or the draft starts)
+  X.keepersShown = (league, st) => { if (!G.preseason(league, st)) return true; const ps = pickState(league, G.clock(league, Date.now()), st); return !ps.open; };
+  // This season's keepers from the preseason's picks, with last season's rounds; and, when the draft is set up but
+  // hasn't started, the draft gets them too
+  const syncKeepers = (league, sd, ps) => {
+    const s = league.settings, list = [];
+    Object.keys(ps.doc.picks || {}).forEach(t => (ps.doc.picks[t] || []).forEach(pid => list.push({ team: t, player: Number(pid), lastRound: Number((ps.info.rounds || {})[String(pid)]) || null, kept: !!(ps.info.kept || {})[String(pid)] })));
+    sd.keepers = list; sd.keepersFor = s.league.season;
+    const d = ST.get('draft');
+    if (d && d.status === 'setup') { LH.drafting.placeKeepers(d, s, list); LH.drafting.save(d); }
+  };
+  const checkPicks = (league, s, sd, team, players, st, info) => {
+    const roster = (st.rosters[team] || []).map(e => Number(e.id));
+    info = info || sd.draftInfo || {};
     players = U.uniq((players || []).map(Number).filter(Boolean));
     if (players.length > s.keepers.max) fail('You can keep ' + U.plural(s.keepers.max, 'player') + ' at most.');
     players.forEach(p => {
       if (roster.indexOf(p) < 0) fail('You can only keep players on your roster.');
-      if (s.keepers.noRepeat && (info.kept || {})[String(p)] === team) fail('You kept ' + ((LH.data.universe(s.league.season).p[p] || [])[0] || 'that player') + ' this season, so you can’t keep them again.');
+      if (s.keepers.noRepeat && (info.kept || {})[String(p)] === team) fail('You kept ' + ((LH.data.universe(s.league.season).p[p] || [])[0] || 'that player') + ' last time, so you can’t keep them again.');
     });
     return players;
   };
@@ -234,19 +250,22 @@
     const onEspn = (G.load() || { settings: { league: {} } }).settings.league.mode === 'espn';
     const who = req.t ? A.who(req.t) : null, visitor = !onEspn && !who && !API.isPrivate();
     const u = onEspn || visitor ? (who || { role: '', teams: [] }) : me(req), league = G.load(), s = league.settings, sd = G.seasonDoc(), st = G.state(), clk = G.clock(league, Date.now());
-    const info = sd.draftInfo || {}, ps = pickState(league, clk), teams = u.role === 'commish' ? league.teams.map(t => t.id) : (u.teams || []);
+    const ps = pickState(league, clk, st), info = ps.info, teams = u.role === 'commish' ? league.teams.map(t => t.id) : (u.teams || []);
     const rows = G.rows(league, st, clk, clk.current || clk.shown || 1);
     const p = (id) => { const r = G.row(league, clk, clk.current || clk.shown || 1, id, rows); return Object.assign({ id: Number(id), n: r.n, pos: r.pos, tm: r.tm }, X.costOf(s, info, id)); };
-    // this season's keepers (from the draft), and each of my players' cost for next season
-    const current = X.seasonKeepers(s, sd).map(k => ({ team: k.team, player: Object.assign(p(k.player), { tag: k.tag, fee: k.fee, round: k.round, known: k.known }) }));
+    // this season's keepers (from the draft, or the preseason's picks once they show), and each of my players' cost
+    // for the season the picks are for
+    const showAll = u.role === 'commish' || !ps.open;
+    const current = X.seasonKeepers(s, sd).filter(k => !ps.pre || showAll || teams.indexOf(k.team) > -1).map(k => ({ team: k.team, player: Object.assign(p(k.player), { tag: k.tag, fee: k.fee, round: k.round, known: k.known }) }));
     const mine = {};
     teams.forEach(t => { mine[t] = (st.rosters[t] || []).map(e => p(e.id)).sort((a, b) => (a.fee - b.fee) || a.n.localeCompare(b.n)); });
-    // next season's picks: yours, or everyone's once picking is closed (the commissioner always sees them all)
-    const showAll = u.role === 'commish' || !ps.open;
+    // the picks: yours, or everyone's once picking is closed (the commissioner always sees them all)
     const picks = {};
     Object.keys(ps.doc.picks || {}).forEach(t => { if (showAll || teams.indexOf(t) > -1) picks[t] = (ps.doc.picks[t] || []).map(p); });
-    if (onEspn || visitor) return { season: s.league.season, next: s.league.season + 1, max: s.keepers.max, espn: onEspn || undefined, visitor: visitor || undefined, over: ps.over, open: false, locked: true, current, mine: {}, picks: {}, hidden: true, haveRounds: !!Object.keys(info.rounds || {}).length };
-    return { season: s.league.season, next: s.league.season + 1, max: s.keepers.max, over: ps.over, open: ps.open, locked: !!ps.doc.locked, current, mine, picks, hidden: !showAll, haveRounds: !!Object.keys(info.rounds || {}).length };
+    // (next: the season the picks are for; from: the season whose draft sets what each player costs)
+    const base = { season: s.league.season, next: ps.forSeason, from: ps.forSeason - 1, pre: ps.pre || undefined, started: ps.started || undefined, max: s.keepers.max, over: ps.over, haveRounds: !!Object.keys(info.rounds || {}).length };
+    if (onEspn || visitor) return Object.assign(base, { espn: onEspn || undefined, visitor: visitor || undefined, open: false, locked: true, current: ps.pre && ps.open ? [] : current, mine: {}, picks: {}, hidden: true });
+    return Object.assign(base, { open: ps.open, locked: !!ps.doc.locked, current, mine, picks, hidden: !showAll });
   };
   H.keeperPick = (req) => {
     const u = me(req);
@@ -257,15 +276,17 @@
       if (!league.teams.some(t => t.id === team)) fail('That team doesn’t exist.');
       const boss = u.role === 'commish';
       if (!boss && (u.teams || []).indexOf(team) < 0) fail('That isn’t your team.');
-      const ps = pickState(league, clk);
-      if (!boss && !ps.open) fail(ps.doc.locked ? 'Keeper picks are closed.' : 'Keeper picks open when the season is over.');
-      const players = checkPicks(league, s, sd, team, req.players, st);
+      const ps = pickState(league, clk, st);
+      if (!boss && !ps.open) fail(ps.started ? 'The draft has started, so keepers are set.' : ps.doc.locked ? 'Keeper picks are closed.' : 'Keeper picks open when the season is over.');
+      if (ps.started) fail('The draft has started, so keepers are set. To change one, reset the draft first.');
+      const players = checkPicks(league, s, sd, team, req.players, st, ps.info);
       const d = ps.doc; d.picks[team] = players; d.at[team] = Date.now();
       ST.put('keepers', d);
-      return { message: players.length ? 'Saved your keeper.' : 'No keeper for now.' };
+      if (ps.pre) { syncKeepers(league, sd, ps); ST.put('season', sd); API.changed(); }
+      return { message: players.length ? (boss && (u.teams || []).indexOf(team) < 0 ? 'Saved their keeper.' : 'Saved your keeper.') : 'No keeper for now.' };
     });
   };
-  H.keeperLock = (req) => { commish(req); return ST.locked(() => { const league = G.load(), d = kdoc(league.settings.league.season + 1); d.locked = !!req.locked; ST.put('keepers', d); return { message: d.locked ? 'Keeper picks are closed.' : 'Keeper picks are open again.' }; }); };
+  H.keeperLock = (req) => { commish(req); return ST.locked(() => { const league = G.load(), ps = pickState(league, G.clock(league, Date.now()), G.state()), d = ps.doc; d.locked = !!req.locked; ST.put('keepers', d); API.changed(); return { message: d.locked ? 'Keeper picks are closed.' : 'Keeper picks are open again.' }; }); };
   // The draft remembers each player's round and who was kept (for next season's keeper costs)
   X.saveDraftInfo = (sd, picks, keepers) => {
     const rounds = {}, kept = {};
@@ -296,13 +317,17 @@
       }
       league.settings = LH.settings.apply(s, { 'league.season': year + 1, 'draft.when': null });
       const ns = league.settings;
-      ST.put('season', { schedule: LH.season.makeSchedule(ns, league.teams), results: {}, bench: {}, lineups: {}, final: {}, keepers, keepersFor: year + 1, payments: [], carryIn: carryIn || undefined });
+      // (lastInfo: last season's draft rounds and keepers, for what keeping each player costs in the preseason)
+      ST.put('season', { schedule: LH.season.makeSchedule(ns, league.teams), results: {}, bench: {}, lineups: {}, final: {}, keepers, keepersFor: year + 1, payments: [], carryIn: carryIn || undefined, lastInfo: info });
       const fresh = {}; LH.moves.init(fresh, ns, league.teams);
       fresh.order = DR.orderFrom(ns, league.teams, league.lastSeason);
+      // last season's teams stay on My Team (to look at, and to pick keepers from) until the draft is done
+      league.teams.forEach(t => { fresh.rosters[t.id] = (st.rosters[t.id] || []).map(e => ({ id: e.id, slot: e.slot })); });
+      fresh.lastYear = year;
       ST.put('state', fresh);
       ST.del('draft');
       ST.put('league', league); API.changed();
-      return { message: 'The ' + (year + 1) + ' season is ready. ' + (keepers.length ? U.plural(keepers.length, 'keeper') + ' will be placed when you set up the draft.' : 'Set up the draft next.') };
+      return { message: 'The ' + (year + 1) + ' season is ready. ' + (s.keepers.max ? 'Managers can pick their keepers now. ' : '') + 'Set up the draft next.' };
     });
   };
 })(typeof globalThis !== 'undefined' ? globalThis : this);

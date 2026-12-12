@@ -151,7 +151,7 @@
     { id: 'money', title: 'Money', help: 'Fees, prizes, and payment options', fields: [
       { key: 'money.enabled', label: 'Track money', type: 'toggle', dflt: false },
       { key: 'money.entry', label: 'Entry fee', type: 'money', dflt: 0, when: 'money.enabled=true' },
-      { key: 'money.keeperFees', label: 'Keeper fee by last year’s round', type: 'fees', dflt: [], when: 'money.enabled=true', help: 'Round 1 first. A player kept last year counts as round 1.' },
+      { key: 'money.keeperFees', label: 'Keeper fee by last year’s round', type: 'fees', dflt: [], when: 'money.enabled=true', help: 'A player kept last year counts as round 1.' },
       { key: 'money.freeMoves', label: 'Free pickups per team', type: 'number', min: 0, max: 100, dflt: 0, when: 'money.enabled=true' },
       { key: 'money.moveFee', label: 'Fee per pickup after that', type: 'money', dflt: 0, when: 'money.enabled=true' },
       { key: 'money.showFees', label: 'Show each pickup’s fee on Activity', type: 'toggle', dflt: false, when: 'money.enabled=true', help: 'In parentheses after the team’s name.' },
@@ -188,7 +188,7 @@
   const HIDDEN = {
     data: { source: 'espn', espnLeagueId: '', mirror: false },
     schedule: { weeks: null },           // { "1": [["t1","t2"], …], … } once made
-    playoffs: { startWeek: null },       // worked out from regular season weeks unless set
+    playoffs: { startWeek: null },       // always the week after the regular season (worked out, not set)
     version: 1
   };
 
@@ -207,7 +207,8 @@
     const out = U.defaults(U.clone(s || {}), S.defaults());
     if (s) Object.keys(S.FIELD).forEach(k => { const f = S.FIELD[k]; if (WHOLE[f.type]) { const v = U.deepGet(s, k); if (v != null) U.deepSet(out, k, U.clone(v)); } });
     if (out.scoring.preset !== 'custom' && LH.scoring.PRESETS[out.scoring.preset]) out.scoring.items = U.clone(LH.scoring.PRESETS[out.scoring.preset]);
-    if (!out.playoffs.startWeek) out.playoffs.startWeek = out.schedule.startWeek + out.schedule.regularWeeks;
+    // (worked out every time, so a longer or shorter regular season, or a later first week, moves the playoffs too)
+    out.playoffs.startWeek = out.schedule.startWeek + out.schedule.regularWeeks;
     return out;
   };
 

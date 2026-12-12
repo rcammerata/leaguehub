@@ -124,24 +124,32 @@
   };
 
   // ---- Playoffs
-  // The bracket: its own page (for links), and part of the Standings page once the playoffs start
+  // The bracket: its own page (Playoff Bracket, from More, League, and This Week's Matchups in the playoffs), and part
+  // of the Standings page once the playoffs start. On a computer every round shows side by side; on a phone one round
+  // at a time, swiped left and right (or with the arrows), starting at this week's round. A matchup opens that week's
+  // matchup page (this week's, or a past week's), whose back link comes back to the bracket.
   APP.views.playoffs = (inStandings) => {
-    const b = APP.state.boot, s = APP.settings(), br = b.bracket, wk = b.week.shown || 0;
-    let html = '';
+    const b = APP.state.boot, s = APP.settings(), br = b.bracket, wk = b.week.shown || 0, cur = b.week.current || wk;
     if (!br) {
       const byId = U.byKey(b.standings || [], 'id'), rows = LH.season.seeds(s, b.standings || []).map(x => byId[x.team]).filter(Boolean), pw = LH.settings.playoffWeeks(s);
-      return html + APP.title('Playoffs', 'If the season ended today (weeks ' + pw[0] + ' through ' + pw[pw.length - 1] + ')') + sub('standings') +
+      return APP.title('Playoffs', 'If the season ended today (weeks ' + pw[0] + ' through ' + pw[pw.length - 1] + ')') +
         '<div class="card status-list">' + rows.map((r, i) => '<div class="st alive"><span class="sd">' + (i + 1) + '</span>' + nameCell(r.id) + '<span class="tag">' + r.w + '-' + r.l + (r.t ? '-' + r.t : '') + '</span></div>').join('') + '</div>';
     }
-    const hl = APP.state.hlTeam || '', status = {};
+    const hl = APP.state.hlTeam || '', status = {}, from = inStandings === true ? '#standings|Standings' : '#playoffs|Playoff Bracket';
+    const rname = (r) => r.name === 'Championship' ? APP.champName() : r.name;
     const view = (x, g, r) => {
       if (!x || x.tbd || !x.team) return { team: '', seed: x && x.seed, score: null, proj: null, done: false };
       const live = r.weeks.indexOf(wk) > -1 && r.weeks.length === 1, sc = (b.scores || {})[x.team];
       if (live && sc) return { team: x.team, seed: x.seed, score: sc.actual, proj: sc.proj, done: !!(sc.final || sc.done) };
       return { team: x.team, seed: x.seed, score: x.score != null ? x.score : null, proj: null, done: !!g.winner };
     };
+    // which round is this week's (the first one not finished once the season's over)
+    let at = br.rounds.findIndex(r => r.weeks.indexOf(wk) > -1);
+    if (at < 0) at = br.rounds.findIndex(r => r.games.some(g => !g.bye && !g.winner));
+    if (at < 0) at = br.rounds.length - 1;
     const rounds = br.rounds.map((r, i) => {
       const future = r.weeks[0] > wk && wk, games = r.games.slice().sort((x, y) => (x.kind === 'third') - (y.kind === 'third'));
+      const last = r.weeks[r.weeks.length - 1], past = last < cur && !(r.weeks.indexOf(wk) > -1);
       const cell = (g) => {
         if (g.bye) return '';
         const A = view(g.a, g, r), B = view(g.b, g, r);
@@ -151,25 +159,53 @@
           const Wt = w === 'a' ? A : B, Lt = w === 'a' ? B : A;
           if (g.kind === 'final') { status[Wt.team] = { label: 'Champion' }; status[Lt.team] = { label: 'Runner-Up', out: true }; }
           else if (g.kind === 'third') { status[Wt.team] = { label: 'Third Place', out: true }; status[Lt.team] = { label: 'Fourth Place', out: true }; }
-          else status[Lt.team] = { label: 'Lost in ' + r.name, out: true };
+          else status[Lt.team] = { label: 'Lost in ' + rname(r), out: true };
         }
         const row = (S, win, lose) => {
           if (!S.team) return '<div class="bteam tbd"><span class="sd">' + esc(S.seed || '') + '</span><span class="nm">TBD</span><span class="sc"></span></div>';
           const pj = !S.done && S.proj != null ? '<span class="pj">Proj. ' + APP.projPts(S.proj, S.score) + '</span>' : '';
-          return '<div class="bteam' + (win ? ' win' : '') + (lose ? ' lose' : '') + (hl === S.team ? ' hl' : '') + '"><span class="sd">' + esc(S.seed || '') + '</span><span class="nm">' + APP.logo(S.team, 'xs') + esc(APP.team(S.team).name) + pj + '</span><span class="sc">' + (future || S.score == null ? '' : APP.pts(S.score)) + '</span></div>';
+          return '<div class="bteam' + (win ? ' win' : '') + (lose ? ' lose' : '') + (hl === S.team ? ' hl' : '') + '"><span class="sd">' + esc(S.seed || '') + '</span><span class="nm">' + APP.logo(S.team, 'xs') + '<span class="bnm">' + esc(APP.team(S.team).name) + '</span>' + pj + '</span><span class="sc">' + (future || S.score == null ? '' : APP.pts(S.score)) + '</span></div>';
         };
         const inner = row(A, w === 'a', w === 'b') + row(B, w === 'b', w === 'a'), cls = 'card bgame' + (g.kind === 'final' && w ? ' champ' : '');
-        return !future && A.team && B.team && r.weeks.indexOf(wk) > -1 ? '<a class="' + cls + '" href="#m/' + esc(A.team) + '/' + esc(B.team) + '" aria-label="Matchup details for ' + esc(APP.team(A.team).name + ' vs ' + APP.team(B.team).name) + '">' + inner + '</a>' : '<div class="' + cls + '">' + inner + '</div>';
+        // this week's game opens this week's matchup; a finished one opens that week's; one still to come opens nothing
+        const to = !A.team || !B.team || future ? '' : r.weeks.indexOf(wk) > -1 ? '#m/' + A.team + '/' + B.team : past ? '#wm/' + last + '/' + A.team + '/' + B.team : '';
+        return to ? '<a class="' + cls + '" href="' + esc(to) + '" data-go="' + esc(to) + '" data-from="' + esc(from) + '" aria-label="Matchup details for ' + esc(APP.team(A.team).name + ' vs ' + APP.team(B.team).name) + '">' + inner + '</a>' : '<div class="' + cls + '">' + inner + '</div>';
       };
       const main = games.filter(g => g.kind !== 'third'), third = games.filter(g => g.kind === 'third')[0];
-      return '<div class="round"><div class="round-head"><b>' + esc(r.name) + '</b><span>Week ' + r.weeks.join(' and ') + '</span></div><div class="games">' + main.map(cell).join('') +
+      return '<div class="round' + (i === at ? ' now' : '') + '" data-i="' + i + '"><div class="round-head"><b>' + esc(rname(r)) + '</b><span>Week ' + r.weeks.join(' and ') + '</span></div><div class="games">' + main.map(cell).join('') +
         (third ? '<div class="glabel">Third Place Game</div>' + cell(third) : '') + '</div></div>';
     }).join('');
     const seeds = LH.season.seeds(s, b.standings || []);
     const list = seeds.map(x => { const st = status[x.team] || { label: 'Alive' }; return '<button type="button" class="st ' + (st.out ? 'out' : 'alive') + (hl === x.team ? ' hl' : '') + '" data-act="hlTeam" data-id="' + esc(x.team) + '"><span class="sd">' + x.seed + '</span>' + nameCell(x.team) + '<span class="tag">' + esc(st.label) + '</span></button>'; }).join('');
-    return html + (inStandings === true ? APP.section('Playoffs', 'Click matchup for further details') : APP.title('Playoffs', 'Click matchup for further details') + sub('standings')) + '<div class="bracket' + (hl ? ' focus' : '') + '">' + rounds + '</div>' +
+    // (a phone: the round on screen, with arrows to the one before and after; a computer shows them all)
+    const n = br.rounds.length, nav = '<div class="bk-nav"><button type="button" class="wkstep" data-act="bkStep" data-d="-1" aria-label="Round before">' + APP.icon('back') + '</button>' +
+      '<div class="bk-dots" aria-hidden="true">' + br.rounds.map((r, i) => '<i' + (i === at ? ' class="on"' : '') + '></i>').join('') + '</div>' +
+      '<button type="button" class="wkstep nx" data-act="bkStep" data-d="1" aria-label="Round after">' + APP.icon('back') + '</button></div>';
+    APP.onScreen(() => bkInit(at));
+    return (inStandings === true ? APP.section('Playoff Bracket', 'Click matchup for further details') : APP.title('Playoff Bracket', 'Click matchup for further details')) +
+      '<div class="bk' + (n > 1 ? ' multi' : '') + '">' + (n > 1 ? nav : '') + '<div class="bracket' + (hl ? ' focus' : '') + '" style="--rounds:' + n + '">' + rounds + '</div></div>' +
       (list ? APP.section('Playoff Teams', 'Click team to follow its path') + '<div class="card status-list">' + list + '</div>' : '');
   };
+  // The phone's one-round view: starts at this week's round (or the one already on screen), and the arrows and dots
+  // follow the swipe
+  const bkScroller = () => document.querySelector('.bk .bracket');
+  const bkIndex = (el) => Math.round(el.scrollLeft / Math.max(1, el.clientWidth));
+  const bkMark = () => {
+    const el = bkScroller(); if (!el) return;
+    const i = bkIndex(el), n = el.children.length;
+    // (a phone: only as tall as the round on screen, so a round with fewer games doesn't leave a gap under it)
+    const r = el.children[i]; el.style.height = r && el.scrollWidth > el.clientWidth + 2 ? r.offsetHeight + 'px' : '';
+    document.querySelectorAll('.bk-dots i').forEach((d, j) => d.classList.toggle('on', j === i));
+    const btns = document.querySelectorAll('.bk-nav .wkstep'); if (btns.length === 2) { btns[0].disabled = i <= 0; btns[1].disabled = i >= n - 1; }
+  };
+  const bkInit = (at) => {
+    const el = bkScroller(); if (!el) return;
+    const keep = st.bkAt != null && st.bkFor === location.hash ? st.bkAt : at;
+    el.scrollLeft = keep * el.clientWidth; st.bkAt = keep; st.bkFor = location.hash;
+    if (!el._bk) { el._bk = true; el.addEventListener('scroll', () => { clearTimeout(el._bkT); el._bkT = setTimeout(() => { st.bkAt = bkIndex(el); st.bkFor = location.hash; bkMark(); }, 80); }, { passive: true }); }
+    bkMark();
+  };
+  APP.actions.bkStep = (btn) => { const el = bkScroller(); if (!el) return; const i = Math.max(0, Math.min(el.children.length - 1, bkIndex(el) + Number(btn.getAttribute('data-d')))); el.scrollTo({ left: i * el.clientWidth, behavior: 'smooth' }); };
   APP.actions.hlTeam = (el) => { const id = el.getAttribute('data-id'); APP.state.hlTeam = APP.state.hlTeam === id ? '' : id; APP.render(); };
 
   // ---- Activity
@@ -180,10 +216,25 @@
   const pRow = (id, plus, how) => { const p = APP.player(id); return '<div class="act-p"><span class="act-i ' + (plus ? 'in' : 'out') + '" aria-label="' + (plus ? 'Added' : 'Dropped') + '">' + (plus ? '+' : '−') + '</span><span class="act-pos">' + esc(APP.pos(p.pos)) + '</span><b>' + esc(p.n) + '</b>' + (how ? ' <span class="act-how">(' + esc(how) + ')</span>' : '') + '</div>'; };
   const side = (team, adds, drops, how, gave, fee, extra, tail) => '<div class="act-s">' + APP.logo(team, 'sm') + '<div class="act-b"><div class="act-t"><span class="tn">' + esc(APP.team(team).name) + (fee ? ' (' + APP.money(fee) + ')' : '') + '</span>' + (extra || '') + '</div>' +
     (adds || []).map(id => pRow(id, true, how)).join('') + (drops || []).map(id => pRow(id, false, gave && gave.indexOf(id) > -1 ? 'Trade' : '')).join('') + (tail || '') + '</div></div>';
-  APP.views.activity = () => {
-    const b = APP.state.boot, s = APP.settings(), showFee = s.money.enabled && s.money.showFees;
+  // 30 moves a page, newest first (#activity/2 is the next 30); each page is asked for once a minute at most
+  const actLoad = (page) => {
+    const st = APP.state, got = (st.actPages = st.actPages || {});
+    if ((got[page] || {}).busy) return;
+    got[page] = Object.assign({}, got[page], { busy: true });
+    APP.api('activity', { page }).then(r => {
+      st.extraPlayers = Object.assign(st.extraPlayers || {}, r.players || {});
+      got[page] = { d: r, at: Date.now() };
+    }).catch(e => { got[page] = { d: (got[page] || {}).d, err: e.message, at: Date.now() }; })
+      .then(() => { if (APP.route().name === 'activity') APP.render(); });
+  };
+  APP.views.activity = (pg) => {
+    const s = APP.settings(), showFee = s.money.enabled && s.money.showFees, page = Math.max(1, Math.floor(Number(pg)) || 1);
+    const have = (APP.state.actPages || {})[page], head = APP.title('Activity', 'Every pickup, drop, and trade');
+    if (!have || (!have.busy && Date.now() - have.at > (have.err ? 3000 : 60000))) actLoad(page);
+    if (!have || !have.d) return head + (have && have.err ? '<div class="err">' + esc(have.err) + '</div><button class="btn" data-go="#activity/' + page + '">Try Again</button>' : '<div class="loading"><span class="spin"></span>Loading the moves…</div>');
+    const d = have.d, last = d.pages || 1;
     // (a commissioner's lineup change moves nobody on or off a team, so it isn't here)
-    const all = (b.tx || []).filter(t => !t.undone && ((t.adds || []).length || (t.drops || []).length)), byTrade = {};
+    const all = (d.tx || []).filter(t => !t.undone && ((t.adds || []).length || (t.drops || []).length)), byTrade = {};
     all.filter(t => t.type === 'trade').forEach(t => { (byTrade[t.tradeId] = byTrade[t.tradeId] || []).push(t); });
     const items = all.filter(t => !(t.type === 'trade' && t.mirror && (byTrade[t.tradeId] || []).length > 1)).map(t => {
       const when = '<span class="act-w">' + esc(U.when(t.at, { date: true }).replace(/,[^,]*$/, '')) + '</span>';
@@ -195,7 +246,9 @@
       const note = (t.type === 'commish' || t.type === 'undo') && t.note && !/^(Commissioner move|Commissioner changed the lineup)$/.test(t.note) ? '<div class="act-n">' + esc(t.note) + '</div>' : '';
       return '<div class="act">' + side(t.team, t.adds, t.drops, HOW[t.type] || '', null, showFee && t.fee, when, note) + '</div>';
     }).join('');
-    return APP.title('Activity', 'Every pickup, drop, and trade') + '<div class="card list acts">' + (items || '<div class="item two"><div class="faint">Nothing yet.</div><div></div></div>') + '</div>';
+    const pager = last > 1 ? '<div class="pager">' + (d.page > 1 ? '<a class="btn sm" href="#activity/' + (d.page - 1) + '">Previous Page</a>' : '<span></span>') +
+      '<span class="pg">Page ' + d.page + ' of ' + last + '</span>' + (d.page < last ? '<a class="btn sm" href="#activity/' + (d.page + 1) + '">Next Page</a>' : '<span></span>') + '</div>' : '';
+    return head + '<div class="card list acts">' + (items || '<div class="item two"><div class="faint">Nothing yet.</div><div></div></div>') + '</div>' + pager;
   };
 
   // ---- Money
@@ -243,16 +296,21 @@
   // ---- Payment options and payout choices (from the Google side, only for people signed in; never in what the app
   // loads for everyone). APP.payInfo() is { options, prefs: { team: choice }, payments (commissioner only) } once loaded.
   // (when it arrives the page redraws, or onLoad fills in just its own part so nothing typed is lost)
+  // (if it can't be loaded, APP.payWait() says so with a Try Again button, instead of loading forever)
   APP.payInfo = (onLoad) => {
     const me = APP.me(), pi = st.payInfo;
     if (!me) return null;
     if (pi && pi.uid === me.id) return pi;
-    if (st.payAsk !== me.id) {
+    if (st.payAsk !== me.id && !st.payErr) {
       st.payAsk = me.id;
-      APP.api('payInfo').then(r => { st.payInfo = Object.assign(r, { uid: me.id }); if (onLoad) onLoad(st.payInfo); else APP.render(); }).catch(e => { st.payAsk = null; APP.toast(e.message); });
+      APP.api('payInfo').then(r => { st.payInfo = Object.assign(r, { uid: me.id }); if (onLoad) onLoad(st.payInfo); else APP.render(); })
+        .catch(e => { st.payAsk = null; st.payErr = e.message || 'Couldn’t load the payment options.'; APP.render(); });
     }
     return null;
   };
+  APP.payWait = (what) => st.payErr ? '<div class="card form po-err"><p>' + esc(st.payErr) + '</p><div class="btns"><button type="button" class="btn sm" data-act="payRetry">Try Again</button></div></div>'
+    : '<div class="loading"><span class="spin"></span>' + esc(what || 'Loading…') + '</div>';
+  APP.actions.payRetry = () => { st.payErr = ''; APP.render(); };
   // a link, email, or phone number you can tap; anything else (a handle, an address) as written
   APP.payLink = (d) => {
     const v = String(d || '').trim();
@@ -265,7 +323,7 @@
   // "Payment Options" with a + to open it, at the bottom of the Money page
   const payOptions = () => {
     const pi = APP.payInfo(), me = APP.me(), boss = APP.isCommish(), b = APP.state.boot;
-    let body = '<div class="loading"><span class="spin"></span>Loading…</div>';
+    let body = APP.payWait();
     if (pi) {
       const opts = pi.options || [];
       body = '<div class="card po-card"><h3>Where to Send Money</h3>' + (opts.length ? opts.map(o => '<div class="po">' + APP.payLines(o) + '</div>').join('')
@@ -357,6 +415,9 @@
     const b = APP.state.boot, s = APP.settings(), items = s.scoring.items || {};
     const byGroup = {};
     Object.keys(items).map(Number).sort((x, y) => x - y).forEach(id => { const name = (LH.scoring.STATS[id] || [])[1] || 'Other'; (byGroup[name] = byGroup[name] || []).push(id); });
+    // (field goals by distance, shortest first, then extra points)
+    const dist = (id) => { const l = LH.scoring.label(id), m = /\((\d+)/.exec(l); return /PAT/.test(l) ? 999 : m ? Number(m[1]) : 500; };
+    if (byGroup.Kicking) byGroup.Kicking.sort((x, y) => dist(x) - dist(y) || x - y);
     const order = ['Passing', 'Rushing', 'Receiving', 'Kicking', 'Team Defense', 'Punting', 'Head Coach', 'Other'];
     const val = (v) => (v > 0 ? '+' : v < 0 ? '−' : '') + Math.abs(v).toLocaleString('en-US', { maximumFractionDigits: 4 });
     // per-yard stats read better as "1 point every 10 yards"
@@ -373,28 +434,55 @@
       : rowsHtml(tab.rows) + (tab.note ? '<p class="sub" style="margin-top:8px">' + esc(tab.note) + '</p>' : '') +
         (tid === 'scoring' ? APP.section('Points for Each Stat') + (tables || '<div class="card empty"><p class="sub">No scoring set yet.</p></div>') : '');
     return APP.title('League Rules') + '<div class="chips" role="group" aria-label="Choose a part">' + tabs
-      .map(x => '<button type="button" class="chip" data-go="#rules/' + x.id + '" aria-pressed="' + (x.id === tid) + '">' + esc(x.title) + '</button>').join('') + '</div>' + body;
+      .map(x => '<button type="button" class="chip" data-go="#rules/' + x.id + '" aria-pressed="' + (x.id === tid) + '">' + esc(x.title) + '</button>').join('') + '</div><div class="rules-page">' + body + '</div>';
   };
-  // League: for anyone not signed in, the league's other pages (its history, rules, and moves); signed in, More
+  // League (anyone not signed in) and More (signed in): the league's other pages, in the same order. In the playoffs
+  // the Playoff Bracket comes first; from the preseason through draft day, the Draft and Keepers do.
+  const draftTime = (b) => !!b.preseason || !!(b.draft && b.draft.status === 'live');
+  const menu = (items) => '<div class="card list">' + items.map(i => '<a class="item two" href="' + i[0] + '"' + (i[3] ? ' data-go="' + i[0] + '" data-from="' + esc(i[3]) + '"' : '') + '><div class="tn">' + esc(i[1]) + (i[2] ? '<span class="dot">' + i[2] + '</span>' : '') + '</div>' + APP.icon('chev', 'go') + '</a>').join('') + '</div>';
   APP.views.league = () => {
     if (!APP.visitor()) return APP.views.more();
-    const b = APP.state.boot, s = APP.settings(), tabs = APP.visitorTabs().map(t => t[0]);
-    const items = [['#week', 'Past Weeks', 'Every finished week’s matchups and scores'], s.keepers.max ? ['#keepers', 'Keepers', 'This season’s keepers and what each cost'] : null, ['#history', 'League History', 'Champions, past seasons, and the leaderboard'], ['#rules', 'League Rules', 'How the league works, and what every stat is worth'], ['#activity', 'Activity', 'Every pickup, drop, and trade'],
-      b.bracket ? ['#playoffs', 'Playoffs', 'The bracket'] : null, b.money && tabs.indexOf('money') < 0 ? ['#money', 'Money', 'Dues, fees, and winnings'] : null,
-      b.draft && b.draft.status === 'live' ? ['#board', 'Draft Board', 'Every pick, live'] : null, ['#install', 'Put the App on Your Phone', 'It opens like any other app']].filter(Boolean);
-    return APP.title('League', s.league.name) + '<div class="card list">' + items.map(i => '<a class="item two" href="' + i[0] + '"><div class="tn">' + esc(i[1]) + '</div>' + APP.icon('chev', 'go') + '</a>').join('') + '</div>' +
+    const b = APP.state.boot, s = APP.settings(), tabs = APP.visitorTabs().map(t => t[0]), pre = draftTime(b), live = b.draft && b.draft.status === 'live';
+    const keep = s.keepers.max ? ['#keepers', 'Keepers'] : null, board = live ? ['#board', 'Draft Board'] : null;
+    const items = [b.bracket && !pre ? ['#playoffs', 'Playoff Bracket', 0, '#league|League'] : null].concat(pre ? [board, keep] : [],
+      [['#week', 'Past Weeks'], ['#activity', 'Activity'], pre ? null : keep, ['#rules', 'League Rules'], ['#history', 'League History'],
+        b.money && tabs.indexOf('money') < 0 ? ['#money', 'Money'] : null, pre ? null : board, ['#install', 'Add the App to Your Phone']]).filter(Boolean);
+    return APP.title('League', s.league.name) + menu(items) +
       // (a league on ESPN has no Sign In prompts: the commissioner signs in here)
       (APP.onEspn() ? '<p class="sub" style="margin-top:14px"><a class="link" href="#login">Commissioner Sign In</a></p>' : '');
   };
 
   // ---- More
   APP.views.more = () => {
-    const b = APP.state.boot, s = APP.settings(), espn = APP.onEspn(), me = APP.state.me || {}, u = me.unread || {};
+    const b = APP.state.boot, s = APP.settings(), espn = APP.onEspn(), me = APP.state.me || {}, u = me.unread || {}, pre = draftTime(b);
     const n = (u.board || 0) + (u.dms || 0);
-    const items = [['#week', 'Past Weeks'], espn ? null : ['#messages', 'Messages', n], espn ? null : ['#trades', 'Trades'],
-      s.keepers.max ? ['#keepers', 'Keepers'] : null, ['#activity', 'Activity'], b.money ? ['#money', 'Money'] : null, ['#history', 'League History'], ['#rules', 'League Rules'],
-      ['#draft', b.draft && b.draft.status === 'live' ? 'Draft (Live Now)' : 'Draft'], ['#settings', 'My Settings'], ['#install', 'Put the App on Your Phone'], APP.isCommish() ? ['#commish', 'Commissioner Tools'] : null].filter(Boolean);
-    return APP.title('More') + '<div class="card list">' + items.map(i => '<a class="item two" href="' + i[0] + '"><div class="tn">' + esc(i[1]) + (i[2] ? '<span class="dot">' + i[2] + '</span>' : '') + '</div>' + APP.icon('chev', 'go') + '</a>').join('') + '</div>' +
+    const draft = ['#draft', b.draft && b.draft.status === 'live' ? 'Draft (Live Now)' : 'Draft'], keep = s.keepers.max ? ['#keepers', 'Keepers'] : null;
+    // (an edition can give managers a way to send the commissioner a question, a problem, or an idea)
+    const ask = (APP.C.product || {}).feedback && !APP.isCommish() && !espn ? ['#feedback', 'Questions, Problems, & Feature Requests'] : null;
+    const items = [b.bracket && !pre ? ['#playoffs', 'Playoff Bracket', 0, '#more|More'] : null].concat(pre ? [draft, keep] : [],
+      [['#week', 'Past Weeks'], espn ? null : ['#messages', 'Messages', n], ['#activity', 'Activity'], espn ? null : ['#trades', 'Trades'], pre ? null : keep, b.money ? ['#money', 'Money'] : null,
+        ['#rules', 'League Rules'], ['#history', 'League History'], pre ? null : draft, ['#settings', 'My Settings'], ['#install', 'Put the App on Your Phone'], ask,
+        APP.isCommish() ? ['#commish', 'Commissioner Tools'] : null]).filter(Boolean);
+    return APP.title('More') + menu(items) +
       '<p class="sub" style="margin-top:12px">Signed in as ' + esc(me.name || '') + '. <button class="link" data-act="signOut">Sign Out</button></p>';
+  };
+
+  // ---- Questions, Problems, & Feature Requests (an edition that turns it on): a manager writes to the commissioner,
+  // and it arrives as a direct message (so the commissioner can answer there, and hears about it the way they chose)
+  const ASK = [['question', 'Question'], ['problem', 'Problem'], ['idea', 'Feature Request']];
+  APP.views.feedback = () => {
+    const f = st.ask || (st.ask = { kind: 'question' });
+    return APP.title('Questions, Problems, & Feature Requests', 'Goes to the commissioner') +
+      '<form class="card form" data-form="askSend"><div class="field"><span>What is it?</span><div class="seg" role="group" aria-label="What is it?">' +
+      ASK.map(k => '<button type="button" data-act="askKind" data-v="' + k[0] + '" aria-pressed="' + (f.kind === k[0]) + '">' + k[1] + '</button>').join('') + '</div></div>' +
+      '<label class="field"><span>' + esc({ question: 'Your question', problem: 'What happened (and on which page)', idea: 'Your idea' }[f.kind]) + '</span><textarea class="input" name="text" rows="5" maxlength="1500" required></textarea></label>' +
+      '<button class="btn gold block" type="submit">Send to the Commissioner</button></form>' +
+      '<p class="sub">The commissioner gets it as a direct message, and their answer shows up in your Messages.</p>';
+  };
+  APP.actions.askKind = (el) => { (st.ask = st.ask || {}).kind = el.getAttribute('data-v'); APP.render(); };
+  APP.forms.askSend = (f) => {
+    const kind = ASK.filter(k => k[0] === (st.ask || {}).kind)[0] || ASK[0], text = String(f.text.value || '').trim();
+    if (!text) return APP.toast('Type your message first.');
+    return APP.run(f.querySelector('button[type=submit]'), 'post', { to: 'c', text: kind[1] + ': ' + text }, 'Sent to the commissioner.').then(() => { f.reset(); APP.go('#messages/dm/c'); }).catch(() => {});
   };
 })();

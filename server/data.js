@@ -46,7 +46,13 @@
     const name = 'nfl_' + season, saved = ST.get(name);
     if (saved && !force && Date.now() - saved.at < U.DAY) return saved;
     let d;
-    try { d = D.fetch(FANTASY + season + '?view=proTeamSchedules_wl'); } catch (e) { if (saved) return saved; throw e; }
+    try { d = D.fetch(FANTASY + season + '?view=proTeamSchedules_wl'); }
+    catch (e) {
+      if (saved) return saved;
+      // (a season ESPN doesn't have yet, like next season in the spring: no games for now, and another look in 6 hours)
+      if (/answered 404/.test(e.message)) { const none = { at: Date.now() - U.DAY + 6 * U.HOUR, weeks: {}, byes: {}, notYet: true }; ST.put(name, none); return none; }
+      throw e;
+    }
     const out = { at: Date.now(), weeks: {}, byes: {} };
     ((d.settings || {}).proTeams || []).forEach(t => {
       const me = D.PRO[t.id]; if (!me || me === 'FA') return;
@@ -111,7 +117,13 @@
     if (saved && !force && Date.now() - saved.at < U.DAY) return saved;
     let list;
     try { list = filtered(FANTASY + season + '/players?view=players_wl', { filterActive: { value: true } }); }
-    catch (e) { if (saved) return saved; list = D.sleeperUniverse(); }
+    catch (e) {
+      if (saved) return saved;
+      // (a season ESPN doesn't have yet: last season's players, kept for now)
+      const prev = /answered 404/.test(e.message) && ST.get('players_' + (season - 1));
+      if (prev) return prev;
+      list = D.sleeperUniverse();
+    }
     const out = { at: Date.now(), p: {} };
     (list || []).forEach(x => {
       const pos = LH.settings.POS_ESPN[x.defaultPositionId];
@@ -119,6 +131,23 @@
       out.p[x.id] = [x.fullName, pos, D.PRO[x.proTeamId] || 'FA', U.round((x.ownership || {}).percentOwned || 0, 1)];
     });
     if (Object.keys(out.p).length < 500 && saved) return saved;
+    ST.put(name, out);
+    return out;
+  };
+  // ---- ESPN's draft rankings for a season: { at, r: { id: [pprRank, standardRank] } }, refreshed daily (the top 600;
+  // an empty list when ESPN doesn't have them yet, and the draft goes by who's most rostered instead)
+  D.draftRanks = (season, force) => {
+    const name = 'ranks_' + season, saved = ST.get(name);
+    if (saved && !force && Date.now() - saved.at < U.DAY) return saved;
+    const out = { at: Date.now(), r: {} };
+    try {
+      const d = filtered(FANTASY + season + '/segments/0/leaguedefaults/3?view=kona_player_info', { players: { limit: 600, sortDraftRanks: { sortPriority: 100, sortAsc: true, value: 'PPR' } } });
+      ((d && d.players) || []).forEach(x => {
+        const p = x.player || {}, r = p.draftRanksByRankType || {}, ppr = (r.PPR || {}).rank, std = (r.STANDARD || {}).rank;
+        if (p.id && (ppr || std)) out.r[p.id] = [Number(ppr) || 0, Number(std) || 0];
+      });
+    } catch (e) { if (saved) return saved; }
+    if (!Object.keys(out.r).length && saved) return saved;
     ST.put(name, out);
     return out;
   };
@@ -189,8 +218,11 @@
     const out = {}, list = U.uniq((ids || []).map(Number).filter(Boolean));
     for (let i = 0; i < list.length; i += 200) {
       const chunk = list.slice(i, i + 200);
-      const d = filtered(FANTASY + season + '/players?view=kona_player_info&scoringPeriodId=' + week, {
-        filterIds: { value: chunk }, filterStatsForSourceIds: { value: [0, 1] }, filterStatsForSplitTypeIds: { value: [1] }, filterStatsForScoringPeriodIds: { value: [Number(week)] } });
+      let d;
+      // (a season ESPN doesn't have yet, like next season in the spring: no stats, so names come from the player list)
+      try { d = filtered(FANTASY + season + '/players?view=kona_player_info&scoringPeriodId=' + week, {
+        filterIds: { value: chunk }, filterStatsForSourceIds: { value: [0, 1] }, filterStatsForSplitTypeIds: { value: [1] }, filterStatsForScoringPeriodIds: { value: [Number(week)] } }); }
+      catch (e) { if (/answered 404/.test(e.message)) break; throw e; }
       (d || []).forEach(x => {
         let a = null, p = null;
         (x.stats || []).forEach(s => {

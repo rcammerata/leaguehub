@@ -1,6 +1,6 @@
-/* League Hub app, built 2026-12-12 15:05 */
+/* League Hub app, built 2026-12-12 23:45 */
 ;
-window.LH_CONFIG = {"api":"","product":{"id":"leaguehub","name":"League Hub","shortName":"League Hub","color":"#2f81f7","logo":{"type":"preset","value":"football","color":"#2f81f7"},"marks":{},"defaults":{"brand.color":"#2f81f7","brand.logo":{"type":"preset","value":"football","color":"#2f81f7"}},"appUrl":"","docsUrl":"https://github.com/rcammerata/leaguehub/blob/main/docs/setup.md","history":[],"publicTabs":null,"espnTrial":false,"txRule":null,"iconUrl":"https://raw.githubusercontent.com/rcammerata/leaguehub/main/docs/images/icon-192.png","oneTime":[],"selfHost":true},"version":"2026-12-12 15:05","demo":true};
+window.LH_CONFIG = {"api":"","product":{"id":"leaguehub","name":"League Hub","shortName":"League Hub","color":"#2f81f7","logo":{"type":"preset","value":"football","color":"#2f81f7"},"marks":{},"defaults":{"brand.color":"#2f81f7","brand.logo":{"type":"preset","value":"football","color":"#2f81f7"}},"appUrl":"","docsUrl":"https://github.com/rcammerata/leaguehub/blob/main/docs/setup.md","history":[],"publicTabs":null,"espnTrial":false,"txRule":null,"feedback":false,"iconUrl":"https://raw.githubusercontent.com/rcammerata/leaguehub/main/docs/images/icon-192.png","oneTime":[],"selfHost":true},"version":"2026-12-12 23:45","demo":true};
 ;
 /*
  * League engine, part 1: shared helpers.
@@ -490,7 +490,7 @@ window.LH_CONFIG = {"api":"","product":{"id":"leaguehub","name":"League Hub","sh
     { id: 'money', title: 'Money', help: 'Fees, prizes, and payment options', fields: [
       { key: 'money.enabled', label: 'Track money', type: 'toggle', dflt: false },
       { key: 'money.entry', label: 'Entry fee', type: 'money', dflt: 0, when: 'money.enabled=true' },
-      { key: 'money.keeperFees', label: 'Keeper fee by last year’s round', type: 'fees', dflt: [], when: 'money.enabled=true', help: 'Round 1 first. A player kept last year counts as round 1.' },
+      { key: 'money.keeperFees', label: 'Keeper fee by last year’s round', type: 'fees', dflt: [], when: 'money.enabled=true', help: 'A player kept last year counts as round 1.' },
       { key: 'money.freeMoves', label: 'Free pickups per team', type: 'number', min: 0, max: 100, dflt: 0, when: 'money.enabled=true' },
       { key: 'money.moveFee', label: 'Fee per pickup after that', type: 'money', dflt: 0, when: 'money.enabled=true' },
       { key: 'money.showFees', label: 'Show each pickup’s fee on Activity', type: 'toggle', dflt: false, when: 'money.enabled=true', help: 'In parentheses after the team’s name.' },
@@ -527,7 +527,7 @@ window.LH_CONFIG = {"api":"","product":{"id":"leaguehub","name":"League Hub","sh
   const HIDDEN = {
     data: { source: 'espn', espnLeagueId: '', mirror: false },
     schedule: { weeks: null },           // { "1": [["t1","t2"], …], … } once made
-    playoffs: { startWeek: null },       // worked out from regular season weeks unless set
+    playoffs: { startWeek: null },       // always the week after the regular season (worked out, not set)
     version: 1
   };
 
@@ -546,7 +546,8 @@ window.LH_CONFIG = {"api":"","product":{"id":"leaguehub","name":"League Hub","sh
     const out = U.defaults(U.clone(s || {}), S.defaults());
     if (s) Object.keys(S.FIELD).forEach(k => { const f = S.FIELD[k]; if (WHOLE[f.type]) { const v = U.deepGet(s, k); if (v != null) U.deepSet(out, k, U.clone(v)); } });
     if (out.scoring.preset !== 'custom' && LH.scoring.PRESETS[out.scoring.preset]) out.scoring.items = U.clone(LH.scoring.PRESETS[out.scoring.preset]);
-    if (!out.playoffs.startWeek) out.playoffs.startWeek = out.schedule.startWeek + out.schedule.regularWeeks;
+    // (worked out every time, so a longer or shorter regular season, or a later first week, moves the playoffs too)
+    out.playoffs.startWeek = out.schedule.startWeek + out.schedule.regularWeeks;
     return out;
   };
 
@@ -1800,7 +1801,7 @@ window.LH_CONFIG = {"api":"","product":{"id":"leaguehub","name":"League Hub","sh
       const times = Object.keys(nfl.weeks[w]).map(t => nfl.weeks[w][t].at).filter(Boolean);
       if (!times.length) return;
       const first = Math.min.apply(null, times), last = Math.max.apply(null, times);
-      out[w] = { first, last, rollover: U.nextEt(last + GAME, s.league.rolloverDay, s.league.rolloverHour),
+      out[w] = { first, last, end: last + GAME, rollover: U.nextEt(last + GAME, s.league.rolloverDay, s.league.rolloverHour),
         hold: s.display.holdLastWeek ? U.nextEt(last + GAME, s.display.holdDay, s.display.holdHour) : 0 };
     });
     return out;
@@ -2157,6 +2158,8 @@ window.LH_CONFIG = {"api":"","product":{"id":"leaguehub","name":"League Hub","sh
   // ---- Talking to the league
   const offline = () => new Error('Couldn’t reach the league. Check your internet connection and try again.');
   APP.send = (req) => {
+    // (a live demo answers from the league's own server code, running in the page: tools/live-demos.js)
+    if (window.LH_ENGINE) return window.LH_ENGINE.send(req);
     if (APP.demo) return APP.demoAnswer(req);
     if (APP.selfHosted) return new Promise((resolve, reject) => google.script.run.withSuccessHandler(t => { try { resolve(JSON.parse(t)); } catch (e) { reject(offline()); } }).withFailureHandler(() => reject(offline())).lhApi(JSON.stringify(req)));
     // A phone often drops the first request after the app comes back on screen (or while it offers to save a
@@ -2170,8 +2173,11 @@ window.LH_CONFIG = {"api":"","product":{"id":"leaguehub","name":"League Hub","sh
   const RETRY = { login: 1, me: 1, boot: 1, invitedTeam: 1, setupCheck: 1 };
   APP.api = (a, body) => {
     if (!APP.apiUrl()) return Promise.reject(new Error('This app isn’t connected to a league yet.'));
-    return APP.send(Object.assign({ a, t: APP.state.token }, APP.boardKey() ? { k: APP.boardKey() } : {}, body || {}))
-      .then(r => { if (!r.ok) { if (/sign in again/.test(r.error || '')) APP.signedOut(); throw new Error(r.error || 'Something went wrong.'); } return r; });
+    // (an answer to a request made with an earlier sign-in, like one still on its way when someone signed out and back
+    // in, never signs out the sign-in that's here now)
+    const t = APP.state.token;
+    return APP.send(Object.assign({ a, t }, APP.boardKey() ? { k: APP.boardKey() } : {}, body || {}))
+      .then(r => { if (!r.ok) { if (/sign in again/.test(r.error || '') && APP.state.token === t) APP.signedOut(); throw new Error(r.error || 'Something went wrong.'); } return r; });
   };
   // The league snapshot: fetch, with a JSONP fallback for browsers that block the normal request
   const jsonp = (url) => new Promise((resolve, reject) => {
@@ -2318,8 +2324,10 @@ window.LH_CONFIG = {"api":"","product":{"id":"leaguehub","name":"League Hub","sh
   const TABS = [['home', 'This Week', 'week'], ['team', 'My Team', 'team'], ['players', 'Players', 'players'], ['standings', 'Standings', 'standings'], ['more', 'More', 'more']];
   const DESK = [['home', 'This Week'], ['team', 'My Team'], ['players', 'Players'], ['standings', 'Standings'], ['messages', 'Messages'], ['more', 'More']];
   const OPEN = { login: 1, join: 1, forgot: 1, setup: 1, connect: 1, install: 1, board: 1 };
-  APP.MORE = ['more', 'week', 'wm', 'trades', 'draft', 'activity', 'money', 'settings', 'commish', 'install', 'history', 'rules', 'keepers', 'league'];
-  const SECTION = { m: 'home', teamview: 'standings', points: 'standings', playoffs: 'standings', claims: 'team' };
+  // (the pages a tab opens: going to one starts the back links over)
+  const TOPS = { home: 1, team: 1, players: 1, standings: 1, more: 1, messages: 1, league: 1, money: 1 };
+  APP.MORE = ['more', 'week', 'wm', 'trades', 'draft', 'activity', 'money', 'settings', 'commish', 'install', 'history', 'rules', 'keepers', 'league', 'playoffs', 'feedback'];
+  const SECTION = { m: 'home', teamview: 'standings', points: 'standings', claims: 'team' };
   // The public page: anyone not signed in sees these pages (when the league's public page is on), with their own tabs
   // and a Sign In prompt. An edition can give them its own tabs (publicTabs in its products file).
   const PUBLIC = { home: 1, m: 1, week: 1, wm: 1, standings: 1, points: 1, playoffs: 1, teamview: 1, money: 1, history: 1, rules: 1, activity: 1, league: 1, keepers: 1 };
@@ -2336,12 +2344,16 @@ window.LH_CONFIG = {"api":"","product":{"id":"leaguehub","name":"League Hub","sh
     if (tabs.indexOf(name) > -1) return name;
     return { m: 'home', teamview: 'standings', playoffs: 'standings', points: 'standings', week: 'league', wm: 'league', keepers: 'league', money: 'league', history: 'league', rules: 'league', activity: 'league', install: 'league' }[name] || name;
   };
-  // A back link at the top of each page opened from More (or, for visitors, League). A page opened from a button on
-  // My Team (Add a Player, Trades) goes back to My Team instead, for as long as you stay on it.
+  // A back link at the top of each page opened from More (or, for visitors, League). A page opened by a link that says
+  // where it came from (data-from="#team|My Team": Add a Player and Trades from My Team, a matchup from the playoff
+  // bracket, the bracket from This Week) goes back there instead, in place of the page's own back link. Each page
+  // remembers its own, so the bracket still goes back to This Week after a matchup opened from it; a tab at the bottom
+  // (or across the top) starts over.
+  const fromFor = (r) => (APP.state.froms || {})[r.name] || null;
   const backFor = (r, html) => {
+    const from = fromFor(r);
+    if (from) return APP.back(from.href, from.label);
     if (/^<a class="back"/.test(html)) return '';
-    const from = APP.state.from;
-    if (from && from.page === r.name) return APP.back(from.href, from.label);
     if (APP.visitor()) return r.name !== 'league' && visitorSection(r.name) === 'league' && APP.visitorTabs().every(t => t[0] !== r.name) ? APP.back('#league', 'League') : '';
     if (!APP.state.token) return '';
     return r.name !== 'more' && (APP.MORE.indexOf(r.name) > -1 || r.name === 'messages') && !(r.name === 'trades' && r.args[0]) ? APP.back('#more', 'More') : '';
@@ -2352,7 +2364,7 @@ window.LH_CONFIG = {"api":"","product":{"id":"leaguehub","name":"League Hub","sh
   let lastPage = APP.route().name;
   window.addEventListener('hashchange', () => {
     APP.closeDialog && APP.closeDialog(); APP.closeCard && APP.closeCard();
-    if (APP.state.from && APP.route().name !== APP.state.from.page) APP.state.from = null;
+    { const name = APP.route().name; if (TOPS[name] && APP.state.fromJust !== name) APP.state.froms = {}; APP.state.fromJust = null; }
     APP.render();
     // (the TV board's own link opened while the app is already open: load the league again with its key)
     if (APP.boardKey() && APP.state.boot && APP.state.boot.private) APP.refresh(true);
@@ -2364,15 +2376,93 @@ window.LH_CONFIG = {"api":"","product":{"id":"leaguehub","name":"League Hub","sh
   APP.after = [];
   APP.onScreen = (fn) => { APP.after.push(fn); };
 
+  // ---- Typing is never lost
+  // Pages redraw themselves: scores and the draft as they change, and everything when the app checks with the league
+  // (every few minutes, and when it comes back on screen). Whatever someone has changed in a form and not saved stays
+  // as they left it: each box or choice they change is marked, and a redraw of the same page puts it back. The box
+  // being typed in isn't replaced at all (the page is rebuilt around it), so its cursor, and a phone's keyboard, stay
+  // put. A save that works clears the marks (APP.saved), and so does leaving the page. A form whose words are kept by
+  // the page itself (a search, data-live) isn't marked.
+  const here = () => location.hash || '#';
+  const appEl = () => document.getElementById('app');
+  const tracked = (el) => !!(el && el.name && el.form && el.form.hasAttribute('data-form') && !el.form.hasAttribute('data-live') && !/^(hidden|submit|button|file|image|reset)$/.test(el.type) && appEl() && appEl().contains(el));
+  const mark = (e) => { const el = e.target; if (!tracked(el)) return; el.setAttribute('data-touched', ''); el.form.setAttribute('data-dirty', here()); };
+  document.addEventListener('input', mark, true);
+  document.addEventListener('change', mark, true);
+  APP.saved = (f) => { if (!f || !f.querySelectorAll) return; f.removeAttribute('data-dirty'); f.querySelectorAll('[data-touched]').forEach(x => x.removeAttribute('data-touched')); };
+  document.addEventListener('reset', (e) => { if (e.target && e.target.tagName === 'FORM') APP.saved(e.target); }, true);
+  // which form (by its name, and its section or team, then its place on the page) and which box in it
+  const sub = (f) => f.getAttribute('data-sec') || f.getAttribute('data-team') || '';
+  const formsNamed = (root, id) => [].filter.call(root.querySelectorAll('form[data-form]'), f => f.getAttribute('data-form') === id[0] && sub(f) === id[1]);
+  const formId = (root, f) => { const id = [f.getAttribute('data-form'), sub(f)]; return id.concat(formsNamed(root, id).indexOf(f)); };
+  const findForm = (root, id) => formsNamed(root, id)[id[2]] || null;
+  const boxes = (f, name) => [].filter.call(f.elements, x => x.name === name && x.type !== 'radio');
+  const fieldId = (f, el) => el.type === 'radio' ? ['r', el.name, el.value] : ['v', el.name, boxes(f, el.name).indexOf(el)];
+  const findField = (f, id) => id[0] === 'r' ? [].filter.call(f.elements, x => x.type === 'radio' && x.name === id[1] && x.value === id[2])[0] : boxes(f, id[1])[id[2]];
+  const keepEdits = (root) => [].filter.call(root.querySelectorAll('form[data-dirty]'), f => f.getAttribute('data-dirty') === here())
+    .map(f => ({ id: formId(root, f), fields: [].map.call(f.querySelectorAll('[data-touched]'), el => ({ id: fieldId(f, el), v: el.value, c: el.checked })) }));
+  const putEdits = (root, kept, skip) => kept.forEach(k => {
+    const f = findForm(root, k.id); if (!f) return;
+    f.setAttribute('data-dirty', here());
+    k.fields.forEach(x => {
+      const el = findField(f, x.id); if (!el) return;
+      el.setAttribute('data-touched', '');
+      if (el === skip) return;
+      if (el.type === 'checkbox' || el.type === 'radio') el.checked = x.c; else if (el.value !== x.v) el.value = x.v;
+    });
+    // (a page can show or hide parts of the form by what's chosen: see commish.js)
+    f.dispatchEvent(new CustomEvent('lh-restored', { bubbles: true }));
+  });
+  // The same element in the new page: by its id, its form, or its name, else by its place among elements like it
+  const twin = (kids, old) => {
+    const same = kids.filter(k => k.tagName === old.tagName), sibs = [].filter.call(old.parentNode.children, k => k.tagName === old.tagName);
+    if (old.id) return same.filter(k => k.id === old.id)[0];
+    if (old.hasAttribute('data-form')) return same.filter(k => k.getAttribute('data-form') === old.getAttribute('data-form') && sub(k) === sub(old))[0];
+    if (old.name) return same.filter(k => k.name === old.name)[sibs.filter(k => k.name === old.name).indexOf(old)];
+    const like = sibs.filter(k => k.className === old.className), theirs = same.filter(k => k.className === old.className);
+    if (theirs.length === like.length) return theirs[like.indexOf(old)];
+    return same.length === sibs.length ? same[sibs.indexOf(old)] : null;
+  };
+  // Put the new page in place around the box being typed in: everything else is new, the box (and the elements it sits
+  // in) never leave the page. False when the new page doesn't have that box (then the whole page is replaced).
+  const around = (root, html, keep) => {
+    const fresh = document.createElement('div'); fresh.innerHTML = html;
+    const chain = []; for (let n = keep; n && n !== root; n = n.parentNode) chain.unshift(n);
+    if (!chain.length || chain[0].parentNode !== root) return false;
+    const pairs = []; let np = fresh;
+    for (let i = 0; i < chain.length; i++) { const nc = twin([].slice.call(np.children), chain[i]); if (!nc) return false; pairs.push([i ? chain[i - 1] : root, np, chain[i], nc]); np = nc; }
+    pairs.forEach(p => {
+      const op = p[0], nP = p[1], oc = p[2], nc = p[3];
+      if (op !== root) {
+        [].slice.call(op.attributes).forEach(a => { if (!nP.hasAttribute(a.name)) op.removeAttribute(a.name); });
+        [].slice.call(nP.attributes).forEach(a => { if (op.getAttribute(a.name) !== a.value) op.setAttribute(a.name, a.value); });
+      }
+      const kids = [].slice.call(nP.childNodes), at = kids.indexOf(nc);
+      [].slice.call(op.childNodes).forEach(k => { if (k !== oc) op.removeChild(k); });
+      kids.slice(0, at).forEach(k => op.insertBefore(k, oc));
+      kids.slice(at + 1).forEach(k => op.appendChild(k));
+    });
+    return true;
+  };
+  let shownAt = null;
+
   APP.render = () => {
     const b = APP.state.boot, r = APP.route();
     APP.applyLook();
     const el = document.getElementById('app');
-    // what's being typed survives a redraw (a pick arriving while someone searches, a score update…)
-    const typing = (() => { const a = document.activeElement; if (!a || !/^(INPUT|TEXTAREA)$/.test(a.tagName) || !a.name || /checkbox|radio/.test(a.type)) return null; const f = a.form && a.form.getAttribute('data-form'); return { f, name: a.name, value: a.value, s: a.selectionStart, e: a.selectionEnd }; })();
+    // what's being typed survives a redraw (a pick arriving while someone searches, a score update…): see above
     const show = (html, tab) => {
-      APP.after = APP.after || []; el.innerHTML = APP.frame(html, tab); const list = APP.after; APP.after = []; list.forEach(f => { try { f(); } catch (e) { console.error(e); } }); if (APP.fitAll) APP.fitAll();
-      if (typing) { const box = el.querySelector((typing.f ? 'form[data-form="' + typing.f + '"] ' : '') + '[name="' + typing.name + '"]'); if (box) { box.value = typing.value; try { box.focus({ preventScroll: true }); box.setSelectionRange(typing.s, typing.e); } catch (e) {} } }
+      APP.after = APP.after || [];
+      const page = APP.frame(html, tab), samePage = shownAt === here(), kept = samePage ? keepEdits(el) : [];
+      const a = document.activeElement, keep = samePage && a && a !== document.body && el.contains(a) && /^(INPUT|TEXTAREA|SELECT)$/.test(a.tagName) ? a : null;
+      const where = keep && keep.form && keep.form.hasAttribute('data-form') && keep.name ? { form: formId(el, keep.form), field: fieldId(keep.form, keep), v: keep.value, s: keep.selectionStart, e: keep.selectionEnd } : null;
+      const stayed = !!keep && around(el, page, keep);
+      if (!stayed) el.innerHTML = page;
+      shownAt = here();
+      putEdits(el, kept, stayed ? keep : null);
+      // (the page changed too much to keep the box itself: the same box in the new page gets the words and the cursor)
+      if (!stayed && where) { const f = findForm(el, where.form), box = f && findField(f, where.field); if (box) { if (box.value !== where.v && box.type !== 'checkbox' && box.type !== 'radio') box.value = where.v; try { box.focus({ preventScroll: true }); if (where.s != null) box.setSelectionRange(where.s, where.e); } catch (e) {} } }
+      const list = APP.after; APP.after = []; list.forEach(f => { try { f(); } catch (e) { console.error(e); } }); if (APP.fitAll) APP.fitAll();
     };
     const qsSetup = APP.param('setup');
     if (qsSetup && r.name !== 'setup') { location.hash = '#setup/' + qsSetup; return; }
@@ -2385,7 +2475,7 @@ window.LH_CONFIG = {"api":"","product":{"id":"leaguehub","name":"League Hub","sh
       if (b && b.private && !APP.state.token) APP.state.afterLogin = location.hash;
       el.innerHTML = b && b.private ? '<div class="tv"><div class="tv-shut"><h1>' + U.esc(U.deepGet(b, 'settings.league.name') || 'The League') + '</h1><p>This league’s page is only for its members. Open the TV Board Link from the commissioner’s draft room, or sign in on this screen.</p><a class="btn gold" href="#login">Sign In</a></div></div>'
         : b ? APP.views.board() : '<div class="tv"><div class="loading"><span class="spin"></span>Loading the league…</div></div>';
-      if (APP.fitAll) APP.fitAll(); return;
+      shownAt = null; if (APP.fitAll) APP.fitAll(); return;
     }
     document.body.classList.remove('tv-on');
     if (!b && !OPEN[r.name]) return show(APP.state.err ? '<div class="err">' + U.esc(APP.state.err) + '</div><button class="btn gold" data-act="reload">Try Again</button>' : '<div class="loading"><span class="spin"></span>Loading the league…</div>');
@@ -2405,7 +2495,7 @@ window.LH_CONFIG = {"api":"","product":{"id":"leaguehub","name":"League Hub","sh
     let html;
     APP.state.title = ''; APP.state.pastWk = 0;
     APP.state.cta = APP.visitor() && !!PUBLIC[r.name] && !APP.onEspn();
-    try { html = view.apply(null, r.args); html = backFor(r, html) + html; } catch (e) { console.error(e); html = '<div class="err">This page had a problem: ' + U.esc(e.message) + '</div>'; }
+    try { html = view.apply(null, r.args); if (fromFor(r)) html = html.replace(/^<a class="back"[^>]*>[\s\S]*?<\/a>/, ''); html = backFor(r, html) + html; } catch (e) { console.error(e); html = '<div class="err">This page had a problem: ' + U.esc(e.message) + '</div>'; }
     // (a page that starts with a back link instead, like a matchup or a team: the Sign In goes beside that link)
     if (APP.state.cta) { const m = /^<a class="back"[^>]*>[\s\S]*?<\/a>/.exec(html); if (m) html = '<div class="backrow">' + m[0] + ctaHtml() + '</div>' + html.slice(m[0].length); }
     APP.state.cta = false;
@@ -2421,16 +2511,18 @@ window.LH_CONFIG = {"api":"","product":{"id":"leaguehub","name":"League Hub","sh
     const signed = !!(APP.state.token && b && !b.setup && !b.private), visitor = !signed && APP.visitor(), VT = visitor ? APP.visitorTabs() : null;
     const n = signed && !(s && s.league.mode === 'espn') ? unreadCount() : 0;
     const wk = b && b.week, draftLive = b && b.draft && b.draft.status === 'live';
-    // (a league with its public page off shows only its name until someone signs in, so no week either)
-    const title = !b || b.setup || b.private ? '' : draftLive ? 'Draft' : wk && wk.shown ? 'Week ' + wk.shown : 'Offseason';
+    // (a league with its public page off shows only its name until someone signs in, so no week either; before the
+    // draft it's the preseason, and This Week is called Preseason too)
+    const title = !b || b.setup || b.private ? '' : draftLive ? 'Draft' : b.preseason ? 'Preseason' : wk && wk.shown ? 'Week ' + wk.shown : wk && wk.current === null && Object.keys(b.results || {}).length ? 'Season Over' : 'Offseason';
+    const nameOf = (t) => t[0] === 'home' && b && b.preseason ? 'Preseason' : t[1];
     const updated = b && b.at && !b.private ? 'Updated ' + APP.ago(b.at) : '';
     const cur = (t) => tab === t ? ' aria-current="page"' : '';
-    const desk = signed ? '<nav class="desk-nav" aria-label="Pages">' + DESK.map(t => '<a href="#' + t[0] + '"' + cur(t[0]) + '>' + t[1] + (t[0] === 'messages' ? dot(n) : '') + '</a>').join('') + '</nav>'
-      : visitor ? '<nav class="desk-nav" aria-label="Pages">' + VT.map(t => '<a href="#' + t[0] + '"' + cur(t[0]) + '>' + t[1] + '</a>').join('') + '</nav>' : '';
-    const bar = visitor ? '<nav class="tabbar" aria-label="Pages">' + VT.map(t => '<a href="#' + t[0] + '"' + (tab === t[0] ? ' aria-current="page"' : '') + '>' + APP.icon(t[2]) + t[1] + '</a>').join('') + '</nav>'
-      : signed ? '<nav class="tabbar" aria-label="Pages">' + TABS.map(t => '<a href="#' + t[0] + '"' + (tab === t[0] || (t[0] === 'more' && tab === 'messages') ? ' aria-current="page"' : '') + '>' + APP.icon(t[2]) + t[1] + (t[0] === 'more' ? dot(n) : '') + '</a>').join('') + '</nav>' : '';
+    const desk = signed ? '<nav class="desk-nav" aria-label="Pages">' + DESK.map(t => '<a href="#' + t[0] + '"' + cur(t[0]) + '>' + nameOf(t) + (t[0] === 'messages' ? dot(n) : '') + '</a>').join('') + '</nav>'
+      : visitor ? '<nav class="desk-nav" aria-label="Pages">' + VT.map(t => '<a href="#' + t[0] + '"' + cur(t[0]) + '>' + nameOf(t) + '</a>').join('') + '</nav>' : '';
+    const bar = visitor ? '<nav class="tabbar" aria-label="Pages">' + VT.map(t => '<a href="#' + t[0] + '"' + (tab === t[0] ? ' aria-current="page"' : '') + '>' + APP.icon(t[2]) + nameOf(t) + '</a>').join('') + '</nav>'
+      : signed ? '<nav class="tabbar" aria-label="Pages">' + TABS.map(t => '<a href="#' + t[0] + '"' + (tab === t[0] || (t[0] === 'more' && tab === 'messages') ? ' aria-current="page"' : '') + '>' + APP.icon(t[2]) + nameOf(t) + (t[0] === 'more' ? dot(n) : '') + '</a>').join('') + '</nav>' : '';
     const bk = b && b.backup, boss = APP.isCommish();
-    const banner = APP.demo ? '<div class="banner"><p><span>A demo with a made-up league. Nothing you change is saved.</span>' + (P.docsUrl ? '<a href="' + U.esc(P.docsUrl) + '" target="_blank" rel="noopener">Set Up Your Own League</a>' : '') + '</p></div>'
+    const banner = APP.demo && APP.demoBar ? APP.demoBar() : APP.demo ? '<div class="banner"><p><span>A demo with a made-up league. Nothing you change is saved.</span>' + (P.docsUrl ? '<a href="' + U.esc(P.docsUrl) + '" target="_blank" rel="noopener">Set Up Your Own League</a>' : '') + '</p></div>'
       : APP.state.err && b ? '<div class="banner"><p><span>Couldn’t reach the league. Showing the scores from ' + U.esc(U.when(b.at)) + '.' + (boss && !APP.onEspn() ? ' If this lasts, you can run the league from your spreadsheet’s Backup Mode tab.' : '') + '</span><button type="button" data-act="reload">Try Again</button></p></div>'
       // the public page in Backup Mode, with the app still running (turned off, the Backup Mode note says it all)
       : visitor && bk && bk.on && bk.app && !APP.state.loginShown ? '<div class="banner bk"><p><span>Backup Mode: the commissioner is running the league from a spreadsheet for now, so moves are paused.</span></p></div>'
@@ -2481,7 +2573,7 @@ window.LH_CONFIG = {"api":"","product":{"id":"leaguehub","name":"League Hub","sh
     if (go) {
       e.preventDefault();
       const to = go.getAttribute('data-go'), from = go.getAttribute('data-from');
-      if (from) { const f = from.split('|'); APP.state.from = { page: to.replace(/^#/, '').split('/')[0], href: f[0], label: f[1] }; }
+      if (from) { const f = from.split('|'), page = to.replace(/^#/, '').split('/')[0]; (APP.state.froms = APP.state.froms || {})[page] = { href: f[0], label: f[1] }; APP.state.fromJust = page; }
       APP.go(to); return;
     }
     const act = e.target.closest('[data-act]');
@@ -2503,6 +2595,8 @@ window.LH_CONFIG = {"api":"","product":{"id":"leaguehub","name":"League Hub","sh
     if (a === 'boot') return ok(Object.assign({}, A.boot, { at: Date.now() }));
     if (a === 'login' || a === 'me') return ok({ token: 'demo', me: (A.me || {}).me });
     if (a === 'dm') return ok({ with: req.with, msgs: (D.dms || {})[req.with] || [] });
+    // (the demo's moves are the ones it was built with, all on one page)
+    if (a === 'activity') return ok({ page: 1, pages: 1, tx: (A.boot || {}).tx || [], players: {} });
     if (a === 'week') return (D.weeks || {})[req.week] ? ok(D.weeks[req.week]) : Promise.resolve({ ok: false, error: 'That week isn’t in this demo.' });
     if (a === 'players') {
       let list = D.players || [];
@@ -2519,7 +2613,7 @@ window.LH_CONFIG = {"api":"","product":{"id":"leaguehub","name":"League Hub","sh
 
   // ---- Start
   APP.start = () => {
-    if (APP.demo && !APP.state.token && !(window.LH_DEMO || {}).visitor) { APP.state.token = 'demo'; APP.state.me = ((window.LH_DEMO || {}).answers || {}).me ? window.LH_DEMO.answers.me.me : null; }
+    if (APP.demo && !window.LH_ENGINE && !APP.state.token && !(window.LH_DEMO || {}).visitor) { APP.state.token = 'demo'; APP.state.me = ((window.LH_DEMO || {}).answers || {}).me ? window.LH_DEMO.answers.me.me : null; }
     const saved = APP.load('boot');
     if (saved && saved.ok) { APP.state.boot = saved; APP.state.me = APP.load('me'); }
     APP.render();
@@ -2643,7 +2737,8 @@ window.LH_CONFIG = {"api":"","product":{"id":"leaguehub","name":"League Hub","sh
   // Runs a request with the button showing it's working; shows the result (or the plain error) and refreshes
   APP.run = (btn, a, body, ok) => {
     if (btn) { btn.disabled = true; btn.dataset.label = btn.innerHTML; btn.innerHTML = '<span class="spin"></span>'; }
-    return APP.api(a, body).then(r => { if (ok !== false) APP.toast(typeof ok === 'string' ? ok : (r.message || 'Done.')); return APP.refresh(true).then(() => r); })
+    // (a save that worked: the form's changes are saved, so the page can show what the league has now)
+    return APP.api(a, body).then(r => { if (btn && btn.form && APP.saved) APP.saved(btn.form); if (ok !== false) APP.toast(typeof ok === 'string' ? ok : (r.message || 'Done.')); return APP.refresh(true).then(() => r); })
       .catch(e => { APP.toast(e.message); throw e; })
       .finally(() => { if (btn && document.body.contains(btn)) { btn.disabled = false; btn.innerHTML = btn.dataset.label; } });
   };
@@ -2788,7 +2883,8 @@ window.LH_CONFIG = {"api":"","product":{"id":"leaguehub","name":"League Hub","sh
     const b = APP.state.boot, games = (b.nfl || {}).games || {};
     if (!tm || tm === 'FA') return null;
     const g = games[tm];
-    if (!g) return 'BYE';
+    // (no week on: the preseason, or after the season, there are no games, so nobody is "on a bye")
+    if (!g) return b.week && b.week.shown ? 'BYE' : null;
     // (a game the NFL hasn't given a time yet: its day, then TBD)
     return { o: (g.home ? 'vs ' : '@') + g.opp, t: g.tbd ? U.when(g.at).replace(/,?\s*\d{1,2}:\d\d\s*[AP]M$/, '') + ' TBD' : U.when(g.at), s: g.s, d: g.s === 'post' && !g.d ? 'Final' : g.d, sc: g.sc };
   };
@@ -2843,6 +2939,19 @@ window.LH_CONFIG = {"api":"","product":{"id":"leaguehub","name":"League Hub","sh
     return games.sort((x, y) => ((y.a === my || y.b === my) - (x.a === my || x.b === my)));
   };
   const KIND = { final: 'Championship', third: 'Third Place', bracket: 'Playoffs', consolation: 'Consolation' };
+  // The playoff round a week is in ("Quarterfinals", "Semifinals"; the last one is the league's own name for its title
+  // game, like "Super Bowl"), or '' for a regular season week
+  APP.champName = () => APP.settings().league.champLabel || 'Championship';
+  APP.roundName = (w) => {
+    const b = APP.state.realBoot || APP.state.boot, br = b && b.bracket, r = br && br.rounds.filter(x => x.weeks.indexOf(Number(w)) > -1)[0];
+    return r ? (r.name === 'Championship' ? APP.champName() : r.name) : '';
+  };
+  // "Matchups" with its note, and in the playoffs a Playoff Bracket button at the right, as tall as both lines
+  APP.matchupsHead = (playoff, from) => {
+    const b = APP.state.realBoot || APP.state.boot, head = APP.section('Matchups', 'Click matchup for further details');
+    if (!playoff || !(b && b.bracket)) return head;
+    return '<div class="sh-row">' + head + '<a class="btn sh-btn" href="#playoffs" data-go="#playoffs" data-from="' + esc(from) + '">' + APP.icon('playoffs') + 'Playoff Bracket</a></div>';
+  };
   const NBSP = ' ';
 
   const score = (id) => (APP.state.boot.scores || {})[id] || { actual: 0, proj: 0, starters: [], bench: [] };
@@ -2866,7 +2975,7 @@ window.LH_CONFIG = {"api":"","product":{"id":"leaguehub","name":"League Hub","sh
   APP.trend = (sc) => { const d = APP.trendOf(sc); return d >= 10 ? '<span class="trend up" title="' + APP.projPts(d) + ' above the starters’ projections">▲</span>' : d <= -10 ? '<span class="trend down" title="' + APP.projPts(-d) + ' below the starters’ projections">▼</span>' : ''; };
   const noteFor = (sc, r) => r === 'win' ? 'Win' : r === 'lose' ? 'Loss' : r === 'tie' ? 'Tie' : isDone(sc) ? 'Final' : 'Proj. ' + APP.projPts(sc.proj, sc.actual);
   const noteHtml = (sc, r) => esc(noteFor(sc, r)) + (/^(win|lose|tie)$/.test(r) || isDone(sc) ? '' : APP.trend(sc));
-  const gameLabel = (g) => g.kind && g.kind !== 'regular' ? (g.kind === 'bracket' && g.round ? g.round : KIND[g.kind] || g.round || '') : '';
+  const gameLabel = (g) => g.kind && g.kind !== 'regular' ? (g.kind === 'final' ? APP.champName() : g.kind === 'bracket' && g.round ? g.round : KIND[g.kind] || g.round || '') : '';
   const colorOf = (g) => COLORS[Math.max(0, ordered().indexOf(g)) % COLORS.length];
 
   // ---- This Week
@@ -2934,29 +3043,43 @@ window.LH_CONFIG = {"api":"","product":{"id":"leaguehub","name":"League Hub","sh
     APP.onScreen(APP.tickerStart);
     return APP.section('Top Scores', all ? 'Sorted by score' : 'Sorted by projection') + '<div class="card ticker" id="ticker"><div class="tk-track">' + copy(false) + copy(true) + '</div></div>';
   };
+  // After the league's last game: this season's champion (with second and third), the top three in total points, and
+  // the way to the bracket, the final standings, and League History. Before a season starts: last season's champion.
   const offseason = () => {
-    const b = APP.state.boot, br = b.bracket, h = (b.history || [])[0], d = b.draft || {};
-    const parts = [];
-    if (br && br.champion) parts.push('<div class="card empty"><p><b>' + esc(b.league.season) + ' Champion: ' + esc(APP.team(br.champion).name) + '</b></p>' + (APP.team(br.champion).manager ? '<p class="sub">' + esc(APP.team(br.champion).manager) + '</p>' : '') + '</div>');
+    const b = APP.state.boot, s = APP.settings(), br = b.bracket, h = (b.history || [])[0], d = b.draft || {};
+    const parts = [], over = b.week && b.week.current === null && Object.keys(b.results || {}).length;
+    if (over && br && br.champion) {
+      const label = s.league.champLabel || 'Championship', team = APP.team(br.champion);
+      const total = (id) => U.sum(Object.keys(b.results || {}), w => U.num((b.results[w] || {})[id]));
+      const place = (n, id, right) => id ? '<div class="place"><span class="p">' + n + '</span><span class="who so-who">' + APP.logo(id, 'xs') + '<span>' + esc(APP.team(id).name) + '</span></span><span class="amt">' + right + '</span></div>' : '';
+      parts.push('<div class="payouts so"><div class="card so-champ"><h3>' + esc(b.league.season + ' ' + label + ' Champion') + '</h3>' +
+        '<div class="so-team">' + APP.logo(br.champion) + '<div><b>' + esc(team.name) + '</b>' + (team.manager ? '<span class="sub">' + esc(team.manager) + '</span>' : '') + '</div></div>' +
+        place(2, br.runnerUp, '<span class="so-l">Runner-Up</span>') + place(3, br.third, '<span class="so-l">Third Place</span>') + '</div>' +
+        '<div class="card"><h3>Total Points</h3>' + b.teams.map(t => ({ id: t.id, v: total(t.id) })).sort((x, y) => y.v - x.v).slice(0, 3).map((x, i) => place(i + 1, x.id, APP.pts(x.v))).join('') + '</div></div>' +
+        '<div class="btns so-go"><a class="btn" href="#playoffs" data-go="#playoffs" data-from="#home|Season Over">Playoff Bracket</a><a class="btn" href="#standings">Final Standings</a><a class="btn" href="#history">League History</a></div>');
+    }
+    else if (br && br.champion) parts.push('<div class="card empty"><p><b>' + esc(b.league.season) + ' Champion: ' + esc(APP.team(br.champion).name) + '</b></p>' + (APP.team(br.champion).manager ? '<p class="sub">' + esc(APP.team(br.champion).manager) + '</p>' : '') + '</div>');
     else if (h && (h.champion || [])[0]) parts.push('<div class="card empty"><p><b>' + esc(h.season) + ' Champion: ' + esc(h.champion[0].manager || h.champion[0].team) + '</b></p>' + (h.champion[0].manager ? '<p class="sub">' + esc(h.champion[0].team) + '</p>' : '') + '</div>');
     if (d.when) parts.push('<div class="card empty"><p><b>Draft: ' + esc(U.when(d.when, { date: true })) + '</b></p><p class="sub"><a class="link" href="#draft">Go to the Draft</a></p></div>');
     if (!parts.length) parts.push('<div class="card empty"><p><b>No games this week.</b></p><p class="sub">Scores and matchups show up here when the season starts.</p></div>');
-    return '<div class="matches">' + parts.join('') + '</div>';
+    // (the season's end has its own layout: the two cards side by side on a computer, then the buttons)
+    return over && br && br.champion ? parts.join('') : '<div class="matches">' + parts.join('') + '</div>';
   };
   APP.views.home = () => {
     const b = APP.state.boot, wk = b.week, s = APP.settings();
+    // (from Start the Next Season until the draft is done, This Week is the Preseason: the draft, keepers, draft order)
+    if (b.preseason && APP.views.preseason) return APP.views.preseason();
     if (!wk.shown) return APP.title(wk.current === null && Object.keys(b.results || {}).length ? 'Season Over' : 'Offseason', b.league.season + ' Season') + offseason();
     const held = wk.current && wk.shown !== wk.current;
-    let html = APP.title('Week ' + wk.shown, wk.playoff ? 'Playoffs' : 'Regular Season');
+    let html = APP.title('Week ' + wk.shown, wk.playoff ? APP.roundName(wk.shown) || 'Playoffs' : 'Regular Season');
     // before the draft (nobody has players yet): when it is, and the way in
     const d = b.draft || {}, drafted = Object.keys(b.rosters || {}).some(t => (b.rosters[t] || []).length);
     if (!drafted && d.status !== 'done') html += '<div class="card empty" style="margin-bottom:14px"><p><b>' + (d.status === 'live' ? 'The draft is on now' : d.when ? 'Draft: ' + esc(U.when(d.when, { date: true })) : 'The draft hasn’t been scheduled yet') + '</b></p><p class="sub"><a class="link" href="#draft">' + (d.status === 'live' ? 'Join the Draft' : 'Go to the Draft') + '</a></p></div>';
     if (held && s.display.holdLastWeek) html += '<div class="notice">Final scores. Week ' + wk.current + ' shows here ' + U.DOW[s.display.holdDay] + ' at ' + ((s.display.holdHour % 12) || 12) + ' ' + (s.display.holdHour < 12 ? 'AM' : 'PM') + '.</div>';
-    if (wk.bestBall) html += '<div class="notice">Your bench counts this week. At the end of the week, your best possible lineup is used.</div>';
     const games = ordered();
     const ids = U.uniq([].concat(...games.map(g => [g.a, g.b])));
     if (ids.some(id => score(id).actual > 0 || score(id).proj > 0)) html += topScores(ids);
-    if (games.length) html += APP.section('Matchups', 'Click matchup for further details') + '<div class="matches">' + games.map(matchCard).join('') + '</div>';
+    if (games.length) html += APP.matchupsHead(wk.playoff, '#home|This Week') + '<div class="matches">' + games.map(matchCard).join('') + '</div>';
     else html += '<div class="card empty"><p><b>No matchups this week.</b></p></div>';
     return html;
   };
@@ -3004,14 +3127,14 @@ window.LH_CONFIG = {"api":"","product":{"id":"leaguehub","name":"League Hub","sh
       '<label class="wkpick past"><span class="wkv" aria-hidden="true">Week ' + w + '</span><select data-change="weekGo" aria-label="Week">' + weeks.slice().reverse().map(x => '<option value="' + x + '"' + (x === w ? ' selected' : '') + '>Week ' + x + '</option>').join('') + '</select></label>' +
       '<button type="button" class="wkstep nx" data-go="#week/' + (weeks[i + 1] || w) + '"' + (i < weeks.length - 1 ? '' : ' disabled') + ' aria-label="Later week">' + APP.icon('back') + '</button></div>';
     // "Week 13 Final" in the heading, Final in grey at the same size
-    const head = APP.title('Week ' + w, w > s.schedule.regularWeeks ? 'Playoffs' : 'Regular Season').replace('<h1>Week ' + w + '</h1>', '<h1>Week ' + w + ' <span class="h1-tag">Final</span></h1>') + nav;
+    const head = APP.title('Week ' + w, w > s.schedule.regularWeeks ? APP.roundName(w) || 'Playoffs' : 'Regular Season').replace('<h1>Week ' + w + '</h1>', '<h1>Week ' + w + ' <span class="h1-tag">Final</span></h1>') + nav;
     const d = APP.weekData(w);
     if (!d) return head + loading;
     if (d.error) return head + failed(d);
     APP.state.pastWk = w;
     return head + APP.withWeek(d, () => {
       const games = ordered(), ids = U.uniq([].concat(...games.map(g => [g.a, g.b])));
-      return (ids.length ? topScores(ids) : '') + (games.length ? APP.section('Matchups', 'Click matchup for further details') + '<div class="matches">' + games.map(matchCard).join('') + '</div>' : '<div class="card empty"><p><b>No matchups that week.</b></p></div>');
+      return (ids.length ? topScores(ids) : '') + (games.length ? APP.matchupsHead(w > s.schedule.regularWeeks, '#week/' + w + '|Week ' + w) + '<div class="matches">' + games.map(matchCard).join('') + '</div>' : '<div class="card empty"><p><b>No matchups that week.</b></p></div>');
     });
   };
   APP.actions.weekGo = (el) => APP.go('#week/' + el.value);
@@ -3025,9 +3148,11 @@ window.LH_CONFIG = {"api":"","product":{"id":"leaguehub","name":"League Hub","sh
     return APP.withWeek(d, () => APP.views.m(a, bId));
   };
 
-  // ---- Ticker motion: slides on its own and pauses while touched (phones) or while the mouse is over it (computers),
-  // then resumes a few seconds later. Phones swipe it; computers scroll it sideways. With reduced motion it only moves by hand.
-  const SPEED = 30, RESUME = 3000;
+  // ---- Ticker motion: slides on its own and pauses while touched (phones) or while the mouse is over it (computers).
+  // After a swipe it waits 3 seconds before moving again; once the mouse moves off it, half a second (and a bit over a
+  // second after scrolling it sideways). Phones swipe it; computers scroll it sideways. With reduced motion it only
+  // moves by hand.
+  const SPEED = 30, RESUME = 3000, RESUME_MOUSE = 500, RESUME_WHEEL = 1200;
   const tk = { el: null, track: null, w: 0, pos: 0, vel: 0, last: 0, raf: 0, drag: null, hover: false, focus: false, resumeAt: 0, noClick: false };
   const reduced = !!(window.matchMedia && matchMedia('(prefers-reduced-motion: reduce)').matches);
   APP.tickerStart = () => {
@@ -3054,7 +3179,7 @@ window.LH_CONFIG = {"api":"","product":{"id":"leaguehub","name":"League Hub","sh
     tk.raf = requestAnimationFrame(frame);
   };
   const bind = (el) => {
-    const hold = () => { tk.resumeAt = Date.now() + RESUME; };
+    const hold = (ms) => { tk.resumeAt = Date.now() + (ms == null ? RESUME : ms); };
     el.addEventListener('pointerdown', (e) => { if (e.pointerType === 'mouse') return; tk.drag = { id: e.pointerId, x: e.clientX, pos: tk.pos, lastX: e.clientX, lastT: e.timeStamp, moved: 0 }; tk.vel = 0; tk.noClick = false; });
     el.addEventListener('pointermove', (e) => {
       const g = tk.drag; if (!g || e.pointerId !== g.id) return;
@@ -3073,10 +3198,10 @@ window.LH_CONFIG = {"api":"","product":{"id":"leaguehub","name":"League Hub","sh
       let dx = e.deltaX, dy = e.deltaY;
       if (e.shiftKey && !dx) { dx = dy; dy = 0; }
       if (Math.abs(dx) <= Math.abs(dy)) return;
-      e.preventDefault(); tk.vel = 0; tk.pos += dx * (e.deltaMode === 1 ? 16 : e.deltaMode === 2 ? el.clientWidth : 1); paint(); hold();
+      e.preventDefault(); tk.vel = 0; tk.pos += dx * (e.deltaMode === 1 ? 16 : e.deltaMode === 2 ? el.clientWidth : 1); paint(); hold(RESUME_WHEEL);
     }, { passive: false });
     el.addEventListener('pointerenter', (e) => { if (e.pointerType === 'mouse') tk.hover = true; });
-    el.addEventListener('pointerleave', (e) => { if (e.pointerType === 'mouse') { tk.hover = false; hold(); } });
+    el.addEventListener('pointerleave', (e) => { if (e.pointerType === 'mouse') { tk.hover = false; hold(RESUME_MOUSE); } });
     el.addEventListener('focusin', (e) => { let kb = false; try { kb = e.target.matches(':focus-visible'); } catch (err) {} const a = kb && e.target.closest('.tk'); if (a) { tk.focus = true; el.scrollLeft = 0; tk.pos = a.offsetLeft - 12; paint(); } });
     el.addEventListener('focusout', () => { if (tk.focus) { tk.focus = false; hold(); } });
   };
@@ -3357,6 +3482,21 @@ window.LH_CONFIG = {"api":"","product":{"id":"leaguehub","name":"League Hub","sh
     });
   };
 
+  // The preseason: last season's team, to look at (and to pick a keeper from), until the draft brings the new one.
+  // Nothing moves: no lineup, adds, or drops until then.
+  const lastSeasonTeam = (team, switcher) => {
+    const b = APP.state.boot, s = APP.settings(), last = (b.preseason || {}).last, t = APP.team(team), roster = rosterRows(team), byId = U.byKey(roster, 'id');
+    const starters = LH.lineup.ordered(s, roster.reduce((o, p) => { if (LH.lineup.isStarter(p.slot)) o[p.id] = p.slot; return o; }, {}));
+    const line = (p, k) => !p ? '' : '<div class="rrow pre"><span class="spot">' + esc(slotName(k)) + '</span><div class="rtap" data-act="card" data-id="' + p.id + '" role="button" tabindex="0" aria-label="' + esc(p.n) + ': player details">' + APP.photo(p) +
+      '<div class="who"><div class="tn"><span class="pnn">' + esc(APP.short(p.n, p.pos)) + '</span>' + APP.nflLogo(p.tm) + APP.injTag(p.inj) + '</div><div class="t2">' + esc([APP.pos(p.pos), p.tm].filter(Boolean).join(', ')) + '</div></div></div></div>';
+    const head = '<div class="th th2">' + APP.logo(team, 'md') + '<div class="thn"><h1>' + esc(t.name) + '</h1>' + (t.manager ? '<p class="lede">' + esc(t.manager) + '</p>' : '') + '</div></div>';
+    const note = '<div class="notice">' + (last && roster.length ? 'This is your ' + last + ' team. ' : '') + 'Your ' + esc(b.league.season) + ' team comes in once the draft is done. Adds, drops, and lineups open then too.</div>';
+    const bench = roster.filter(p => p.slot === 'BN').map(p => line(p, 'BN')).join(''), ir = roster.filter(p => p.slot === 'IR').map(p => line(p, 'IR')).join('');
+    const btns = '<div class="btns" style="margin-top:12px"><button class="btn gold" data-go="#draft">Draft Room</button>' + (s.keepers.max ? '<button class="btn" data-go="#keepers" data-from="#team|My Team">Pick Your Keeper</button>' : '') + '</div>';
+    if (!roster.length) return head + switcher + note + btns;
+    return head + switcher + note + APP.section('Starters') + '<div class="card list rlist">' + starters.map(x => line(x.id ? byId[x.id] : null, x.slot)).join('') + '</div>' +
+      (bench ? APP.section('Bench') + '<div class="card list rlist">' + bench + '</div>' : '') + (ir ? APP.section('IR') + '<div class="card list rlist">' + ir + '</div>' : '') + btns;
+  };
   APP.views.team = (pick) => {
     const b = APP.state.boot, me = APP.state.me, s = APP.settings();
     if (pick) APP.save('team', pick);
@@ -3364,6 +3504,7 @@ window.LH_CONFIG = {"api":"","product":{"id":"leaguehub","name":"League Hub","sh
     if (!team) return APP.title('My Team') + '<div class="card empty"><p><b>You don’t have a team in this league yet.</b></p><p class="sub">Ask the commissioner to add you to one.</p></div>';
     const mine = me.teams && me.teams.length ? me.teams : (me.role === 'commish' ? b.teams.map(t => t.id) : []);
     const switcher = mine.length > 1 ? '<label class="field" style="margin:0 0 12px;max-width:340px"><span>Showing</span><select class="input" data-change="pickTeam">' + mine.map(id => '<option value="' + id + '"' + (id === team ? ' selected' : '') + '>' + esc(APP.team(id).name) + '</option>').join('') + '</select></label>' : '';
+    if (b.preseason) return lastSeasonTeam(team, switcher);
     const cur = nowWeek();
     if (APP.state.teamWk && (APP.state.teamWk === cur || (APP.state.teamWk > cur && (APP.onEspn() || b.week.current == null)))) APP.state.teamWk = 0;
     const wSel = APP.state.teamWk || cur, picker = cur ? weekPicker(cur, wSel) : '', plan = planning();
@@ -3382,13 +3523,16 @@ window.LH_CONFIG = {"api":"","product":{"id":"leaguehub","name":"League Hub","sh
     const prioCard = b.faab ? '<div class="tile sm"><b>' + U.money(b.faab[team]) + '</b><small>Bidding Budget</small></div>' : '<div class="tile sm"><b>' + (prio ? prio + ' of ' + b.teams.length : '–') + '</b><small>Waiver Priority</small></div>';
     const best = bestBall ? '<span></span>' : '<button class="btn gold tbest" data-act="bestLineup">Set Best Lineup</button>';
     const auto = !bestBall && s.lineup.autoAllowed ? '<label class="tsw"><span>Set Automatically Every Week</span><input type="checkbox" class="sw" data-change="autoLineup"' + ((me.auto || {})[team] ? ' checked' : '') + ' aria-label="Set my best lineup automatically every week"></label>' : '<span></span>';
-    const tiles = espn ? '' : '<div class="tgrid">' + claimsCard + best + prioCard + auto + '</div>';
+    // (after the league's last game nothing moves: no lineup buttons, and the spots can't be tapped)
+    const over = !!b.closed;
+    const tiles = espn || over ? '' : '<div class="tgrid">' + claimsCard + best + prioCard + auto + '</div>';
     if (wSel < cur) return head + switcher + pastWeek(team, wSel, picker);
     if (plan) {
       const d = planData(team);
       if (!d || d.error) return head + switcher + startersHead('', picker) + (d ? '<div class="err">' + esc(d.error) + '</div><button class="btn" data-act="weekRetry">Try Again</button>' : '<div class="loading"><span class="spin"></span>Loading the week…</div>');
     }
-    const st = (plan ? (fn) => APP.withWeek(planData(team), fn) : (fn) => fn())(() => starters.map(x => row(x.id ? byId[x.id] : null, x.slot)).join('') + '\u0000' + roster.filter(p => p.slot === 'BN').map(p => row(p, 'BN')).join('') + '\u0000' + roster.filter(p => p.slot === 'IR').map(p => row(p, 'IR')).join('')).split('\u0000');
+    const ro = over && !plan ? { ro: true } : undefined;
+    const st = (plan ? (fn) => APP.withWeek(planData(team), fn) : (fn) => fn())(() => starters.map(x => row(x.id ? byId[x.id] : null, x.slot, ro)).join('') + '\u0000' + roster.filter(p => p.slot === 'BN').map(p => row(p, 'BN', ro)).join('') + '\u0000' + roster.filter(p => p.slot === 'IR').map(p => row(p, 'IR', ro)).join('')).split('\u0000');
     if (plan) return head + switcher + startersHead(S.bestBallWeek(s, plan) ? 'Your bench counts that week' : 'Tap a spot to plan ahead', picker) + '<div class="card list rlist">' + st[0] + '</div>' +
       APP.section('Bench') + '<div class="card list rlist">' + (st[1] || '<div class="item two"><div class="faint">Nobody on the bench.</div><div></div></div>') + '</div>' +
       (s.roster.slots.IR ? APP.section('IR') + '<div class="card list rlist">' + (st[2] || '<div class="item two"><div class="faint">Nobody on IR.</div><div></div></div>') + '</div>' : '');
@@ -3396,9 +3540,10 @@ window.LH_CONFIG = {"api":"","product":{"id":"leaguehub","name":"League Hub","sh
     return head + switcher + tiles +
       (espn ? APP.espnNote('set your lineup') : bestBall ? '<div class="notice">Your bench counts this week, so there’s no lineup to set: your best possible lineup is what counts.</div>' : '') +
       (APP.byeSwapCard ? APP.byeSwapCard(team) : '') +
-      startersHead(espn || bestBall ? '' : 'Tap a spot to change your lineup', picker) + '<div class="card list rlist">' + st[0] + '</div>' + APP.section('Bench') + '<div class="card list rlist">' + (bench || '<div class="item two"><div class="faint">Nobody on the bench.</div><div></div></div>') + '</div>' +
+      startersHead(espn || bestBall || over ? '' : 'Tap a spot to change your lineup', picker) + '<div class="card list rlist">' + st[0] + '</div>' + APP.section('Bench') + '<div class="card list rlist">' + (bench || '<div class="item two"><div class="faint">Nobody on the bench.</div><div></div></div>') + '</div>' +
       (s.roster.slots.IR ? APP.section('IR') + '<div class="card list rlist">' + (ir || '<div class="item two"><div class="faint">Nobody on IR.</div><div></div></div>') + '</div>' : '') +
-      (espn ? '' : '<div class="btns row4" style="margin-top:12px"><button class="btn" data-go="#players" data-from="#team|My Team">Add a Player</button><button class="btn" data-act="dropPick">Drop a Player</button><button class="btn" data-go="#claims">My Claims</button><button class="btn" data-go="#trades" data-from="#team|My Team">Trades</button></div>');
+      (espn ? '' : b.closed ? '<div class="notice" style="margin-top:12px">' + esc(b.closed) + '</div>'
+        : '<div class="btns row4" style="margin-top:12px"><button class="btn" data-go="#players" data-from="#team|My Team">Add a Player</button><button class="btn" data-act="dropPick">Drop a Player</button><button class="btn" data-go="#claims">My Claims</button><button class="btn" data-go="#trades" data-from="#team|My Team">Trades</button></div>');
   };
   APP.actions.pickTeam = (el) => { APP.save('team', el.value); APP.render(); };
 
@@ -3588,8 +3733,9 @@ window.LH_CONFIG = {"api":"","product":{"id":"leaguehub","name":"League Hub","sh
     const f = st.pf || (st.pf = { pos: '', q: '', show: 'available' });
     const list = st.plist, my = APP.myTeam(), espn = APP.onEspn();
     if (!list && st.ploading !== pkey()) APP.actions.playersLoad();
+    const closed = APP.state.boot.closed;
     const btn = (p) => {
-      if (espn) return '';
+      if (espn || closed) return '';
       if (p.status === 'free') return '<button class="btn sm add" data-act="addStart" data-id="' + p.id + '">Add (Now)</button>';
       if (p.status === 'waivers') return '<button class="btn sm claim" data-act="addStart" data-id="' + p.id + '">Claim' + (p.until ? ' (' + esc(day(p.until)) + ')' : '') + '</button>';
       if (p.status === my) return '<button class="btn sm drop" data-act="dropOne" data-id="' + p.id + '">Drop</button>';
@@ -3599,8 +3745,8 @@ window.LH_CONFIG = {"api":"","product":{"id":"leaguehub","name":"League Hub","sh
     const rows = (list || []).map(p => APP.playerRow(p, btn(p))).join('');
     const pos = '<div class="seg" role="group" aria-label="Position">' + [['', 'All']].concat(S.POSITIONS.map(p => [p, APP.pos(p)])).map(c => '<button type="button" aria-pressed="' + (f.pos === c[0]) + '" data-act="pfPos" data-v="' + c[0] + '">' + esc(c[1]) + '</button>').join('') + '</div>';
     const show = '<div class="seg" role="group" aria-label="Which players"><button type="button" aria-pressed="' + (f.show === 'available') + '" data-act="pfShow" data-v="available">Available</button><button type="button" aria-pressed="' + (f.show === 'all') + '" data-act="pfShow" data-v="all">All</button></div>';
-    return APP.title('Players', espn ? '' : 'Best projected first') + (espn ? APP.espnNote('add and drop players') : '') +
-      '<form data-form="psearch" class="search"><input class="input" name="q" type="search" placeholder="Search" aria-label="Search" value="' + esc(f.q) + '" autocomplete="off" enterkeyhint="search">' +
+    return APP.title('Players', espn ? '' : 'Best projected first') + (espn ? APP.espnNote('add and drop players') : closed && APP.state.token ? '<div class="notice">' + esc(closed) + '</div>' : '') +
+      '<form data-form="psearch" data-live class="search"><input class="input" name="q" type="search" placeholder="Search" aria-label="Search" value="' + esc(f.typed != null ? f.typed : f.q) + '" autocomplete="off" autocorrect="off" spellcheck="false" enterkeyhint="search">' +
       (f.q ? '<button type="button" class="clr" data-act="pfClear" aria-label="Clear the search">' + APP.icon('clear') + '</button>' : '') + '</form>' +
       '<div class="segs">' + show + pos + '</div>' +
       (st.ploading ? '<div class="loading"><span class="spin"></span>Looking up players…</div>' :
@@ -3622,8 +3768,10 @@ window.LH_CONFIG = {"api":"","product":{"id":"leaguehub","name":"League Hub","sh
   };
   APP.actions.pfPos = (el) => { st.pf.pos = el.getAttribute('data-v'); st.plist = null; APP.render(); };
   APP.actions.pfShow = (el) => { st.pf.show = el.getAttribute('data-v'); st.plist = null; APP.render(); };
-  APP.actions.pfClear = () => { st.pf.q = ''; st.plist = null; APP.render(); };
-  APP.forms.psearch = (f) => { st.pf.q = f.q.value.trim(); st.plist = null; APP.render(); };
+  APP.actions.pfClear = () => { st.pf.q = ''; st.pf.typed = null; st.plist = null; APP.render(); };
+  // (what's typed is kept as it's typed, so the page redrawing before Search is tapped doesn't lose it)
+  document.addEventListener('input', (e) => { if (e.target.name === 'q' && e.target.closest && e.target.closest('form[data-form="psearch"]')) st.pf.typed = e.target.value; });
+  APP.forms.psearch = (f) => { st.pf.q = f.q.value.trim(); st.pf.typed = null; st.plist = null; if (document.activeElement && document.activeElement.blur) document.activeElement.blur(); APP.render(); };
   APP.actions.pcard = (el, e) => { if (e && e.target && e.target.closest('button, a')) return; APP.openCard(Number(el.getAttribute('data-id')), el); };
   // Drop one of your own players (from the All list)
   APP.actions.dropOne = (el) => {
@@ -3688,8 +3836,9 @@ window.LH_CONFIG = {"api":"","product":{"id":"leaguehub","name":"League Hub","sh
         (t.note2 ? '<p class="muted">' + U.esc(t.note2) + '</p>' : '') + (btns ? '<div class="btns">' + btns + '</div>' : '') + '</div>';
     };
     const how = { none: 'Accepted trades go through right away', commish: 'The commissioner approves accepted trades', vote: 'The league can veto accepted trades (' + s.trades.vetoVotes + ' votes)' }[s.trades.review];
+    const closed = APP.state.boot.closed;
     return APP.title('Trades', how + (s.trades.deadlineWeek ? ' (deadline: week ' + s.trades.deadlineWeek + ')' : '')) +
-      '<div class="btns" style="margin-top:0"><button class="btn gold" data-go="#trades/new">Make an Offer</button></div>' + (list.length ? APP.section('Offers') + list.map(card).join('') : '<div class="card empty"><p class="sub">No trade offers right now.</p></div>');
+      (closed ? '<div class="notice">' + U.esc(closed) + '</div>' : '<div class="btns" style="margin-top:0"><button class="btn gold" data-go="#trades/new">Make an Offer</button></div>') + (list.length ? APP.section('Offers') + list.map(card).join('') : '<div class="card empty"><p class="sub">No trade offers right now.</p></div>');
   };
   APP.views.tradeNew = (other) => {
     const b = APP.state.boot, team = APP.myTeam(), t = APP.state.tdraft || (APP.state.tdraft = { to: other || '', give: [], get: [], note: '' });
@@ -3859,24 +4008,32 @@ window.LH_CONFIG = {"api":"","product":{"id":"leaguehub","name":"League Hub","sh
   };
 
   // ---- Playoffs
-  // The bracket: its own page (for links), and part of the Standings page once the playoffs start
+  // The bracket: its own page (Playoff Bracket, from More, League, and This Week's Matchups in the playoffs), and part
+  // of the Standings page once the playoffs start. On a computer every round shows side by side; on a phone one round
+  // at a time, swiped left and right (or with the arrows), starting at this week's round. A matchup opens that week's
+  // matchup page (this week's, or a past week's), whose back link comes back to the bracket.
   APP.views.playoffs = (inStandings) => {
-    const b = APP.state.boot, s = APP.settings(), br = b.bracket, wk = b.week.shown || 0;
-    let html = '';
+    const b = APP.state.boot, s = APP.settings(), br = b.bracket, wk = b.week.shown || 0, cur = b.week.current || wk;
     if (!br) {
       const byId = U.byKey(b.standings || [], 'id'), rows = LH.season.seeds(s, b.standings || []).map(x => byId[x.team]).filter(Boolean), pw = LH.settings.playoffWeeks(s);
-      return html + APP.title('Playoffs', 'If the season ended today (weeks ' + pw[0] + ' through ' + pw[pw.length - 1] + ')') + sub('standings') +
+      return APP.title('Playoffs', 'If the season ended today (weeks ' + pw[0] + ' through ' + pw[pw.length - 1] + ')') +
         '<div class="card status-list">' + rows.map((r, i) => '<div class="st alive"><span class="sd">' + (i + 1) + '</span>' + nameCell(r.id) + '<span class="tag">' + r.w + '-' + r.l + (r.t ? '-' + r.t : '') + '</span></div>').join('') + '</div>';
     }
-    const hl = APP.state.hlTeam || '', status = {};
+    const hl = APP.state.hlTeam || '', status = {}, from = inStandings === true ? '#standings|Standings' : '#playoffs|Playoff Bracket';
+    const rname = (r) => r.name === 'Championship' ? APP.champName() : r.name;
     const view = (x, g, r) => {
       if (!x || x.tbd || !x.team) return { team: '', seed: x && x.seed, score: null, proj: null, done: false };
       const live = r.weeks.indexOf(wk) > -1 && r.weeks.length === 1, sc = (b.scores || {})[x.team];
       if (live && sc) return { team: x.team, seed: x.seed, score: sc.actual, proj: sc.proj, done: !!(sc.final || sc.done) };
       return { team: x.team, seed: x.seed, score: x.score != null ? x.score : null, proj: null, done: !!g.winner };
     };
+    // which round is this week's (the first one not finished once the season's over)
+    let at = br.rounds.findIndex(r => r.weeks.indexOf(wk) > -1);
+    if (at < 0) at = br.rounds.findIndex(r => r.games.some(g => !g.bye && !g.winner));
+    if (at < 0) at = br.rounds.length - 1;
     const rounds = br.rounds.map((r, i) => {
       const future = r.weeks[0] > wk && wk, games = r.games.slice().sort((x, y) => (x.kind === 'third') - (y.kind === 'third'));
+      const last = r.weeks[r.weeks.length - 1], past = last < cur && !(r.weeks.indexOf(wk) > -1);
       const cell = (g) => {
         if (g.bye) return '';
         const A = view(g.a, g, r), B = view(g.b, g, r);
@@ -3886,25 +4043,53 @@ window.LH_CONFIG = {"api":"","product":{"id":"leaguehub","name":"League Hub","sh
           const Wt = w === 'a' ? A : B, Lt = w === 'a' ? B : A;
           if (g.kind === 'final') { status[Wt.team] = { label: 'Champion' }; status[Lt.team] = { label: 'Runner-Up', out: true }; }
           else if (g.kind === 'third') { status[Wt.team] = { label: 'Third Place', out: true }; status[Lt.team] = { label: 'Fourth Place', out: true }; }
-          else status[Lt.team] = { label: 'Lost in ' + r.name, out: true };
+          else status[Lt.team] = { label: 'Lost in ' + rname(r), out: true };
         }
         const row = (S, win, lose) => {
           if (!S.team) return '<div class="bteam tbd"><span class="sd">' + esc(S.seed || '') + '</span><span class="nm">TBD</span><span class="sc"></span></div>';
           const pj = !S.done && S.proj != null ? '<span class="pj">Proj. ' + APP.projPts(S.proj, S.score) + '</span>' : '';
-          return '<div class="bteam' + (win ? ' win' : '') + (lose ? ' lose' : '') + (hl === S.team ? ' hl' : '') + '"><span class="sd">' + esc(S.seed || '') + '</span><span class="nm">' + APP.logo(S.team, 'xs') + esc(APP.team(S.team).name) + pj + '</span><span class="sc">' + (future || S.score == null ? '' : APP.pts(S.score)) + '</span></div>';
+          return '<div class="bteam' + (win ? ' win' : '') + (lose ? ' lose' : '') + (hl === S.team ? ' hl' : '') + '"><span class="sd">' + esc(S.seed || '') + '</span><span class="nm">' + APP.logo(S.team, 'xs') + '<span class="bnm">' + esc(APP.team(S.team).name) + '</span>' + pj + '</span><span class="sc">' + (future || S.score == null ? '' : APP.pts(S.score)) + '</span></div>';
         };
         const inner = row(A, w === 'a', w === 'b') + row(B, w === 'b', w === 'a'), cls = 'card bgame' + (g.kind === 'final' && w ? ' champ' : '');
-        return !future && A.team && B.team && r.weeks.indexOf(wk) > -1 ? '<a class="' + cls + '" href="#m/' + esc(A.team) + '/' + esc(B.team) + '" aria-label="Matchup details for ' + esc(APP.team(A.team).name + ' vs ' + APP.team(B.team).name) + '">' + inner + '</a>' : '<div class="' + cls + '">' + inner + '</div>';
+        // this week's game opens this week's matchup; a finished one opens that week's; one still to come opens nothing
+        const to = !A.team || !B.team || future ? '' : r.weeks.indexOf(wk) > -1 ? '#m/' + A.team + '/' + B.team : past ? '#wm/' + last + '/' + A.team + '/' + B.team : '';
+        return to ? '<a class="' + cls + '" href="' + esc(to) + '" data-go="' + esc(to) + '" data-from="' + esc(from) + '" aria-label="Matchup details for ' + esc(APP.team(A.team).name + ' vs ' + APP.team(B.team).name) + '">' + inner + '</a>' : '<div class="' + cls + '">' + inner + '</div>';
       };
       const main = games.filter(g => g.kind !== 'third'), third = games.filter(g => g.kind === 'third')[0];
-      return '<div class="round"><div class="round-head"><b>' + esc(r.name) + '</b><span>Week ' + r.weeks.join(' and ') + '</span></div><div class="games">' + main.map(cell).join('') +
+      return '<div class="round' + (i === at ? ' now' : '') + '" data-i="' + i + '"><div class="round-head"><b>' + esc(rname(r)) + '</b><span>Week ' + r.weeks.join(' and ') + '</span></div><div class="games">' + main.map(cell).join('') +
         (third ? '<div class="glabel">Third Place Game</div>' + cell(third) : '') + '</div></div>';
     }).join('');
     const seeds = LH.season.seeds(s, b.standings || []);
     const list = seeds.map(x => { const st = status[x.team] || { label: 'Alive' }; return '<button type="button" class="st ' + (st.out ? 'out' : 'alive') + (hl === x.team ? ' hl' : '') + '" data-act="hlTeam" data-id="' + esc(x.team) + '"><span class="sd">' + x.seed + '</span>' + nameCell(x.team) + '<span class="tag">' + esc(st.label) + '</span></button>'; }).join('');
-    return html + (inStandings === true ? APP.section('Playoffs', 'Click matchup for further details') : APP.title('Playoffs', 'Click matchup for further details') + sub('standings')) + '<div class="bracket' + (hl ? ' focus' : '') + '">' + rounds + '</div>' +
+    // (a phone: the round on screen, with arrows to the one before and after; a computer shows them all)
+    const n = br.rounds.length, nav = '<div class="bk-nav"><button type="button" class="wkstep" data-act="bkStep" data-d="-1" aria-label="Round before">' + APP.icon('back') + '</button>' +
+      '<div class="bk-dots" aria-hidden="true">' + br.rounds.map((r, i) => '<i' + (i === at ? ' class="on"' : '') + '></i>').join('') + '</div>' +
+      '<button type="button" class="wkstep nx" data-act="bkStep" data-d="1" aria-label="Round after">' + APP.icon('back') + '</button></div>';
+    APP.onScreen(() => bkInit(at));
+    return (inStandings === true ? APP.section('Playoff Bracket', 'Click matchup for further details') : APP.title('Playoff Bracket', 'Click matchup for further details')) +
+      '<div class="bk' + (n > 1 ? ' multi' : '') + '">' + (n > 1 ? nav : '') + '<div class="bracket' + (hl ? ' focus' : '') + '" style="--rounds:' + n + '">' + rounds + '</div></div>' +
       (list ? APP.section('Playoff Teams', 'Click team to follow its path') + '<div class="card status-list">' + list + '</div>' : '');
   };
+  // The phone's one-round view: starts at this week's round (or the one already on screen), and the arrows and dots
+  // follow the swipe
+  const bkScroller = () => document.querySelector('.bk .bracket');
+  const bkIndex = (el) => Math.round(el.scrollLeft / Math.max(1, el.clientWidth));
+  const bkMark = () => {
+    const el = bkScroller(); if (!el) return;
+    const i = bkIndex(el), n = el.children.length;
+    // (a phone: only as tall as the round on screen, so a round with fewer games doesn't leave a gap under it)
+    const r = el.children[i]; el.style.height = r && el.scrollWidth > el.clientWidth + 2 ? r.offsetHeight + 'px' : '';
+    document.querySelectorAll('.bk-dots i').forEach((d, j) => d.classList.toggle('on', j === i));
+    const btns = document.querySelectorAll('.bk-nav .wkstep'); if (btns.length === 2) { btns[0].disabled = i <= 0; btns[1].disabled = i >= n - 1; }
+  };
+  const bkInit = (at) => {
+    const el = bkScroller(); if (!el) return;
+    const keep = st.bkAt != null && st.bkFor === location.hash ? st.bkAt : at;
+    el.scrollLeft = keep * el.clientWidth; st.bkAt = keep; st.bkFor = location.hash;
+    if (!el._bk) { el._bk = true; el.addEventListener('scroll', () => { clearTimeout(el._bkT); el._bkT = setTimeout(() => { st.bkAt = bkIndex(el); st.bkFor = location.hash; bkMark(); }, 80); }, { passive: true }); }
+    bkMark();
+  };
+  APP.actions.bkStep = (btn) => { const el = bkScroller(); if (!el) return; const i = Math.max(0, Math.min(el.children.length - 1, bkIndex(el) + Number(btn.getAttribute('data-d')))); el.scrollTo({ left: i * el.clientWidth, behavior: 'smooth' }); };
   APP.actions.hlTeam = (el) => { const id = el.getAttribute('data-id'); APP.state.hlTeam = APP.state.hlTeam === id ? '' : id; APP.render(); };
 
   // ---- Activity
@@ -3915,10 +4100,25 @@ window.LH_CONFIG = {"api":"","product":{"id":"leaguehub","name":"League Hub","sh
   const pRow = (id, plus, how) => { const p = APP.player(id); return '<div class="act-p"><span class="act-i ' + (plus ? 'in' : 'out') + '" aria-label="' + (plus ? 'Added' : 'Dropped') + '">' + (plus ? '+' : '−') + '</span><span class="act-pos">' + esc(APP.pos(p.pos)) + '</span><b>' + esc(p.n) + '</b>' + (how ? ' <span class="act-how">(' + esc(how) + ')</span>' : '') + '</div>'; };
   const side = (team, adds, drops, how, gave, fee, extra, tail) => '<div class="act-s">' + APP.logo(team, 'sm') + '<div class="act-b"><div class="act-t"><span class="tn">' + esc(APP.team(team).name) + (fee ? ' (' + APP.money(fee) + ')' : '') + '</span>' + (extra || '') + '</div>' +
     (adds || []).map(id => pRow(id, true, how)).join('') + (drops || []).map(id => pRow(id, false, gave && gave.indexOf(id) > -1 ? 'Trade' : '')).join('') + (tail || '') + '</div></div>';
-  APP.views.activity = () => {
-    const b = APP.state.boot, s = APP.settings(), showFee = s.money.enabled && s.money.showFees;
+  // 30 moves a page, newest first (#activity/2 is the next 30); each page is asked for once a minute at most
+  const actLoad = (page) => {
+    const st = APP.state, got = (st.actPages = st.actPages || {});
+    if ((got[page] || {}).busy) return;
+    got[page] = Object.assign({}, got[page], { busy: true });
+    APP.api('activity', { page }).then(r => {
+      st.extraPlayers = Object.assign(st.extraPlayers || {}, r.players || {});
+      got[page] = { d: r, at: Date.now() };
+    }).catch(e => { got[page] = { d: (got[page] || {}).d, err: e.message, at: Date.now() }; })
+      .then(() => { if (APP.route().name === 'activity') APP.render(); });
+  };
+  APP.views.activity = (pg) => {
+    const s = APP.settings(), showFee = s.money.enabled && s.money.showFees, page = Math.max(1, Math.floor(Number(pg)) || 1);
+    const have = (APP.state.actPages || {})[page], head = APP.title('Activity', 'Every pickup, drop, and trade');
+    if (!have || (!have.busy && Date.now() - have.at > (have.err ? 3000 : 60000))) actLoad(page);
+    if (!have || !have.d) return head + (have && have.err ? '<div class="err">' + esc(have.err) + '</div><button class="btn" data-go="#activity/' + page + '">Try Again</button>' : '<div class="loading"><span class="spin"></span>Loading the moves…</div>');
+    const d = have.d, last = d.pages || 1;
     // (a commissioner's lineup change moves nobody on or off a team, so it isn't here)
-    const all = (b.tx || []).filter(t => !t.undone && ((t.adds || []).length || (t.drops || []).length)), byTrade = {};
+    const all = (d.tx || []).filter(t => !t.undone && ((t.adds || []).length || (t.drops || []).length)), byTrade = {};
     all.filter(t => t.type === 'trade').forEach(t => { (byTrade[t.tradeId] = byTrade[t.tradeId] || []).push(t); });
     const items = all.filter(t => !(t.type === 'trade' && t.mirror && (byTrade[t.tradeId] || []).length > 1)).map(t => {
       const when = '<span class="act-w">' + esc(U.when(t.at, { date: true }).replace(/,[^,]*$/, '')) + '</span>';
@@ -3930,7 +4130,9 @@ window.LH_CONFIG = {"api":"","product":{"id":"leaguehub","name":"League Hub","sh
       const note = (t.type === 'commish' || t.type === 'undo') && t.note && !/^(Commissioner move|Commissioner changed the lineup)$/.test(t.note) ? '<div class="act-n">' + esc(t.note) + '</div>' : '';
       return '<div class="act">' + side(t.team, t.adds, t.drops, HOW[t.type] || '', null, showFee && t.fee, when, note) + '</div>';
     }).join('');
-    return APP.title('Activity', 'Every pickup, drop, and trade') + '<div class="card list acts">' + (items || '<div class="item two"><div class="faint">Nothing yet.</div><div></div></div>') + '</div>';
+    const pager = last > 1 ? '<div class="pager">' + (d.page > 1 ? '<a class="btn sm" href="#activity/' + (d.page - 1) + '">Previous Page</a>' : '<span></span>') +
+      '<span class="pg">Page ' + d.page + ' of ' + last + '</span>' + (d.page < last ? '<a class="btn sm" href="#activity/' + (d.page + 1) + '">Next Page</a>' : '<span></span>') + '</div>' : '';
+    return head + '<div class="card list acts">' + (items || '<div class="item two"><div class="faint">Nothing yet.</div><div></div></div>') + '</div>' + pager;
   };
 
   // ---- Money
@@ -3978,16 +4180,21 @@ window.LH_CONFIG = {"api":"","product":{"id":"leaguehub","name":"League Hub","sh
   // ---- Payment options and payout choices (from the Google side, only for people signed in; never in what the app
   // loads for everyone). APP.payInfo() is { options, prefs: { team: choice }, payments (commissioner only) } once loaded.
   // (when it arrives the page redraws, or onLoad fills in just its own part so nothing typed is lost)
+  // (if it can't be loaded, APP.payWait() says so with a Try Again button, instead of loading forever)
   APP.payInfo = (onLoad) => {
     const me = APP.me(), pi = st.payInfo;
     if (!me) return null;
     if (pi && pi.uid === me.id) return pi;
-    if (st.payAsk !== me.id) {
+    if (st.payAsk !== me.id && !st.payErr) {
       st.payAsk = me.id;
-      APP.api('payInfo').then(r => { st.payInfo = Object.assign(r, { uid: me.id }); if (onLoad) onLoad(st.payInfo); else APP.render(); }).catch(e => { st.payAsk = null; APP.toast(e.message); });
+      APP.api('payInfo').then(r => { st.payInfo = Object.assign(r, { uid: me.id }); if (onLoad) onLoad(st.payInfo); else APP.render(); })
+        .catch(e => { st.payAsk = null; st.payErr = e.message || 'Couldn’t load the payment options.'; APP.render(); });
     }
     return null;
   };
+  APP.payWait = (what) => st.payErr ? '<div class="card form po-err"><p>' + esc(st.payErr) + '</p><div class="btns"><button type="button" class="btn sm" data-act="payRetry">Try Again</button></div></div>'
+    : '<div class="loading"><span class="spin"></span>' + esc(what || 'Loading…') + '</div>';
+  APP.actions.payRetry = () => { st.payErr = ''; APP.render(); };
   // a link, email, or phone number you can tap; anything else (a handle, an address) as written
   APP.payLink = (d) => {
     const v = String(d || '').trim();
@@ -4000,7 +4207,7 @@ window.LH_CONFIG = {"api":"","product":{"id":"leaguehub","name":"League Hub","sh
   // "Payment Options" with a + to open it, at the bottom of the Money page
   const payOptions = () => {
     const pi = APP.payInfo(), me = APP.me(), boss = APP.isCommish(), b = APP.state.boot;
-    let body = '<div class="loading"><span class="spin"></span>Loading…</div>';
+    let body = APP.payWait();
     if (pi) {
       const opts = pi.options || [];
       body = '<div class="card po-card"><h3>Where to Send Money</h3>' + (opts.length ? opts.map(o => '<div class="po">' + APP.payLines(o) + '</div>').join('')
@@ -4092,6 +4299,9 @@ window.LH_CONFIG = {"api":"","product":{"id":"leaguehub","name":"League Hub","sh
     const b = APP.state.boot, s = APP.settings(), items = s.scoring.items || {};
     const byGroup = {};
     Object.keys(items).map(Number).sort((x, y) => x - y).forEach(id => { const name = (LH.scoring.STATS[id] || [])[1] || 'Other'; (byGroup[name] = byGroup[name] || []).push(id); });
+    // (field goals by distance, shortest first, then extra points)
+    const dist = (id) => { const l = LH.scoring.label(id), m = /\((\d+)/.exec(l); return /PAT/.test(l) ? 999 : m ? Number(m[1]) : 500; };
+    if (byGroup.Kicking) byGroup.Kicking.sort((x, y) => dist(x) - dist(y) || x - y);
     const order = ['Passing', 'Rushing', 'Receiving', 'Kicking', 'Team Defense', 'Punting', 'Head Coach', 'Other'];
     const val = (v) => (v > 0 ? '+' : v < 0 ? '−' : '') + Math.abs(v).toLocaleString('en-US', { maximumFractionDigits: 4 });
     // per-yard stats read better as "1 point every 10 yards"
@@ -4108,29 +4318,56 @@ window.LH_CONFIG = {"api":"","product":{"id":"leaguehub","name":"League Hub","sh
       : rowsHtml(tab.rows) + (tab.note ? '<p class="sub" style="margin-top:8px">' + esc(tab.note) + '</p>' : '') +
         (tid === 'scoring' ? APP.section('Points for Each Stat') + (tables || '<div class="card empty"><p class="sub">No scoring set yet.</p></div>') : '');
     return APP.title('League Rules') + '<div class="chips" role="group" aria-label="Choose a part">' + tabs
-      .map(x => '<button type="button" class="chip" data-go="#rules/' + x.id + '" aria-pressed="' + (x.id === tid) + '">' + esc(x.title) + '</button>').join('') + '</div>' + body;
+      .map(x => '<button type="button" class="chip" data-go="#rules/' + x.id + '" aria-pressed="' + (x.id === tid) + '">' + esc(x.title) + '</button>').join('') + '</div><div class="rules-page">' + body + '</div>';
   };
-  // League: for anyone not signed in, the league's other pages (its history, rules, and moves); signed in, More
+  // League (anyone not signed in) and More (signed in): the league's other pages, in the same order. In the playoffs
+  // the Playoff Bracket comes first; from the preseason through draft day, the Draft and Keepers do.
+  const draftTime = (b) => !!b.preseason || !!(b.draft && b.draft.status === 'live');
+  const menu = (items) => '<div class="card list">' + items.map(i => '<a class="item two" href="' + i[0] + '"' + (i[3] ? ' data-go="' + i[0] + '" data-from="' + esc(i[3]) + '"' : '') + '><div class="tn">' + esc(i[1]) + (i[2] ? '<span class="dot">' + i[2] + '</span>' : '') + '</div>' + APP.icon('chev', 'go') + '</a>').join('') + '</div>';
   APP.views.league = () => {
     if (!APP.visitor()) return APP.views.more();
-    const b = APP.state.boot, s = APP.settings(), tabs = APP.visitorTabs().map(t => t[0]);
-    const items = [['#week', 'Past Weeks', 'Every finished week’s matchups and scores'], s.keepers.max ? ['#keepers', 'Keepers', 'This season’s keepers and what each cost'] : null, ['#history', 'League History', 'Champions, past seasons, and the leaderboard'], ['#rules', 'League Rules', 'How the league works, and what every stat is worth'], ['#activity', 'Activity', 'Every pickup, drop, and trade'],
-      b.bracket ? ['#playoffs', 'Playoffs', 'The bracket'] : null, b.money && tabs.indexOf('money') < 0 ? ['#money', 'Money', 'Dues, fees, and winnings'] : null,
-      b.draft && b.draft.status === 'live' ? ['#board', 'Draft Board', 'Every pick, live'] : null, ['#install', 'Put the App on Your Phone', 'It opens like any other app']].filter(Boolean);
-    return APP.title('League', s.league.name) + '<div class="card list">' + items.map(i => '<a class="item two" href="' + i[0] + '"><div class="tn">' + esc(i[1]) + '</div>' + APP.icon('chev', 'go') + '</a>').join('') + '</div>' +
+    const b = APP.state.boot, s = APP.settings(), tabs = APP.visitorTabs().map(t => t[0]), pre = draftTime(b), live = b.draft && b.draft.status === 'live';
+    const keep = s.keepers.max ? ['#keepers', 'Keepers'] : null, board = live ? ['#board', 'Draft Board'] : null;
+    const items = [b.bracket && !pre ? ['#playoffs', 'Playoff Bracket', 0, '#league|League'] : null].concat(pre ? [board, keep] : [],
+      [['#week', 'Past Weeks'], ['#activity', 'Activity'], pre ? null : keep, ['#rules', 'League Rules'], ['#history', 'League History'],
+        b.money && tabs.indexOf('money') < 0 ? ['#money', 'Money'] : null, pre ? null : board, ['#install', 'Add the App to Your Phone']]).filter(Boolean);
+    return APP.title('League', s.league.name) + menu(items) +
       // (a league on ESPN has no Sign In prompts: the commissioner signs in here)
       (APP.onEspn() ? '<p class="sub" style="margin-top:14px"><a class="link" href="#login">Commissioner Sign In</a></p>' : '');
   };
 
   // ---- More
   APP.views.more = () => {
-    const b = APP.state.boot, s = APP.settings(), espn = APP.onEspn(), me = APP.state.me || {}, u = me.unread || {};
+    const b = APP.state.boot, s = APP.settings(), espn = APP.onEspn(), me = APP.state.me || {}, u = me.unread || {}, pre = draftTime(b);
     const n = (u.board || 0) + (u.dms || 0);
-    const items = [['#week', 'Past Weeks'], espn ? null : ['#messages', 'Messages', n], espn ? null : ['#trades', 'Trades'],
-      s.keepers.max ? ['#keepers', 'Keepers'] : null, ['#activity', 'Activity'], b.money ? ['#money', 'Money'] : null, ['#history', 'League History'], ['#rules', 'League Rules'],
-      ['#draft', b.draft && b.draft.status === 'live' ? 'Draft (Live Now)' : 'Draft'], ['#settings', 'My Settings'], ['#install', 'Put the App on Your Phone'], APP.isCommish() ? ['#commish', 'Commissioner Tools'] : null].filter(Boolean);
-    return APP.title('More') + '<div class="card list">' + items.map(i => '<a class="item two" href="' + i[0] + '"><div class="tn">' + esc(i[1]) + (i[2] ? '<span class="dot">' + i[2] + '</span>' : '') + '</div>' + APP.icon('chev', 'go') + '</a>').join('') + '</div>' +
+    const draft = ['#draft', b.draft && b.draft.status === 'live' ? 'Draft (Live Now)' : 'Draft'], keep = s.keepers.max ? ['#keepers', 'Keepers'] : null;
+    // (an edition can give managers a way to send the commissioner a question, a problem, or an idea)
+    const ask = (APP.C.product || {}).feedback && !APP.isCommish() && !espn ? ['#feedback', 'Questions, Problems, & Feature Requests'] : null;
+    const items = [b.bracket && !pre ? ['#playoffs', 'Playoff Bracket', 0, '#more|More'] : null].concat(pre ? [draft, keep] : [],
+      [['#week', 'Past Weeks'], espn ? null : ['#messages', 'Messages', n], ['#activity', 'Activity'], espn ? null : ['#trades', 'Trades'], pre ? null : keep, b.money ? ['#money', 'Money'] : null,
+        ['#rules', 'League Rules'], ['#history', 'League History'], pre ? null : draft, ['#settings', 'My Settings'], ['#install', 'Put the App on Your Phone'], ask,
+        APP.isCommish() ? ['#commish', 'Commissioner Tools'] : null]).filter(Boolean);
+    return APP.title('More') + menu(items) +
       '<p class="sub" style="margin-top:12px">Signed in as ' + esc(me.name || '') + '. <button class="link" data-act="signOut">Sign Out</button></p>';
+  };
+
+  // ---- Questions, Problems, & Feature Requests (an edition that turns it on): a manager writes to the commissioner,
+  // and it arrives as a direct message (so the commissioner can answer there, and hears about it the way they chose)
+  const ASK = [['question', 'Question'], ['problem', 'Problem'], ['idea', 'Feature Request']];
+  APP.views.feedback = () => {
+    const f = st.ask || (st.ask = { kind: 'question' });
+    return APP.title('Questions, Problems, & Feature Requests', 'Goes to the commissioner') +
+      '<form class="card form" data-form="askSend"><div class="field"><span>What is it?</span><div class="seg" role="group" aria-label="What is it?">' +
+      ASK.map(k => '<button type="button" data-act="askKind" data-v="' + k[0] + '" aria-pressed="' + (f.kind === k[0]) + '">' + k[1] + '</button>').join('') + '</div></div>' +
+      '<label class="field"><span>' + esc({ question: 'Your question', problem: 'What happened (and on which page)', idea: 'Your idea' }[f.kind]) + '</span><textarea class="input" name="text" rows="5" maxlength="1500" required></textarea></label>' +
+      '<button class="btn gold block" type="submit">Send to the Commissioner</button></form>' +
+      '<p class="sub">The commissioner gets it as a direct message, and their answer shows up in your Messages.</p>';
+  };
+  APP.actions.askKind = (el) => { (st.ask = st.ask || {}).kind = el.getAttribute('data-v'); APP.render(); };
+  APP.forms.askSend = (f) => {
+    const kind = ASK.filter(k => k[0] === (st.ask || {}).kind)[0] || ASK[0], text = String(f.text.value || '').trim();
+    if (!text) return APP.toast('Type your message first.');
+    return APP.run(f.querySelector('button[type=submit]'), 'post', { to: 'c', text: kind[1] + ': ' + text }, 'Sent to the commissioner.').then(() => { f.reset(); APP.go('#messages/dm/c'); }).catch(() => {});
   };
 })();
 
@@ -4258,7 +4495,7 @@ window.LH_CONFIG = {"api":"","product":{"id":"leaguehub","name":"League Hub","sh
       const forWho = canPick && !mine ? APP.team(cur.team).abbrev || APP.team(cur.team).name : '';
       const canNom = d.status === 'live' && d.type === 'auction' && !d.auction.player && (DR.nominator(d) === team || commish);
       const q = (d.queues[team] || []).map(Number);
-      body = '<form data-form="dsearch" class="search"><input class="input" name="q" placeholder="Search" value="' + esc(f.q) + '" autocomplete="off">' + (f.q ? '<button type="button" class="clr" data-act="dClear" aria-label="Clear the search">' + APP.icon('clear') + '</button>' : '') + '</form>' +
+      body = '<form data-form="dsearch" data-live class="search"><input class="input" name="q" type="search" placeholder="Search" aria-label="Search players" value="' + esc(f.q) + '" autocomplete="off" autocorrect="off" spellcheck="false" enterkeyhint="search">' + (f.q ? '<button type="button" class="clr" data-act="dClear" aria-label="Clear the search">' + APP.icon('clear') + '</button>' : '') + '</form>' +
         '<div class="segs"><div class="seg" role="group" aria-label="Position">' + [['', 'All']].concat(LH.settings.POSITIONS.map(p => [p, APP.pos(p)])).map(c => '<button type="button" data-act="dPos" data-v="' + c[0] + '" aria-pressed="' + (f.pos === c[0]) + '">' + esc(c[1]) + '</button>').join('') + '</div></div>' +
         '<div class="card list prow-list">' + (list.map(p => '<div class="prow np"><span class="ppos">' + esc(APP.pos(p.pos)) + '</span>' + APP.photo(p) + '<div class="tn"><span class="pnn">' + esc(p.n) + '</span>' + APP.nflLogo(p.tm) + '</div><div class="t2">' + esc((p.tm || 'FA') + (p.bye ? ', bye week ' + p.bye : '')) + '</div>' +
           '<div class="pact">' + (canPick ? '<button class="btn sm gold" data-act="dPick" data-id="' + p.id + '">' + (forWho ? 'Draft (' + esc(forWho) + ')' : 'Draft') + '</button>' : canNom ? '<button class="btn sm gold" data-act="dNom" data-id="' + p.id + '">Nominate</button>' : '') +
@@ -4349,7 +4586,15 @@ window.LH_CONFIG = {"api":"","product":{"id":"leaguehub","name":"League Hub","sh
     return '<div class="tv">' + head + boardGrid(d, cur, '', true) + tvPop(d) + '</div>';
   };
 
-  APP.forms.dsearch = (f) => { st.dfilter.q = f.q.value.trim(); APP.render(); };
+  // The list narrows as you type (the box stays as it is while the list changes around it); Search on a phone's
+  // keyboard closes the keyboard
+  let dTyping = 0;
+  document.addEventListener('input', (e) => {
+    if (!e.target.closest || !e.target.closest('form[data-form="dsearch"]') || e.target.name !== 'q') return;
+    st.dfilter = st.dfilter || { q: '', pos: '' }; st.dfilter.q = e.target.value.trim();
+    clearTimeout(dTyping); dTyping = setTimeout(() => { if (APP.route().name === 'draft') APP.render(); }, 120);
+  });
+  APP.forms.dsearch = (f) => { st.dfilter.q = f.q.value.trim(); clearTimeout(dTyping); if (document.activeElement && document.activeElement.blur) document.activeElement.blur(); APP.render(); };
   APP.actions.dClear = () => { st.dfilter.q = ''; APP.render(); };
   APP.actions.dPos = (el) => { st.dfilter.pos = el.getAttribute('data-v'); APP.render(); };
   const act = (a, body, ok, btn) => {
@@ -4512,11 +4757,11 @@ window.LH_CONFIG = {"api":"","product":{"id":"leaguehub","name":"League Hub","sh
 (function () {
   const LH = window.LH, U = LH.util, APP = window.APP, esc = U.esc;
   const st = APP.state;
-  const load = () => APP.api('keepers').then(r => { st.keep = r; st.keepAt = Date.now(); }).catch(e => { st.keep = { error: e.message }; }).then(() => { if (APP.route().name === 'keepers' || APP.route().name === 'commish') APP.render(); });
+  const load = () => APP.api('keepers').then(r => { st.keep = r; st.keepAt = Date.now(); }).catch(e => { st.keep = { error: e.message }; }).then(() => { if (['keepers', 'commish', 'home'].indexOf(APP.route().name) > -1) APP.render(); });
   const tag = (p) => p.tag;
   const feeText = (p) => APP.settings().money.enabled ? (p.fee ? APP.money(p.fee) : 'Free') : (p.round ? 'Round ' + p.round : 'Extra');
-  // What the tags on next season's list mean
-  const tagHelp = (s, k) => 'R1 to R' + Math.max(5, (s.money.keeperFees || []).length) + ': the round they went in the ' + k.season + ' draft. UD: not drafted. K: kept in ' + k.season +
+  // What the tags mean (k.from: the season whose draft sets each player's cost)
+  const tagHelp = (s, k) => 'R1 to R' + Math.max(5, (s.money.keeperFees || []).length) + ': the round they went in the ' + k.from + ' draft. UD: not drafted. K: kept in ' + k.from +
     (s.keepers.noRepeat ? ', so the same team can’t keep them again.' : ', so they cost a round 1 keeper.');
   const ask = () => { if (!st.keep || Date.now() - (st.keepAt || 0) > 60000) { if (!st.keepLoading) { st.keepLoading = true; setTimeout(() => load().then(() => { st.keepLoading = false; }), 0); } } };
   // One row design for every list on this page: a picture (the player's, or the team's logo), the name over a smaller
@@ -4536,33 +4781,88 @@ window.LH_CONFIG = {"api":"","product":{"id":"leaguehub","name":"League Hub","sh
     let html = APP.title('Keepers', s.keepers.max ? (s.keepers.max === 1 ? 'Each team keeps 1 player' : 'Each team keeps up to ' + s.keepers.max + ' players') : 'This league doesn’t have keepers');
     if (!k) return html + '<div class="loading"><span class="spin"></span>Loading keepers…</div>';
     if (k.error) return html + '<div class="err">' + esc(k.error) + '</div>';
-    const my = APP.myTeam(), mine = (k.mine || {})[my] || [], picked = ((k.picks || {})[my] || []).map(p => p.id);
+    const my = APP.myTeam();
     const everyone = !k.hidden && Object.keys(k.picks || {}).length;
     // a selector at the top: your pick for next season, this season's keepers, and everyone's picks once they show
-    // (a league on ESPN picks keepers on ESPN: just this season's list here)
-    const tabs = k.espn ? [['season', k.season + ' Keepers']] : [my ? ['mine', k.next + ' Keeper'] : null, ['season', k.season + ' Keepers'], everyone ? ['next', 'Everyone’s ' + k.next] : null].filter(Boolean);
-    let tab = tabArg || st.keepTab || (my && k.open ? 'mine' : 'season');
+    // (a league on ESPN picks keepers on ESPN: just this season's list here; in the preseason the picks are this
+    // season's, so your pick comes first and this season's list is everyone's once it shows)
+    const tabs = k.espn ? [['season', k.season + ' Keepers']] : k.pre ? [my ? ['mine', k.next + ' Keeper'] : null, !k.hidden || !my ? ['season', k.season + ' Keepers'] : null].filter(Boolean)
+      : [my ? ['mine', k.next + ' Keeper'] : null, ['season', k.season + ' Keepers'], everyone ? ['next', 'Everyone’s ' + k.next] : null].filter(Boolean);
+    let tab = tabArg || st.keepTab || (my && (k.open || k.pre) ? 'mine' : 'season');
     if (!tabs.some(x => x[0] === tab)) tab = tabs[0][0];
     st.keepTab = tab;
     if (tabs.length > 1) html += '<div class="segs one"><div class="seg" role="group" aria-label="Choose keepers">' + tabs.map(x => '<button type="button" data-act="keepTab" data-v="' + x[0] + '" aria-pressed="' + (tab === x[0]) + '">' + esc(x[1]) + '</button>').join('') + '</div></div>';
     if (tab === 'season') {
       const cur = k.current || [];
-      if (!cur.length) return html + '<div class="card empty"><p class="sub">No keepers this season.</p></div>';
-      return html + seasonList(byTeam(cur)) + (cur.some(x => x.player.known === false) ? '' : '<p class="sub" style="margin:8px 0 0">The round each went in the ' + (k.season - 1) + ' draft (UD: not drafted), and what keeping them cost.</p>');
+      if (!cur.length) return html + '<div class="card empty"><p class="sub">' + (k.pre && !k.started ? 'Everyone’s keepers show here once picking closes.' : 'No keepers this season.') + '</p></div>';
+      return html + seasonList(byTeam(cur)) + (cur.some(x => x.player.known === false) ? '' : '<p class="sub" style="margin:8px 0 0">The round each went in the ' + (k.season - 1) + ' draft (UD: not drafted), and what keeping them ' + (k.pre ? 'costs' : 'cost') + '.</p>');
     }
     if (tab === 'next') return html + seasonList((k.picks || {}));
-    // Your pick for next season: each of your players with his picture and what keeping him would cost
-    html += APP.section(k.next + ' Keeper', k.open ? 'Pick yours (you can change it until picking closes)' : k.locked ? 'Picking is closed' : 'Picking opens when the ' + k.season + ' season ends');
-    if (!k.haveRounds) html += '<div class="notice">This season’s draft rounds aren’t in the app yet, so every player shows as undrafted for now.</div>';
-    if (!mine.length) return html + '<div class="card empty"><p class="sub">Nobody on your roster right now.</p></div>';
+    return html + APP.keeperPicker(k);
+  };
+  // Your pick: each player on your team (last season's, in the preseason) with their picture and what keeping them
+  // would cost; one you kept last time greyed out when the league doesn't allow keeping a player twice
+  APP.keeperPicker = (k) => {
+    const s = APP.settings(), my = APP.myTeam(), mine = (k.mine || {})[my] || [], picked = ((k.picks || {})[my] || []).map(p => p.id);
+    let html = APP.section(k.next + ' Keeper', k.open ? (k.pre ? 'Pick from your ' + k.from + ' team. You can change it until picking closes' : 'Pick yours (you can change it until picking closes)')
+      : k.started ? 'The draft has started, so keepers are set' : k.locked ? 'Picking is closed' : 'Picking opens when the ' + k.season + ' season ends');
+    if (!k.haveRounds) html += '<div class="notice">The ' + k.from + ' draft rounds aren’t in the app, so every player shows as undrafted for now.</div>';
+    if (!mine.length) return html + '<div class="card empty"><p class="sub">Nobody on your ' + (k.pre ? k.from + ' team' : 'roster right now') + '.</p></div>';
     html += list(mine.map(p => {
       const blocked = s.keepers.noRepeat && p.keptBy === my, on = picked.indexOf(p.id) > -1;
-      return '<label class="kr kp2' + (k.open ? ' pick' : '') + (on ? ' on' : '') + (blocked ? ' off' : '') + '">' + APP.photo(p) + '<div class="who"><div class="tn">' + esc(p.n) + ' (' + esc(tag(p)) + ')</div><div class="mg">' + esc([APP.pos(p.pos), p.tm].filter(Boolean).join(', ')) + (blocked ? ', kept in ' + k.season : '') + '</div></div>' +
+      return '<label class="kr kp2' + (k.open ? ' pick' : '') + (on ? ' on' : '') + (blocked ? ' off' : '') + '">' + APP.photo(p) + '<div class="who"><div class="tn">' + esc(p.n) + ' (' + esc(tag(p)) + ')</div><div class="mg">' + esc([APP.pos(p.pos), p.tm].filter(Boolean).join(', ')) + (blocked ? ', kept in ' + k.from : '') + '</div></div>' +
         '<div class="kr-v"><div class="kf">' + (blocked ? 'Can’t keep' : fee(p)) + '</div></div>' + (k.open ? '<input type="checkbox" data-change="keepPick" data-id="' + p.id + '"' + (on ? ' checked' : '') + (blocked ? ' disabled' : '') + ' aria-label="Keep ' + esc(p.n) + '">' : '') + '</label>';
     }).join('')) + '<p class="sub" style="margin:8px 0 0">' + esc(tagHelp(s, k)) + '</p>';
-    if (k.hidden && k.open) html += '<p class="sub" style="margin:8px 0 0">Everyone’s keepers show here once picking closes.</p>';
+    if (k.hidden && k.open) html += '<p class="sub" style="margin:8px 0 0">Everyone’s keepers show once picking closes.</p>';
     return html;
   };
+  APP.keepersData = () => { ask(); return st.keep; };
+
+  // ---- The preseason (This Week, from Start the Next Season until the draft is done). A selector at the top: the
+  // draft (its day and time, and a big Join the Draft button from 30 minutes before it starts), your keeper, and the
+  // draft order.
+  const until = (when, now) => {
+    const m = Math.round((when - now) / 60000);
+    if (m <= 0) return 'Starting now';
+    if (m < 60) return 'In ' + APP.plural(m, 'minute', 'minutes');
+    const h = Math.round(m / 60);
+    if (h < 36) return 'In ' + APP.plural(h, 'hour', 'hours');
+    return 'In ' + APP.plural(Math.round(h / 24), 'day', 'days');
+  };
+  const draftPart = (b, s, d) => {
+    const when = d.when, now = Date.now(), live = d.status === 'live' || d.status === 'paused', open = live || (when && now >= when - 30 * 60000);
+    // (the button turns on by itself at 30 minutes before)
+    clearTimeout(st._preT);
+    if (when && !open && when - 30 * 60000 - now < 6 * 3600000) st._preT = setTimeout(() => { if (APP.route().name === 'home') APP.render(); }, when - 30 * 60000 - now + 500);
+    const kind = { snake: 'Snake', linear: 'Same order every round', '3rr': 'Snake with a third-round flip', auction: 'Auction' }[s.draft.type] || '';
+    return '<div class="card pre-draft"><div class="pre-k">' + (d.status === 'live' ? 'The Draft Is On Now' : d.status === 'paused' ? 'The Draft Is Paused' : 'The ' + esc(b.league.season) + ' Draft') + '</div>' +
+      (when ? '<div class="pre-when">' + esc(U.when(when, { date: true })) + '</div><div class="pre-left">' + esc(live ? (kind ? kind + ' draft' : '') : until(when, now) + (kind ? ', ' + kind.toLowerCase() + ' draft' : '')) + '</div>'
+        : '<div class="pre-when">Day and Time Coming Soon</div><div class="pre-left">The commissioner sets them.</div>') +
+      (open ? '<a class="btn gold pre-join" href="#draft">Join the Draft</a>' : '<button type="button" class="btn gold pre-join" disabled>Join the Draft</button>') +
+      (open ? '' : '<p class="sub pre-note">The button turns on 30 minutes before the draft. Until then, you can <a class="link" href="#draft">look around the draft room</a> and line up your queue.</p>') + '</div>';
+  };
+  const orderPart = (b, s, d) => {
+    const order = d.order || [], my = APP.myTeam();
+    if (!order.length) return '<div class="card empty"><p class="sub">The draft order shows here once it’s set.</p></div>';
+    const how = d.set ? '' : { reverseTotal: 'Fewest total points last season picks first', reverseStandings: 'Worst record last season picks first', random: 'Picked at random', manual: 'The commissioner sets it' }[s.draft.order] || '';
+    const flip = s.draft.type === 'snake' ? 'the order flips every round' : s.draft.type === '3rr' ? 'the order flips every round, and round 3 flips again' : '';
+    const note = APP.joinLine([how, flip]).replace(/^./, (c) => c.toUpperCase());
+    return APP.section('Draft Order', note) + '<div class="card list do-list">' + order.map((t, i) => '<div class="item two do-row' + (t === my ? ' me' : '') + '"><div class="tw"><span class="do-n">' + (i + 1) + '</span>' + APP.logo(t, 'sm') + '<div><div class="tn">' + esc(APP.team(t).name) + '</div>' + APP.mgr(t) + '</div></div></div>').join('') + '</div>';
+  };
+  APP.views.preseason = () => {
+    const b = APP.state.boot, s = APP.settings(), d = b.draft || {}, my = APP.myTeam();
+    const tabs = [['draft', 'Draft'], s.keepers.max && my && !APP.onEspn() ? ['keepers', 'Keepers'] : null, ['order', 'Draft Order']].filter(Boolean);
+    const tab = tabs.some(t => t[0] === st.preTab) ? st.preTab : 'draft';
+    let html = APP.title('Preseason', b.league.season + ' Season') + '<div class="segs one"><div class="seg" role="group" aria-label="Preseason">' +
+      tabs.map(t => '<button type="button" data-act="preTab" data-v="' + t[0] + '" aria-pressed="' + (tab === t[0]) + '">' + t[1] + '</button>').join('') + '</div></div>';
+    if (tab === 'draft') return html + draftPart(b, s, d);
+    if (tab === 'order') return html + orderPart(b, s, d);
+    const k = APP.keepersData();
+    if (!k) return html + '<div class="loading"><span class="spin"></span>Loading keepers…</div>';
+    if (k.error) return html + '<div class="err">' + esc(k.error) + '</div>';
+    return html + APP.keeperPicker(k);
+  };
+  APP.actions.preTab = (el) => { st.preTab = el.getAttribute('data-v'); APP.render(); };
   APP.actions.keepTab = (el) => { st.keepTab = el.getAttribute('data-v'); APP.render(); };
   // Commissioner Tools, Keepers: everyone's picks, setting a team's keeper, and closing picking
   APP.views.c_keepers = () => {
@@ -4571,7 +4871,7 @@ window.LH_CONFIG = {"api":"","product":{"id":"leaguehub","name":"League Hub","sh
     let html = APP.back('#commish', 'Commissioner Tools') + APP.title('Keepers', 'Everyone’s picks, setting a team’s keeper, and closing picking');
     if (!k) return html + '<div class="loading"><span class="spin"></span>Loading keepers…</div>';
     if (k.error) return html + '<div class="err">' + esc(k.error) + '</div>';
-    html += '<div class="card form"><p style="margin:0 0 10px">' + (k.locked ? 'Keeper picks are closed.' : k.open ? 'Keeper picks are open.' : 'Keeper picks open when the ' + k.season + ' season ends.') + '</p><div class="btns" style="margin:0">' +
+    html += '<div class="card form"><p style="margin:0 0 10px">' + (k.started ? 'The draft has started, so keepers are set.' : k.locked ? 'Keeper picks are closed.' : k.open ? 'Keeper picks are open.' : 'Keeper picks open when the ' + k.season + ' season ends.') + '</p><div class="btns" style="margin:0">' +
       (k.locked ? '<button class="btn" data-act="keepLock" data-v="0">Open Keeper Picks Again</button>' : '<button class="btn" data-act="keepLock" data-v="1">Close Keeper Picks</button>') + '<button class="btn" data-act="keepSet">Set a Team’s Keeper</button></div></div>';
     return html + APP.section('Everyone’s ' + k.next + ' Keepers') + seasonList(k.picks || {});
   };
@@ -4763,7 +5063,8 @@ window.LH_CONFIG = {"api":"","product":{"id":"leaguehub","name":"League Hub","sh
     const ios = /iPhone|iPad|iPod/.test(navigator.userAgent), android = /Android/.test(navigator.userAgent);
     const iosSteps = APP.section('iPhone or iPad') + '<ol class="card form" style="padding-left:34px"><li>Open this page in <b>Safari</b> (the compass icon).</li><li>Tap the <b>Share</b> button (a square with an arrow pointing up) at the bottom of the screen.</li><li>Scroll down and tap <b>Add to Home Screen</b>.</li><li>Make sure <b>Open as Web App</b> is turned on.</li><li>Tap <b>Add</b> in the top right corner.</li></ol>';
     const andSteps = APP.section('Android') + '<ol class="card form" style="padding-left:34px"><li>Open this page in <b>Chrome</b>.</li><li>Tap the <b>three dots</b> in the top right corner.</li><li>Tap <b>Add to Home screen</b> (or <b>Install app</b>).</li><li>Tap <b>Add</b> or <b>Install</b>.</li></ol>';
-    return APP.title('Put the App on Your Phone') + '<p class="sub intro">It takes about 10 seconds. Then the app opens from your home screen like any other app.</p>' +
+    // (named as the menu names it: Add the App to Your Phone on the public page, Put the App on Your Phone signed in)
+    return APP.title(APP.visitor() ? 'Add the App to Your Phone' : 'Put the App on Your Phone') + '<p class="sub intro">It takes about 10 seconds. Then the app opens from your home screen like any other app.</p>' +
       (ios ? iosSteps + andSteps : android ? andSteps + iosSteps : iosSteps + andSteps) +
       APP.section('Computer') + '<p class="card form">Bookmark this page. In Chrome or Edge you can also click the install icon at the right end of the address bar.</p>';
   };
@@ -4834,16 +5135,20 @@ window.LH_CONFIG = {"api":"","product":{"id":"leaguehub","name":"League Hub","sh
   const payRow = (o) => '<div class="po-ed" data-id="' + U.esc(o.id || '') + '"><div class="po-ed1"><input class="input" name="po_title" maxlength="30" placeholder="Name, like Venmo" value="' + U.esc(o.title || '') + '" aria-label="Name">' +
     '<button type="button" class="btn sm" data-act="payRowDel">Remove</button></div><input class="input" name="po_detail" maxlength="200" placeholder="Link, phone number, email, or address" value="' + U.esc(o.detail || '') + '" aria-label="Where to send it">' +
     '<input class="input" name="po_note" maxlength="200" placeholder="Note (optional)" value="' + U.esc(o.note || '') + '" aria-label="Note"></div>';
-  const payRowsHtml = (pi) => (pi.options.length ? pi.options : [{}]).map(payRow).join('');
+  // (what's typed here is kept as it's typed, rows added or removed included, until it's saved or the page is left, so
+  // the page redrawing itself never loses any of it)
+  const payRowsHtml = (rows) => (rows.length ? rows : [{}]).map(payRow).join('');
   const payEditor = (s) => {
-    const pi = APP.payInfo((x) => { const ed = document.getElementById('payEd'); if (!ed) return APP.render(); ed.innerHTML = payRowsHtml(x); ed.setAttribute('data-ready', '1'); });
-    const rows = pi ? payRowsHtml(pi) : '<div class="loading"><span class="spin"></span>Loading…</div>';
+    const pi = APP.payInfo(), rows = st.payDraft || (pi && pi.options);
     return '<div data-when="money.enabled=true&money.payOptions=true"' + (s.money.enabled && s.money.payOptions ? '' : ' class="hide"') + '><div class="field"><span>Ways to pay the league</span><small>A name (like Venmo), where to send it, and a note. Managers pick from these for how they want to be paid, too.</small>' +
-      '<div id="payEd"' + (pi ? ' data-ready="1"' : '') + '>' + rows + '</div><div><button type="button" class="btn sm" data-act="payRowAdd">Add Another</button></div></div></div>';
+      (rows ? '<div id="payEd" data-ready="1">' + payRowsHtml(rows) + '</div><div><button type="button" class="btn sm" data-act="payRowAdd">Add Another</button></div>' : APP.payWait()) + '</div></div>';
   };
-  APP.actions.payRowAdd = () => { const ed = document.getElementById('payEd'); if (!ed || !ed.getAttribute('data-ready')) return; if (ed.querySelectorAll('.po-ed').length >= LH.money.MAX_OPTIONS) return APP.toast('Up to ' + LH.money.MAX_OPTIONS + ' payment options.'); ed.insertAdjacentHTML('beforeend', payRow({})); };
-  APP.actions.payRowDel = (el) => { const row = el.closest('.po-ed'), ed = document.getElementById('payEd'); if (ed.querySelectorAll('.po-ed').length > 1) row.remove(); else row.querySelectorAll('input').forEach(i => { i.value = ''; }); };
   const payRows = () => [].map.call(document.querySelectorAll('#payEd .po-ed'), r => ({ id: r.getAttribute('data-id'), title: r.querySelector('[name=po_title]').value, detail: r.querySelector('[name=po_detail]').value, note: r.querySelector('[name=po_note]').value }));
+  const payKeep = () => { st.payDraft = payRows(); st.payDraftAt = location.hash; };
+  document.addEventListener('input', (e) => { if (e.target.closest && e.target.closest('#payEd')) payKeep(); });
+  window.addEventListener('hashchange', () => { if (st.payDraft && st.payDraftAt !== location.hash) st.payDraft = null; });
+  APP.actions.payRowAdd = () => { const ed = document.getElementById('payEd'); if (!ed) return; if (ed.querySelectorAll('.po-ed').length >= LH.money.MAX_OPTIONS) return APP.toast('Up to ' + LH.money.MAX_OPTIONS + ' payment options.'); ed.insertAdjacentHTML('beforeend', payRow({})); payKeep(); const t = ed.querySelectorAll('.po-ed [name=po_title]'); if (t.length) t[t.length - 1].focus(); };
+  APP.actions.payRowDel = (el) => { const row = el.closest('.po-ed'), ed = document.getElementById('payEd'); if (ed.querySelectorAll('.po-ed').length > 1) row.remove(); else row.querySelectorAll('input').forEach(i => { i.value = ''; }); payKeep(); };
   const readForm = (f, secId) => {
     const sec = S.SECTIONS.filter(x => x.id === secId)[0], s = APP.settings(), changes = {};
     sec.fields.forEach(fl => {
@@ -4863,17 +5168,22 @@ window.LH_CONFIG = {"api":"","product":{"id":"leaguehub","name":"League Hub","sh
   };
   APP.forms.settings = (f) => {
     const btn = f.querySelector('button[type=submit]'), ed = f.querySelector('#payEd[data-ready]'), shown = ed && !ed.closest('.hide');
+    if (btn.disabled) return;
     // the payment options go to their own private place first (so a problem with them is said before anything saves)
-    const first = shown ? APP.api('payOptions', { options: payRows() }).then(r => { const pi = st.payInfo; if (pi) pi.options = r.options; }).catch(e => { APP.toast(e.message); throw e; }) : Promise.resolve();
+    const first = shown ? (btn.disabled = true, APP.api('payOptions', { options: payRows() }).then(r => { const pi = st.payInfo; if (pi) pi.options = r.options; st.payDraft = null; })
+      .catch(e => { APP.toast(e.message); throw e; }).finally(() => { btn.disabled = false; })) : Promise.resolve();
     return first.then(() => APP.run(btn, 'settings', { changes: readForm(f, f.getAttribute('data-sec')) }, 'Saved.')).catch(() => {});
   };
-  // Show or hide fields as choices change ("Hours to vote" only when votes are on)
-  document.addEventListener('change', (e) => {
-    const f = e.target.closest('form[data-form="settings"]'); if (!f) return;
+  // Show or hide fields as choices change ("Hours to vote" only when votes are on), and again after the page redraws
+  // with someone's unsaved choices put back
+  const showWhen = (f) => {
     const changes = readForm(f, f.getAttribute('data-sec')), s = U.clone(APP.settings());
     Object.keys(changes).forEach(k => U.deepSet(s, k, changes[k]));
     f.querySelectorAll('[data-when]').forEach(div => { const w = div.getAttribute('data-when'); div.classList.toggle('hide', !!w && !S.visible(s, { when: w })); });
-  });
+  };
+  const whenFor = (e) => { const f = e.target.closest && e.target.closest('form[data-form="settings"]'); if (f) showWhen(f); };
+  document.addEventListener('change', whenFor);
+  document.addEventListener('lh-restored', whenFor);
   APP.actions.pickColor = (el) => { const inp = document.querySelector('input[name="' + el.getAttribute('data-k') + '"]'); if (inp) inp.value = el.getAttribute('data-c'); };
   APP.actions.leagueLogo = () => APP.logoPicker(APP.settings().brand.logo, APP.settings().league.name, (logo) => APP.run(null, 'settings', { changes: { 'brand.logo': logo } }, 'Logo saved. It shows in the app, on the browser tab, and on the home screen.'));
   APP.actions.scoringEdit = () => {
@@ -5004,7 +5314,7 @@ window.LH_CONFIG = {"api":"","product":{"id":"leaguehub","name":"League Hub","sh
     }).join('') + '</div>';
     // every payment recorded this season, newest first (a mistake can be removed)
     const list = ((pi && pi.payments) || []).slice().sort((x, y) => y.at - x.at);
-    const hist = !pi ? '<div class="loading"><span class="spin"></span>Loading payments…</div>' : list.length ? APP.section('Payments So Far') + '<div class="card list">' + list.map(p =>
+    const hist = !pi ? APP.payWait('Loading payments…') : list.length ? APP.section('Payments So Far') + '<div class="card list">' + list.map(p =>
       '<div class="item two pay-h"><div><div class="tn">' + U.esc(APP.team(p.team).name) + '</div><div class="t2">' + U.esc(APP.joinLine([shortDay(p.at), p.method, p.note])) + '</div></div>' +
       '<div class="pay-amt"><b class="' + (p.amount < 0 ? 'neg' : '') + '">' + (p.amount < 0 ? 'Paid out ' + APP.money(-p.amount) : APP.money(p.amount)) + '</b><button type="button" class="btn sm" data-act="payDel" data-team="' + U.esc(p.team) + '" data-at="' + p.at + '">Remove</button></div></div>').join('') + '</div>' : '';
     // what whole-dollar prizes kept back (only here: managers just see whole dollars)

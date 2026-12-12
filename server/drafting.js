@@ -8,11 +8,16 @@
   const X = LH.drafting = {};
   const fail = (msg) => { throw new Error(msg); };
 
+  // Best players first: ESPN's own draft rankings (PPR for a league with points per catch, standard without; half a
+  // point per catch goes by the two together), then everyone ESPN doesn't rank, by how widely they're rostered. A
+  // kicker or defense comes late, the way ESPN ranks them.
   X.playerList = (league) => {
-    const uni = D.universe(league.settings.league.season).p, nfl = D.nfl(league.settings.league.season);
-    return Object.keys(uni).sort((a, b) => uni[b][3] - uni[a][3]).slice(0, 600).map(id => ({ id: Number(id), n: uni[id][0], pos: uni[id][1], tm: uni[id][2], own: uni[id][3], bye: nfl.byes[uni[id][2]] || null }));
+    const s = league.settings, uni = D.universe(s.league.season).p, nfl = D.nfl(s.league.season), ranks = D.draftRanks(s.league.season).r || {};
+    const rec = Number((s.scoring.items || {})[53]) || 0, w = rec >= 1 ? 1 : rec > 0 ? 0.5 : 0;
+    const rank = (id) => { const r = ranks[id]; if (!r) return Infinity; return r[0] && r[1] ? w * r[0] + (1 - w) * r[1] : r[0] || r[1]; };
+    return Object.keys(uni).sort((a, b) => (rank(a) - rank(b)) || (uni[b][3] - uni[a][3])).slice(0, 600)
+      .map(id => ({ id: Number(id), n: uni[id][0], pos: uni[id][1], tm: uni[id][2], own: uni[id][3], bye: nfl.byes[uni[id][2]] || null }));
   };
-  // Best players first: by how widely they're rostered on ESPN (a good stand-in for draft rankings)
   X.ranked = (league) => X.playerList(league).map(p => p.id);
   const info = (league) => { const uni = D.universe(league.settings.league.season).p; return (id) => uni[id] ? { n: uni[id][0], pos: uni[id][1], tm: uni[id][2] } : null; };
 
@@ -50,10 +55,7 @@
     const d = DR.create(s, league.teams, order);
     if (req.rounds) d.rounds = U.clamp(Number(req.rounds), 1, 40);
     const keepers = (req.keepers || sd.keepers || []).filter(k => k.player && k.team);
-    if (keepers.length) {
-      DR.placeKeepers(d, s, keepers.map(k => Object.assign({}, k, { round: s.keepers.cost === 'last' ? d.rounds : DR.keeperRound(s, k.lastRound, k.kept) })));
-      sd.keepers = keepers; ST.put('season', sd);
-    }
+    if (keepers.length) { X.placeKeepers(d, s, keepers); sd.keepers = keepers; ST.put('season', sd); }
     X.save(d);
     return { draft: d, v: ST.version('draft') };
   });
@@ -108,12 +110,20 @@
     if (next) try { LH.notify.send(LH.notify.teamUsers(next.team), { kind: 'draft', title: 'You’re on the clock', body: 'Round ' + next.round + ', pick ' + next.slot + '.', path: '#draft', priority: 4 }); } catch (e) {}
     return made.length;
   };
-  // The draft becomes everyone's roster, and the app sets each team's best lineup
+  // Keepers into a draft that hasn't started: each in the round its cost says (or the team's last pick), in place of
+  // any placed before
+  X.placeKeepers = (d, s, keepers) => {
+    d.picks = (d.picks || []).filter(p => !p.keeper);
+    DR.placeKeepers(d, s, (keepers || []).filter(k => k.player && k.team).map(k => Object.assign({}, k, { round: s.keepers.cost === 'last' ? d.rounds : DR.keeperRound(s, k.lastRound, k.kept) })));
+  };
+  // The draft becomes everyone's roster (last season's teams, kept through the preseason, go), and the app sets each
+  // team's best lineup
   X.finish = (league, d, now) => {
     const s = league.settings, st = G.state() || {};
     LH.moves.init(st, s, league.teams);
     const rosters = DR.rosters(d);
-    Object.keys(rosters).forEach(t => { st.rosters[t] = rosters[t]; });
+    league.teams.forEach(t => { st.rosters[t.id] = rosters[t.id] || []; });
+    delete st.lastYear;
     d.status = 'done'; d.applied = now;
     ST.put('state', st);
     try { const sd = G.seasonDoc(); LH.extras.saveDraftInfo(sd, d.picks, d.keepers); ST.put('season', sd); } catch (e) {}

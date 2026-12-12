@@ -50,7 +50,7 @@ function fakeDate(startMs) {
   Object.setPrototypeOf(D, RealDate);
   return D;
 }
-module.exports = { start };
+module.exports = { start, fakeDate };
 if (require.main === module) {
   const [product, port, stateFile] = process.argv.slice(2);
   start({ product: product || require('../tests/product').id, port: Number(port) || 8787, stateFile: stateFile || path.join(os.tmpdir(), 'lhdev-' + (product || 'app') + '.json'), log: true }).then(s => {

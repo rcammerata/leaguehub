@@ -21,7 +21,8 @@ What to do when something doesn't look right
 | "Couldn't reach the league" | Check your internet connection. If it keeps happening, the commissioner can check **League**, then **Status** in the spreadsheet. |
 | "Please sign in again" | Sign in (sign-ins last 180 days with **Keep me signed in**), or tap **Forgot your password?** |
 | Forgot a password | **Forgot your password?** emails a code (if the account has an email). Otherwise the commissioner can give a temporary password: Commissioner Tools, Managers, **Temporary password**. |
-| A player can't move | His game has started (the lock). Players move again next week. |
+| A player can't move | Their game has started (the lock). Players move again next week. |
+| Nobody can add, drop, or trade | It's the preseason (moves open once the draft is done), or the league's last game is over (they open after next season's draft). |
 | Scores look behind | Tap the refresh button at the top. During games the app checks every minute. |
 | A team logo shows letters | The picture's website doesn't allow it to be shown elsewhere. Pick another picture or one of the built-in logos. |
 

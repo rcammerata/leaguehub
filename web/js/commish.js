@@ -62,16 +62,20 @@
   const payRow = (o) => '<div class="po-ed" data-id="' + U.esc(o.id || '') + '"><div class="po-ed1"><input class="input" name="po_title" maxlength="30" placeholder="Name, like Venmo" value="' + U.esc(o.title || '') + '" aria-label="Name">' +
     '<button type="button" class="btn sm" data-act="payRowDel">Remove</button></div><input class="input" name="po_detail" maxlength="200" placeholder="Link, phone number, email, or address" value="' + U.esc(o.detail || '') + '" aria-label="Where to send it">' +
     '<input class="input" name="po_note" maxlength="200" placeholder="Note (optional)" value="' + U.esc(o.note || '') + '" aria-label="Note"></div>';
-  const payRowsHtml = (pi) => (pi.options.length ? pi.options : [{}]).map(payRow).join('');
+  // (what's typed here is kept as it's typed, rows added or removed included, until it's saved or the page is left, so
+  // the page redrawing itself never loses any of it)
+  const payRowsHtml = (rows) => (rows.length ? rows : [{}]).map(payRow).join('');
   const payEditor = (s) => {
-    const pi = APP.payInfo((x) => { const ed = document.getElementById('payEd'); if (!ed) return APP.render(); ed.innerHTML = payRowsHtml(x); ed.setAttribute('data-ready', '1'); });
-    const rows = pi ? payRowsHtml(pi) : '<div class="loading"><span class="spin"></span>Loading…</div>';
+    const pi = APP.payInfo(), rows = st.payDraft || (pi && pi.options);
     return '<div data-when="money.enabled=true&money.payOptions=true"' + (s.money.enabled && s.money.payOptions ? '' : ' class="hide"') + '><div class="field"><span>Ways to pay the league</span><small>A name (like Venmo), where to send it, and a note. Managers pick from these for how they want to be paid, too.</small>' +
-      '<div id="payEd"' + (pi ? ' data-ready="1"' : '') + '>' + rows + '</div><div><button type="button" class="btn sm" data-act="payRowAdd">Add Another</button></div></div></div>';
+      (rows ? '<div id="payEd" data-ready="1">' + payRowsHtml(rows) + '</div><div><button type="button" class="btn sm" data-act="payRowAdd">Add Another</button></div>' : APP.payWait()) + '</div></div>';
   };
-  APP.actions.payRowAdd = () => { const ed = document.getElementById('payEd'); if (!ed || !ed.getAttribute('data-ready')) return; if (ed.querySelectorAll('.po-ed').length >= LH.money.MAX_OPTIONS) return APP.toast('Up to ' + LH.money.MAX_OPTIONS + ' payment options.'); ed.insertAdjacentHTML('beforeend', payRow({})); };
-  APP.actions.payRowDel = (el) => { const row = el.closest('.po-ed'), ed = document.getElementById('payEd'); if (ed.querySelectorAll('.po-ed').length > 1) row.remove(); else row.querySelectorAll('input').forEach(i => { i.value = ''; }); };
   const payRows = () => [].map.call(document.querySelectorAll('#payEd .po-ed'), r => ({ id: r.getAttribute('data-id'), title: r.querySelector('[name=po_title]').value, detail: r.querySelector('[name=po_detail]').value, note: r.querySelector('[name=po_note]').value }));
+  const payKeep = () => { st.payDraft = payRows(); st.payDraftAt = location.hash; };
+  document.addEventListener('input', (e) => { if (e.target.closest && e.target.closest('#payEd')) payKeep(); });
+  window.addEventListener('hashchange', () => { if (st.payDraft && st.payDraftAt !== location.hash) st.payDraft = null; });
+  APP.actions.payRowAdd = () => { const ed = document.getElementById('payEd'); if (!ed) return; if (ed.querySelectorAll('.po-ed').length >= LH.money.MAX_OPTIONS) return APP.toast('Up to ' + LH.money.MAX_OPTIONS + ' payment options.'); ed.insertAdjacentHTML('beforeend', payRow({})); payKeep(); const t = ed.querySelectorAll('.po-ed [name=po_title]'); if (t.length) t[t.length - 1].focus(); };
+  APP.actions.payRowDel = (el) => { const row = el.closest('.po-ed'), ed = document.getElementById('payEd'); if (ed.querySelectorAll('.po-ed').length > 1) row.remove(); else row.querySelectorAll('input').forEach(i => { i.value = ''; }); payKeep(); };
   const readForm = (f, secId) => {
     const sec = S.SECTIONS.filter(x => x.id === secId)[0], s = APP.settings(), changes = {};
     sec.fields.forEach(fl => {
@@ -91,17 +95,22 @@
   };
   APP.forms.settings = (f) => {
     const btn = f.querySelector('button[type=submit]'), ed = f.querySelector('#payEd[data-ready]'), shown = ed && !ed.closest('.hide');
+    if (btn.disabled) return;
     // the payment options go to their own private place first (so a problem with them is said before anything saves)
-    const first = shown ? APP.api('payOptions', { options: payRows() }).then(r => { const pi = st.payInfo; if (pi) pi.options = r.options; }).catch(e => { APP.toast(e.message); throw e; }) : Promise.resolve();
+    const first = shown ? (btn.disabled = true, APP.api('payOptions', { options: payRows() }).then(r => { const pi = st.payInfo; if (pi) pi.options = r.options; st.payDraft = null; })
+      .catch(e => { APP.toast(e.message); throw e; }).finally(() => { btn.disabled = false; })) : Promise.resolve();
     return first.then(() => APP.run(btn, 'settings', { changes: readForm(f, f.getAttribute('data-sec')) }, 'Saved.')).catch(() => {});
   };
-  // Show or hide fields as choices change ("Hours to vote" only when votes are on)
-  document.addEventListener('change', (e) => {
-    const f = e.target.closest('form[data-form="settings"]'); if (!f) return;
+  // Show or hide fields as choices change ("Hours to vote" only when votes are on), and again after the page redraws
+  // with someone's unsaved choices put back
+  const showWhen = (f) => {
     const changes = readForm(f, f.getAttribute('data-sec')), s = U.clone(APP.settings());
     Object.keys(changes).forEach(k => U.deepSet(s, k, changes[k]));
     f.querySelectorAll('[data-when]').forEach(div => { const w = div.getAttribute('data-when'); div.classList.toggle('hide', !!w && !S.visible(s, { when: w })); });
-  });
+  };
+  const whenFor = (e) => { const f = e.target.closest && e.target.closest('form[data-form="settings"]'); if (f) showWhen(f); };
+  document.addEventListener('change', whenFor);
+  document.addEventListener('lh-restored', whenFor);
   APP.actions.pickColor = (el) => { const inp = document.querySelector('input[name="' + el.getAttribute('data-k') + '"]'); if (inp) inp.value = el.getAttribute('data-c'); };
   APP.actions.leagueLogo = () => APP.logoPicker(APP.settings().brand.logo, APP.settings().league.name, (logo) => APP.run(null, 'settings', { changes: { 'brand.logo': logo } }, 'Logo saved. It shows in the app, on the browser tab, and on the home screen.'));
   APP.actions.scoringEdit = () => {
@@ -232,7 +241,7 @@
     }).join('') + '</div>';
     // every payment recorded this season, newest first (a mistake can be removed)
     const list = ((pi && pi.payments) || []).slice().sort((x, y) => y.at - x.at);
-    const hist = !pi ? '<div class="loading"><span class="spin"></span>Loading payments…</div>' : list.length ? APP.section('Payments So Far') + '<div class="card list">' + list.map(p =>
+    const hist = !pi ? APP.payWait('Loading payments…') : list.length ? APP.section('Payments So Far') + '<div class="card list">' + list.map(p =>
       '<div class="item two pay-h"><div><div class="tn">' + U.esc(APP.team(p.team).name) + '</div><div class="t2">' + U.esc(APP.joinLine([shortDay(p.at), p.method, p.note])) + '</div></div>' +
       '<div class="pay-amt"><b class="' + (p.amount < 0 ? 'neg' : '') + '">' + (p.amount < 0 ? 'Paid out ' + APP.money(-p.amount) : APP.money(p.amount)) + '</b><button type="button" class="btn sm" data-act="payDel" data-team="' + U.esc(p.team) + '" data-at="' + p.at + '">Remove</button></div></div>').join('') + '</div>' : '';
     // what whole-dollar prizes kept back (only here: managers just see whole dollars)

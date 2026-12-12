@@ -10,12 +10,12 @@ The parts of League Hub, and the limits it stays inside
 
 ## What Happens Every 10 Minutes
 
-A timer in your Google account runs League Hub every 10 minutes. Each time it starts the new week when the last game is over, processes waiver claims when they're due, settles trades, sets automatic lineups (every 30 minutes), sends lineup warnings (Thursday evening, Sunday morning, Monday evening), sends the weekly summary, runs the draft clock, keeps a copy of team logos that are pictures from other websites, adds the finished season to League History, and copies your ESPN league (if you use one) around game times.
+A timer in your Google account runs League Hub every 10 minutes. Each time it starts the new week when the last game is over, processes waiver claims when they're due, settles trades, sets automatic lineups (every 30 minutes), sends lineup warnings (Thursday evening, Sunday morning, Monday evening), sends the weekly summary, runs the draft clock, keeps a copy of team logos that are pictures from other websites, adds the finished season to League History, and copies your ESPN league (if you use one) around game times. Once the league's last game is over, waiver claims and trades still waiting don't go through.
 
 ## Scores, Projections, and Win Chances
 
 - **Points** are figured from ESPN's stat lines with your league's scoring table, so they match ESPN's to the hundredth for the same rules.
-- **Live projections** blend each player's points so far with his ESPN projection for the part of his game that's left, using the NFL game clock.
+- **Live projections** blend each player's points so far with their ESPN projection for the part of their game that's left, using the NFL game clock.
 - **Win probability** treats each team's remaining points as uncertain, with a spread that narrows as games finish, and never shows 0% or 100% until both teams are done.
 
 ## Your Google Account's Limits

@@ -26,8 +26,9 @@
     const f = st.pf || (st.pf = { pos: '', q: '', show: 'available' });
     const list = st.plist, my = APP.myTeam(), espn = APP.onEspn();
     if (!list && st.ploading !== pkey()) APP.actions.playersLoad();
+    const closed = APP.state.boot.closed;
     const btn = (p) => {
-      if (espn) return '';
+      if (espn || closed) return '';
       if (p.status === 'free') return '<button class="btn sm add" data-act="addStart" data-id="' + p.id + '">Add (Now)</button>';
       if (p.status === 'waivers') return '<button class="btn sm claim" data-act="addStart" data-id="' + p.id + '">Claim' + (p.until ? ' (' + esc(day(p.until)) + ')' : '') + '</button>';
       if (p.status === my) return '<button class="btn sm drop" data-act="dropOne" data-id="' + p.id + '">Drop</button>';
@@ -37,8 +38,8 @@
     const rows = (list || []).map(p => APP.playerRow(p, btn(p))).join('');
     const pos = '<div class="seg" role="group" aria-label="Position">' + [['', 'All']].concat(S.POSITIONS.map(p => [p, APP.pos(p)])).map(c => '<button type="button" aria-pressed="' + (f.pos === c[0]) + '" data-act="pfPos" data-v="' + c[0] + '">' + esc(c[1]) + '</button>').join('') + '</div>';
     const show = '<div class="seg" role="group" aria-label="Which players"><button type="button" aria-pressed="' + (f.show === 'available') + '" data-act="pfShow" data-v="available">Available</button><button type="button" aria-pressed="' + (f.show === 'all') + '" data-act="pfShow" data-v="all">All</button></div>';
-    return APP.title('Players', espn ? '' : 'Best projected first') + (espn ? APP.espnNote('add and drop players') : '') +
-      '<form data-form="psearch" class="search"><input class="input" name="q" type="search" placeholder="Search" aria-label="Search" value="' + esc(f.q) + '" autocomplete="off" enterkeyhint="search">' +
+    return APP.title('Players', espn ? '' : 'Best projected first') + (espn ? APP.espnNote('add and drop players') : closed && APP.state.token ? '<div class="notice">' + esc(closed) + '</div>' : '') +
+      '<form data-form="psearch" data-live class="search"><input class="input" name="q" type="search" placeholder="Search" aria-label="Search" value="' + esc(f.typed != null ? f.typed : f.q) + '" autocomplete="off" autocorrect="off" spellcheck="false" enterkeyhint="search">' +
       (f.q ? '<button type="button" class="clr" data-act="pfClear" aria-label="Clear the search">' + APP.icon('clear') + '</button>' : '') + '</form>' +
       '<div class="segs">' + show + pos + '</div>' +
       (st.ploading ? '<div class="loading"><span class="spin"></span>Looking up players…</div>' :
@@ -60,8 +61,10 @@
   };
   APP.actions.pfPos = (el) => { st.pf.pos = el.getAttribute('data-v'); st.plist = null; APP.render(); };
   APP.actions.pfShow = (el) => { st.pf.show = el.getAttribute('data-v'); st.plist = null; APP.render(); };
-  APP.actions.pfClear = () => { st.pf.q = ''; st.plist = null; APP.render(); };
-  APP.forms.psearch = (f) => { st.pf.q = f.q.value.trim(); st.plist = null; APP.render(); };
+  APP.actions.pfClear = () => { st.pf.q = ''; st.pf.typed = null; st.plist = null; APP.render(); };
+  // (what's typed is kept as it's typed, so the page redrawing before Search is tapped doesn't lose it)
+  document.addEventListener('input', (e) => { if (e.target.name === 'q' && e.target.closest && e.target.closest('form[data-form="psearch"]')) st.pf.typed = e.target.value; });
+  APP.forms.psearch = (f) => { st.pf.q = f.q.value.trim(); st.pf.typed = null; st.plist = null; if (document.activeElement && document.activeElement.blur) document.activeElement.blur(); APP.render(); };
   APP.actions.pcard = (el, e) => { if (e && e.target && e.target.closest('button, a')) return; APP.openCard(Number(el.getAttribute('data-id')), el); };
   // Drop one of your own players (from the All list)
   APP.actions.dropOne = (el) => {

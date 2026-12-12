@@ -9,14 +9,17 @@ const TEAMS = [['Hail Mary Heroes', 'Avery Brooks', { type: 'emoji', value: 'ðŸ™
   ['Bye Week Blues', 'Alex Tran', { type: 'initials', value: 'BWB', color: '#1c64f2' }], ['Fumble Factory', 'Robin West', { type: 'preset', value: 'target', color: '#d03801' }]];
 module.exports = async (opts) => {
   opts = opts || {};
-  const s = await dev.start({ product: opts.product, port: opts.port || 8799 });
+  // (opts.now: the league's clock starts then; opts.gas: Google stand-in options, like a fetch that records ESPN)
+  const s = await dev.start({ product: opts.product, port: opts.port || 8799, now: opts.now, gas: opts.gas });
   const LH = s.LH;
   const call = (a, body) => { const r = JSON.parse(LH.api.doPost({ postData: { contents: JSON.stringify(Object.assign({ a }, body || {})) } }).getContent()); if (!r.ok) throw new Error(a + ': ' + r.error); return r; };
   const T = call('setup', { code: LH.setup.code(), leagueName: 'Sunday Funday League', name: TEAMS[0][1], username: 'avery', password: 'secret123', teams: 12, mode: 'standalone' }).token;
   call('teams', { t: T, divisions: [{ id: 'd1', name: 'East' }, { id: 'd2', name: 'West' }], teams: TEAMS.map((x, i) => ({ id: 't' + (i + 1), name: x[0], abbrev: x[0].split(' ').map(w => w[0]).join('').slice(0, 4), division: i < 6 ? 'd1' : 'd2', logo: x[2] })) });
   const tokens = { t1: T };
   for (let i = 1; i < 12; i++) { call('addUser', { t: T, name: TEAMS[i][1], username: 'user' + i, team: 't' + (i + 1), password: 'secret' + i + 'x' }); }
-  call('settings', { t: T, changes: Object.assign({ 'draft.clock': 0, 'scoring.preset': 'half', 'keepers.max': 1, 'money.enabled': true, 'money.entry': 100, 'money.keeperFees': [30, 20, 10], 'money.weeklyPrize': 20, 'league.founded': 2014 }, opts.settings || {}) });
+  // (opts.editionDefaults: the edition's own scoring and money, instead of the sample's)
+  const mine = opts.editionDefaults ? { 'draft.clock': 0, 'league.founded': 2014 } : { 'draft.clock': 0, 'scoring.preset': 'half', 'keepers.max': 1, 'money.enabled': true, 'money.entry': 100, 'money.keeperFees': [30, 20, 10], 'money.weeklyPrize': 20, 'league.founded': 2014 };
+  call('settings', { t: T, changes: Object.assign(mine, opts.settings || {}) });
   call('draftSetup', { t: T, order: Array.from({ length: 12 }, (_, i) => 't' + (i + 1)) });
   call('draftControl', { t: T, action: 'start' });
   const ranked = call('draftPlayers', { t: T }).ranked, uni = LH.data.universe(LH.league.load().settings.league.season).p;
@@ -26,7 +29,9 @@ module.exports = async (opts) => {
     call('draftPick', { t: T, team: cur.team, player: LH.draft.choose(d, LH.league.load().settings, cur.team, ranked, (id) => { const u = uni[id]; return u && { n: u[0], pos: u[1], tm: u[2] }; }), asCommish: true });
   }
   // Everyone's best lineup by projection, as if set before Thursday's game
-  { const league = LH.league.load(), st = LH.league.state(), clk = LH.league.clock(league, Date.now()), ctx = LH.league.ctx(league, st, clk, 'sample'), rows = LH.league.rows(league, st, clk, clk.current);
+  // (the league's own clock, which can be set to another time: opts.now)
+  const now = () => s.g.Date.now();
+  { const league = LH.league.load(), st = LH.league.state(), clk = LH.league.clock(league, now()), ctx = LH.league.ctx(league, st, clk, 'sample'), rows = LH.league.rows(league, st, clk, clk.current);
     league.teams.forEach(t => {
       const ids = st.rosters[t.id].map(e => Number(e.id)), proj = (id) => LH.scoring.points((rows[id] || {}).p, league.settings.scoring.items) || 0;
       const best = LH.lineup.best(LH.settings.starterSlots(league.settings), ids, ctx.info, proj);
@@ -35,7 +40,7 @@ module.exports = async (opts) => {
   // The weeks already played this season, scored with each week's real NFL stats (as if today's lineups had played
   // all season), so standings, points, money and the playoff picture have something to show
   LH.store.locked(() => {
-    const league = LH.league.load(), st = LH.league.state(), sd = LH.league.seasonDoc(), clk = LH.league.clock(league, Date.now());
+    const league = LH.league.load(), st = LH.league.state(), sd = LH.league.seasonDoc(), clk = LH.league.clock(league, now());
     for (let w = league.settings.schedule.startWeek || 1; w < (clk.current || 1); w++) LH.league.finalize(league, st, sd, clk, w, true);
     LH.store.put('season', sd);
   });

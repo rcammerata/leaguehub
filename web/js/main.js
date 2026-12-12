@@ -39,6 +39,8 @@
   // ---- Talking to the league
   const offline = () => new Error('Couldn’t reach the league. Check your internet connection and try again.');
   APP.send = (req) => {
+    // (a live demo answers from the league's own server code, running in the page: tools/live-demos.js)
+    if (window.LH_ENGINE) return window.LH_ENGINE.send(req);
     if (APP.demo) return APP.demoAnswer(req);
     if (APP.selfHosted) return new Promise((resolve, reject) => google.script.run.withSuccessHandler(t => { try { resolve(JSON.parse(t)); } catch (e) { reject(offline()); } }).withFailureHandler(() => reject(offline())).lhApi(JSON.stringify(req)));
     // A phone often drops the first request after the app comes back on screen (or while it offers to save a
@@ -52,8 +54,11 @@
   const RETRY = { login: 1, me: 1, boot: 1, invitedTeam: 1, setupCheck: 1 };
   APP.api = (a, body) => {
     if (!APP.apiUrl()) return Promise.reject(new Error('This app isn’t connected to a league yet.'));
-    return APP.send(Object.assign({ a, t: APP.state.token }, APP.boardKey() ? { k: APP.boardKey() } : {}, body || {}))
-      .then(r => { if (!r.ok) { if (/sign in again/.test(r.error || '')) APP.signedOut(); throw new Error(r.error || 'Something went wrong.'); } return r; });
+    // (an answer to a request made with an earlier sign-in, like one still on its way when someone signed out and back
+    // in, never signs out the sign-in that's here now)
+    const t = APP.state.token;
+    return APP.send(Object.assign({ a, t }, APP.boardKey() ? { k: APP.boardKey() } : {}, body || {}))
+      .then(r => { if (!r.ok) { if (/sign in again/.test(r.error || '') && APP.state.token === t) APP.signedOut(); throw new Error(r.error || 'Something went wrong.'); } return r; });
   };
   // The league snapshot: fetch, with a JSONP fallback for browsers that block the normal request
   const jsonp = (url) => new Promise((resolve, reject) => {
@@ -200,8 +205,10 @@
   const TABS = [['home', 'This Week', 'week'], ['team', 'My Team', 'team'], ['players', 'Players', 'players'], ['standings', 'Standings', 'standings'], ['more', 'More', 'more']];
   const DESK = [['home', 'This Week'], ['team', 'My Team'], ['players', 'Players'], ['standings', 'Standings'], ['messages', 'Messages'], ['more', 'More']];
   const OPEN = { login: 1, join: 1, forgot: 1, setup: 1, connect: 1, install: 1, board: 1 };
-  APP.MORE = ['more', 'week', 'wm', 'trades', 'draft', 'activity', 'money', 'settings', 'commish', 'install', 'history', 'rules', 'keepers', 'league'];
-  const SECTION = { m: 'home', teamview: 'standings', points: 'standings', playoffs: 'standings', claims: 'team' };
+  // (the pages a tab opens: going to one starts the back links over)
+  const TOPS = { home: 1, team: 1, players: 1, standings: 1, more: 1, messages: 1, league: 1, money: 1 };
+  APP.MORE = ['more', 'week', 'wm', 'trades', 'draft', 'activity', 'money', 'settings', 'commish', 'install', 'history', 'rules', 'keepers', 'league', 'playoffs', 'feedback'];
+  const SECTION = { m: 'home', teamview: 'standings', points: 'standings', claims: 'team' };
   // The public page: anyone not signed in sees these pages (when the league's public page is on), with their own tabs
   // and a Sign In prompt. An edition can give them its own tabs (publicTabs in its products file).
   const PUBLIC = { home: 1, m: 1, week: 1, wm: 1, standings: 1, points: 1, playoffs: 1, teamview: 1, money: 1, history: 1, rules: 1, activity: 1, league: 1, keepers: 1 };
@@ -218,12 +225,16 @@
     if (tabs.indexOf(name) > -1) return name;
     return { m: 'home', teamview: 'standings', playoffs: 'standings', points: 'standings', week: 'league', wm: 'league', keepers: 'league', money: 'league', history: 'league', rules: 'league', activity: 'league', install: 'league' }[name] || name;
   };
-  // A back link at the top of each page opened from More (or, for visitors, League). A page opened from a button on
-  // My Team (Add a Player, Trades) goes back to My Team instead, for as long as you stay on it.
+  // A back link at the top of each page opened from More (or, for visitors, League). A page opened by a link that says
+  // where it came from (data-from="#team|My Team": Add a Player and Trades from My Team, a matchup from the playoff
+  // bracket, the bracket from This Week) goes back there instead, in place of the page's own back link. Each page
+  // remembers its own, so the bracket still goes back to This Week after a matchup opened from it; a tab at the bottom
+  // (or across the top) starts over.
+  const fromFor = (r) => (APP.state.froms || {})[r.name] || null;
   const backFor = (r, html) => {
+    const from = fromFor(r);
+    if (from) return APP.back(from.href, from.label);
     if (/^<a class="back"/.test(html)) return '';
-    const from = APP.state.from;
-    if (from && from.page === r.name) return APP.back(from.href, from.label);
     if (APP.visitor()) return r.name !== 'league' && visitorSection(r.name) === 'league' && APP.visitorTabs().every(t => t[0] !== r.name) ? APP.back('#league', 'League') : '';
     if (!APP.state.token) return '';
     return r.name !== 'more' && (APP.MORE.indexOf(r.name) > -1 || r.name === 'messages') && !(r.name === 'trades' && r.args[0]) ? APP.back('#more', 'More') : '';
@@ -234,7 +245,7 @@
   let lastPage = APP.route().name;
   window.addEventListener('hashchange', () => {
     APP.closeDialog && APP.closeDialog(); APP.closeCard && APP.closeCard();
-    if (APP.state.from && APP.route().name !== APP.state.from.page) APP.state.from = null;
+    { const name = APP.route().name; if (TOPS[name] && APP.state.fromJust !== name) APP.state.froms = {}; APP.state.fromJust = null; }
     APP.render();
     // (the TV board's own link opened while the app is already open: load the league again with its key)
     if (APP.boardKey() && APP.state.boot && APP.state.boot.private) APP.refresh(true);
@@ -246,15 +257,93 @@
   APP.after = [];
   APP.onScreen = (fn) => { APP.after.push(fn); };
 
+  // ---- Typing is never lost
+  // Pages redraw themselves: scores and the draft as they change, and everything when the app checks with the league
+  // (every few minutes, and when it comes back on screen). Whatever someone has changed in a form and not saved stays
+  // as they left it: each box or choice they change is marked, and a redraw of the same page puts it back. The box
+  // being typed in isn't replaced at all (the page is rebuilt around it), so its cursor, and a phone's keyboard, stay
+  // put. A save that works clears the marks (APP.saved), and so does leaving the page. A form whose words are kept by
+  // the page itself (a search, data-live) isn't marked.
+  const here = () => location.hash || '#';
+  const appEl = () => document.getElementById('app');
+  const tracked = (el) => !!(el && el.name && el.form && el.form.hasAttribute('data-form') && !el.form.hasAttribute('data-live') && !/^(hidden|submit|button|file|image|reset)$/.test(el.type) && appEl() && appEl().contains(el));
+  const mark = (e) => { const el = e.target; if (!tracked(el)) return; el.setAttribute('data-touched', ''); el.form.setAttribute('data-dirty', here()); };
+  document.addEventListener('input', mark, true);
+  document.addEventListener('change', mark, true);
+  APP.saved = (f) => { if (!f || !f.querySelectorAll) return; f.removeAttribute('data-dirty'); f.querySelectorAll('[data-touched]').forEach(x => x.removeAttribute('data-touched')); };
+  document.addEventListener('reset', (e) => { if (e.target && e.target.tagName === 'FORM') APP.saved(e.target); }, true);
+  // which form (by its name, and its section or team, then its place on the page) and which box in it
+  const sub = (f) => f.getAttribute('data-sec') || f.getAttribute('data-team') || '';
+  const formsNamed = (root, id) => [].filter.call(root.querySelectorAll('form[data-form]'), f => f.getAttribute('data-form') === id[0] && sub(f) === id[1]);
+  const formId = (root, f) => { const id = [f.getAttribute('data-form'), sub(f)]; return id.concat(formsNamed(root, id).indexOf(f)); };
+  const findForm = (root, id) => formsNamed(root, id)[id[2]] || null;
+  const boxes = (f, name) => [].filter.call(f.elements, x => x.name === name && x.type !== 'radio');
+  const fieldId = (f, el) => el.type === 'radio' ? ['r', el.name, el.value] : ['v', el.name, boxes(f, el.name).indexOf(el)];
+  const findField = (f, id) => id[0] === 'r' ? [].filter.call(f.elements, x => x.type === 'radio' && x.name === id[1] && x.value === id[2])[0] : boxes(f, id[1])[id[2]];
+  const keepEdits = (root) => [].filter.call(root.querySelectorAll('form[data-dirty]'), f => f.getAttribute('data-dirty') === here())
+    .map(f => ({ id: formId(root, f), fields: [].map.call(f.querySelectorAll('[data-touched]'), el => ({ id: fieldId(f, el), v: el.value, c: el.checked })) }));
+  const putEdits = (root, kept, skip) => kept.forEach(k => {
+    const f = findForm(root, k.id); if (!f) return;
+    f.setAttribute('data-dirty', here());
+    k.fields.forEach(x => {
+      const el = findField(f, x.id); if (!el) return;
+      el.setAttribute('data-touched', '');
+      if (el === skip) return;
+      if (el.type === 'checkbox' || el.type === 'radio') el.checked = x.c; else if (el.value !== x.v) el.value = x.v;
+    });
+    // (a page can show or hide parts of the form by what's chosen: see commish.js)
+    f.dispatchEvent(new CustomEvent('lh-restored', { bubbles: true }));
+  });
+  // The same element in the new page: by its id, its form, or its name, else by its place among elements like it
+  const twin = (kids, old) => {
+    const same = kids.filter(k => k.tagName === old.tagName), sibs = [].filter.call(old.parentNode.children, k => k.tagName === old.tagName);
+    if (old.id) return same.filter(k => k.id === old.id)[0];
+    if (old.hasAttribute('data-form')) return same.filter(k => k.getAttribute('data-form') === old.getAttribute('data-form') && sub(k) === sub(old))[0];
+    if (old.name) return same.filter(k => k.name === old.name)[sibs.filter(k => k.name === old.name).indexOf(old)];
+    const like = sibs.filter(k => k.className === old.className), theirs = same.filter(k => k.className === old.className);
+    if (theirs.length === like.length) return theirs[like.indexOf(old)];
+    return same.length === sibs.length ? same[sibs.indexOf(old)] : null;
+  };
+  // Put the new page in place around the box being typed in: everything else is new, the box (and the elements it sits
+  // in) never leave the page. False when the new page doesn't have that box (then the whole page is replaced).
+  const around = (root, html, keep) => {
+    const fresh = document.createElement('div'); fresh.innerHTML = html;
+    const chain = []; for (let n = keep; n && n !== root; n = n.parentNode) chain.unshift(n);
+    if (!chain.length || chain[0].parentNode !== root) return false;
+    const pairs = []; let np = fresh;
+    for (let i = 0; i < chain.length; i++) { const nc = twin([].slice.call(np.children), chain[i]); if (!nc) return false; pairs.push([i ? chain[i - 1] : root, np, chain[i], nc]); np = nc; }
+    pairs.forEach(p => {
+      const op = p[0], nP = p[1], oc = p[2], nc = p[3];
+      if (op !== root) {
+        [].slice.call(op.attributes).forEach(a => { if (!nP.hasAttribute(a.name)) op.removeAttribute(a.name); });
+        [].slice.call(nP.attributes).forEach(a => { if (op.getAttribute(a.name) !== a.value) op.setAttribute(a.name, a.value); });
+      }
+      const kids = [].slice.call(nP.childNodes), at = kids.indexOf(nc);
+      [].slice.call(op.childNodes).forEach(k => { if (k !== oc) op.removeChild(k); });
+      kids.slice(0, at).forEach(k => op.insertBefore(k, oc));
+      kids.slice(at + 1).forEach(k => op.appendChild(k));
+    });
+    return true;
+  };
+  let shownAt = null;
+
   APP.render = () => {
     const b = APP.state.boot, r = APP.route();
     APP.applyLook();
     const el = document.getElementById('app');
-    // what's being typed survives a redraw (a pick arriving while someone searches, a score update…)
-    const typing = (() => { const a = document.activeElement; if (!a || !/^(INPUT|TEXTAREA)$/.test(a.tagName) || !a.name || /checkbox|radio/.test(a.type)) return null; const f = a.form && a.form.getAttribute('data-form'); return { f, name: a.name, value: a.value, s: a.selectionStart, e: a.selectionEnd }; })();
+    // what's being typed survives a redraw (a pick arriving while someone searches, a score update…): see above
     const show = (html, tab) => {
-      APP.after = APP.after || []; el.innerHTML = APP.frame(html, tab); const list = APP.after; APP.after = []; list.forEach(f => { try { f(); } catch (e) { console.error(e); } }); if (APP.fitAll) APP.fitAll();
-      if (typing) { const box = el.querySelector((typing.f ? 'form[data-form="' + typing.f + '"] ' : '') + '[name="' + typing.name + '"]'); if (box) { box.value = typing.value; try { box.focus({ preventScroll: true }); box.setSelectionRange(typing.s, typing.e); } catch (e) {} } }
+      APP.after = APP.after || [];
+      const page = APP.frame(html, tab), samePage = shownAt === here(), kept = samePage ? keepEdits(el) : [];
+      const a = document.activeElement, keep = samePage && a && a !== document.body && el.contains(a) && /^(INPUT|TEXTAREA|SELECT)$/.test(a.tagName) ? a : null;
+      const where = keep && keep.form && keep.form.hasAttribute('data-form') && keep.name ? { form: formId(el, keep.form), field: fieldId(keep.form, keep), v: keep.value, s: keep.selectionStart, e: keep.selectionEnd } : null;
+      const stayed = !!keep && around(el, page, keep);
+      if (!stayed) el.innerHTML = page;
+      shownAt = here();
+      putEdits(el, kept, stayed ? keep : null);
+      // (the page changed too much to keep the box itself: the same box in the new page gets the words and the cursor)
+      if (!stayed && where) { const f = findForm(el, where.form), box = f && findField(f, where.field); if (box) { if (box.value !== where.v && box.type !== 'checkbox' && box.type !== 'radio') box.value = where.v; try { box.focus({ preventScroll: true }); if (where.s != null) box.setSelectionRange(where.s, where.e); } catch (e) {} } }
+      const list = APP.after; APP.after = []; list.forEach(f => { try { f(); } catch (e) { console.error(e); } }); if (APP.fitAll) APP.fitAll();
     };
     const qsSetup = APP.param('setup');
     if (qsSetup && r.name !== 'setup') { location.hash = '#setup/' + qsSetup; return; }
@@ -267,7 +356,7 @@
       if (b && b.private && !APP.state.token) APP.state.afterLogin = location.hash;
       el.innerHTML = b && b.private ? '<div class="tv"><div class="tv-shut"><h1>' + U.esc(U.deepGet(b, 'settings.league.name') || 'The League') + '</h1><p>This league’s page is only for its members. Open the TV Board Link from the commissioner’s draft room, or sign in on this screen.</p><a class="btn gold" href="#login">Sign In</a></div></div>'
         : b ? APP.views.board() : '<div class="tv"><div class="loading"><span class="spin"></span>Loading the league…</div></div>';
-      if (APP.fitAll) APP.fitAll(); return;
+      shownAt = null; if (APP.fitAll) APP.fitAll(); return;
     }
     document.body.classList.remove('tv-on');
     if (!b && !OPEN[r.name]) return show(APP.state.err ? '<div class="err">' + U.esc(APP.state.err) + '</div><button class="btn gold" data-act="reload">Try Again</button>' : '<div class="loading"><span class="spin"></span>Loading the league…</div>');
@@ -287,7 +376,7 @@
     let html;
     APP.state.title = ''; APP.state.pastWk = 0;
     APP.state.cta = APP.visitor() && !!PUBLIC[r.name] && !APP.onEspn();
-    try { html = view.apply(null, r.args); html = backFor(r, html) + html; } catch (e) { console.error(e); html = '<div class="err">This page had a problem: ' + U.esc(e.message) + '</div>'; }
+    try { html = view.apply(null, r.args); if (fromFor(r)) html = html.replace(/^<a class="back"[^>]*>[\s\S]*?<\/a>/, ''); html = backFor(r, html) + html; } catch (e) { console.error(e); html = '<div class="err">This page had a problem: ' + U.esc(e.message) + '</div>'; }
     // (a page that starts with a back link instead, like a matchup or a team: the Sign In goes beside that link)
     if (APP.state.cta) { const m = /^<a class="back"[^>]*>[\s\S]*?<\/a>/.exec(html); if (m) html = '<div class="backrow">' + m[0] + ctaHtml() + '</div>' + html.slice(m[0].length); }
     APP.state.cta = false;
@@ -303,16 +392,18 @@
     const signed = !!(APP.state.token && b && !b.setup && !b.private), visitor = !signed && APP.visitor(), VT = visitor ? APP.visitorTabs() : null;
     const n = signed && !(s && s.league.mode === 'espn') ? unreadCount() : 0;
     const wk = b && b.week, draftLive = b && b.draft && b.draft.status === 'live';
-    // (a league with its public page off shows only its name until someone signs in, so no week either)
-    const title = !b || b.setup || b.private ? '' : draftLive ? 'Draft' : wk && wk.shown ? 'Week ' + wk.shown : 'Offseason';
+    // (a league with its public page off shows only its name until someone signs in, so no week either; before the
+    // draft it's the preseason, and This Week is called Preseason too)
+    const title = !b || b.setup || b.private ? '' : draftLive ? 'Draft' : b.preseason ? 'Preseason' : wk && wk.shown ? 'Week ' + wk.shown : wk && wk.current === null && Object.keys(b.results || {}).length ? 'Season Over' : 'Offseason';
+    const nameOf = (t) => t[0] === 'home' && b && b.preseason ? 'Preseason' : t[1];
     const updated = b && b.at && !b.private ? 'Updated ' + APP.ago(b.at) : '';
     const cur = (t) => tab === t ? ' aria-current="page"' : '';
-    const desk = signed ? '<nav class="desk-nav" aria-label="Pages">' + DESK.map(t => '<a href="#' + t[0] + '"' + cur(t[0]) + '>' + t[1] + (t[0] === 'messages' ? dot(n) : '') + '</a>').join('') + '</nav>'
-      : visitor ? '<nav class="desk-nav" aria-label="Pages">' + VT.map(t => '<a href="#' + t[0] + '"' + cur(t[0]) + '>' + t[1] + '</a>').join('') + '</nav>' : '';
-    const bar = visitor ? '<nav class="tabbar" aria-label="Pages">' + VT.map(t => '<a href="#' + t[0] + '"' + (tab === t[0] ? ' aria-current="page"' : '') + '>' + APP.icon(t[2]) + t[1] + '</a>').join('') + '</nav>'
-      : signed ? '<nav class="tabbar" aria-label="Pages">' + TABS.map(t => '<a href="#' + t[0] + '"' + (tab === t[0] || (t[0] === 'more' && tab === 'messages') ? ' aria-current="page"' : '') + '>' + APP.icon(t[2]) + t[1] + (t[0] === 'more' ? dot(n) : '') + '</a>').join('') + '</nav>' : '';
+    const desk = signed ? '<nav class="desk-nav" aria-label="Pages">' + DESK.map(t => '<a href="#' + t[0] + '"' + cur(t[0]) + '>' + nameOf(t) + (t[0] === 'messages' ? dot(n) : '') + '</a>').join('') + '</nav>'
+      : visitor ? '<nav class="desk-nav" aria-label="Pages">' + VT.map(t => '<a href="#' + t[0] + '"' + cur(t[0]) + '>' + nameOf(t) + '</a>').join('') + '</nav>' : '';
+    const bar = visitor ? '<nav class="tabbar" aria-label="Pages">' + VT.map(t => '<a href="#' + t[0] + '"' + (tab === t[0] ? ' aria-current="page"' : '') + '>' + APP.icon(t[2]) + nameOf(t) + '</a>').join('') + '</nav>'
+      : signed ? '<nav class="tabbar" aria-label="Pages">' + TABS.map(t => '<a href="#' + t[0] + '"' + (tab === t[0] || (t[0] === 'more' && tab === 'messages') ? ' aria-current="page"' : '') + '>' + APP.icon(t[2]) + nameOf(t) + (t[0] === 'more' ? dot(n) : '') + '</a>').join('') + '</nav>' : '';
     const bk = b && b.backup, boss = APP.isCommish();
-    const banner = APP.demo ? '<div class="banner"><p><span>A demo with a made-up league. Nothing you change is saved.</span>' + (P.docsUrl ? '<a href="' + U.esc(P.docsUrl) + '" target="_blank" rel="noopener">Set Up Your Own League</a>' : '') + '</p></div>'
+    const banner = APP.demo && APP.demoBar ? APP.demoBar() : APP.demo ? '<div class="banner"><p><span>A demo with a made-up league. Nothing you change is saved.</span>' + (P.docsUrl ? '<a href="' + U.esc(P.docsUrl) + '" target="_blank" rel="noopener">Set Up Your Own League</a>' : '') + '</p></div>'
       : APP.state.err && b ? '<div class="banner"><p><span>Couldn’t reach the league. Showing the scores from ' + U.esc(U.when(b.at)) + '.' + (boss && !APP.onEspn() ? ' If this lasts, you can run the league from your spreadsheet’s Backup Mode tab.' : '') + '</span><button type="button" data-act="reload">Try Again</button></p></div>'
       // the public page in Backup Mode, with the app still running (turned off, the Backup Mode note says it all)
       : visitor && bk && bk.on && bk.app && !APP.state.loginShown ? '<div class="banner bk"><p><span>Backup Mode: the commissioner is running the league from a spreadsheet for now, so moves are paused.</span></p></div>'
@@ -363,7 +454,7 @@
     if (go) {
       e.preventDefault();
       const to = go.getAttribute('data-go'), from = go.getAttribute('data-from');
-      if (from) { const f = from.split('|'); APP.state.from = { page: to.replace(/^#/, '').split('/')[0], href: f[0], label: f[1] }; }
+      if (from) { const f = from.split('|'), page = to.replace(/^#/, '').split('/')[0]; (APP.state.froms = APP.state.froms || {})[page] = { href: f[0], label: f[1] }; APP.state.fromJust = page; }
       APP.go(to); return;
     }
     const act = e.target.closest('[data-act]');
@@ -385,6 +476,8 @@
     if (a === 'boot') return ok(Object.assign({}, A.boot, { at: Date.now() }));
     if (a === 'login' || a === 'me') return ok({ token: 'demo', me: (A.me || {}).me });
     if (a === 'dm') return ok({ with: req.with, msgs: (D.dms || {})[req.with] || [] });
+    // (the demo's moves are the ones it was built with, all on one page)
+    if (a === 'activity') return ok({ page: 1, pages: 1, tx: (A.boot || {}).tx || [], players: {} });
     if (a === 'week') return (D.weeks || {})[req.week] ? ok(D.weeks[req.week]) : Promise.resolve({ ok: false, error: 'That week isn’t in this demo.' });
     if (a === 'players') {
       let list = D.players || [];
@@ -401,7 +494,7 @@
 
   // ---- Start
   APP.start = () => {
-    if (APP.demo && !APP.state.token && !(window.LH_DEMO || {}).visitor) { APP.state.token = 'demo'; APP.state.me = ((window.LH_DEMO || {}).answers || {}).me ? window.LH_DEMO.answers.me.me : null; }
+    if (APP.demo && !window.LH_ENGINE && !APP.state.token && !(window.LH_DEMO || {}).visitor) { APP.state.token = 'demo'; APP.state.me = ((window.LH_DEMO || {}).answers || {}).me ? window.LH_DEMO.answers.me.me : null; }
     const saved = APP.load('boot');
     if (saved && saved.ok) { APP.state.boot = saved; APP.state.me = APP.load('me'); }
     APP.render();

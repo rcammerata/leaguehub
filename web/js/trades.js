@@ -25,8 +25,9 @@
         (t.note2 ? '<p class="muted">' + U.esc(t.note2) + '</p>' : '') + (btns ? '<div class="btns">' + btns + '</div>' : '') + '</div>';
     };
     const how = { none: 'Accepted trades go through right away', commish: 'The commissioner approves accepted trades', vote: 'The league can veto accepted trades (' + s.trades.vetoVotes + ' votes)' }[s.trades.review];
+    const closed = APP.state.boot.closed;
     return APP.title('Trades', how + (s.trades.deadlineWeek ? ' (deadline: week ' + s.trades.deadlineWeek + ')' : '')) +
-      '<div class="btns" style="margin-top:0"><button class="btn gold" data-go="#trades/new">Make an Offer</button></div>' + (list.length ? APP.section('Offers') + list.map(card).join('') : '<div class="card empty"><p class="sub">No trade offers right now.</p></div>');
+      (closed ? '<div class="notice">' + U.esc(closed) + '</div>' : '<div class="btns" style="margin-top:0"><button class="btn gold" data-go="#trades/new">Make an Offer</button></div>') + (list.length ? APP.section('Offers') + list.map(card).join('') : '<div class="card empty"><p class="sub">No trade offers right now.</p></div>');
   };
   APP.views.tradeNew = (other) => {
     const b = APP.state.boot, team = APP.myTeam(), t = APP.state.tdraft || (APP.state.tdraft = { to: other || '', give: [], get: [], note: '' });

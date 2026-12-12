@@ -23,6 +23,16 @@ check('setup: the league is created and the commissioner is signed in', () => {
 });
 check('setup: can’t be done twice', () => assert.match(tryCall('setup', { code: LH.setup.code(), name: 'x', username: 'xyz', password: 'secret123' }).error, /already set up/));
 let boot;
+check('settings: a longer regular season gets matchups for its new weeks, and the playoffs move back a week', () => {
+  const sc0 = LH.league.load().settings.schedule, last = sc0.startWeek + sc0.regularWeeks - 1, before = JSON.stringify(LH.league.seasonDoc().schedule[last]);
+  call('settings', { t: T, changes: { 'schedule.regularWeeks': sc0.regularWeeks + 1 } });
+  const sd = LH.league.seasonDoc(), s1 = LH.league.load().settings;
+  assert.strictEqual((sd.schedule[last + 1] || []).length, LH.league.load().teams.length / 2, 'the new week has a full set of games');
+  assert.strictEqual(JSON.stringify(sd.schedule[last]), before, 'the weeks already scheduled stay the same');
+  assert.strictEqual(s1.playoffs.startWeek, last + 2);
+  call('settings', { t: T, changes: { 'schedule.regularWeeks': sc0.regularWeeks } });
+  assert.strictEqual(LH.league.load().settings.playoffs.startWeek, last + 1);
+});
 check('boot: the app’s data loads with the edition’s settings', () => {
   boot = JSON.parse(LH.api.doGet({ parameter: { a: 'boot' } }).getContent());
   assert.ok(boot.ok); assert.strictEqual(boot.teams.length, 12); if (PRODUCT.info.defaults['display.dstLabel']) assert.strictEqual(boot.settings.display.dstLabel, PRODUCT.info.defaults['display.dstLabel']);
@@ -441,6 +451,19 @@ check('public page: a league can hide managers’ names from visitors; signed in
     assert.ok(tryCall('boot', {}).namesHidden, 'by POST without a sign-in: still hidden');
   } finally { call('settings', { t: T, changes: { 'display.publicNames': true } }); }
 });
+check('Activity: 30 moves a page, newest first, a trade once with both sides', () => {
+  const real = LH.league.state, base = real(), fake = [];
+  for (let i = 0; i < 64; i++) fake.push({ at: 1000 + i, type: 'add', team: 't' + (1 + i % 4), adds: [i + 1], drops: [] });
+  fake.push({ at: 2000, type: 'trade', team: 't1', adds: [900], drops: [901], tradeId: 'x1' }, { at: 2000, type: 'trade', team: 't2', adds: [901], drops: [900], tradeId: 'x1', mirror: true });
+  LH.league.state = () => Object.assign({}, base, { tx: fake });
+  try {
+    const p1 = call('activity', { page: 1 }), p3 = JSON.parse(LH.api.doGet({ parameter: { a: 'activity', p: '3' } }).getContent());
+    assert.strictEqual(p1.pages, 3); assert.strictEqual(p1.total, 65);
+    assert.strictEqual(p1.tx[0].type, 'trade'); assert.strictEqual(p1.tx.filter(t => t.tradeId === 'x1').length, 2, 'both sides of the trade');
+    assert.strictEqual(p1.tx.length, 31); assert.strictEqual(p3.page, 3); assert.strictEqual(p3.tx.length, 5); assert.strictEqual(p3.tx[4].at, 1000);
+    assert.ok(p1.players[900] && p1.players[900].n);
+  } finally { LH.league.state = real; }
+});
 check('public page: anyone can see this season’s keepers (just the list), and the page stays shut when the public page is off', () => {
   const k = call('keepers', {});
   assert.ok(k.visitor && Array.isArray(k.current) && !Object.keys(k.mine).length && !Object.keys(k.picks).length);
@@ -493,18 +516,104 @@ check('keepers: costs from this season’s draft, picking waits for the season t
   LH.api.changed(); const money = JSON.parse(LH.api.doGet({ parameter: { a: 'boot' } }).getContent()).money;
   assert.strictEqual(money.teams.filter(r => r.team === 't2')[0].keeper, 40, 'the keeper fee is in Money');
 });
-check('new season: refused until the season is over; then rosters empty, keepers wait for the draft, history saved', () => {
+check('season over: after the league’s last game, no adds, drops, or trades, and claims still waiting don’t go through', () => {
+  const lg = LH.league.load(), s = lg.settings, real = Date.now, end = LH.league.clock(lg, real()).cal[LH.settings.lastWeek(s)].end;
+  const st = LH.league.state(), mine = st.rosters.t2.map(e => e.id), owned = {};
+  Object.keys(st.rosters).forEach(t => st.rosters[t].forEach(e => { owned[e.id] = 1; }));
+  const free = Object.keys(LH.data.universe(s.league.season).p).map(Number).filter(id => !owned[id] && !(st.waivers || {})[id])[0];
+  try {
+    Date.now = () => end - 60000;
+    assert.strictEqual(call('boot', { t: M2 }).closed, '', 'open until the last game is over');
+    // a claim put in before the end, still waiting when the season ends
+    LH.store.locked(() => { const x = LH.league.state(); x.claims.push({ id: 'cX', team: 't2', add: free, drop: mine[mine.length - 1], bid: 0, status: 'pending', at: end - 60000 }); LH.store.put('state', x); });
+    Date.now = () => end + 60000;
+    LH.api.changed();
+    assert.match(call('boot', { t: M2 }).closed, /season is over/);
+    assert.match(tryCall('add', { t: M2, team: 't2', add: free, drop: mine[mine.length - 1] }).error, /season is over/);
+    assert.match(tryCall('drop', { t: M2, team: 't2', drop: mine[mine.length - 1] }).error, /season is over/);
+    LH.jobs.tick();
+    const c = LH.league.state().claims.filter(x => x.id === 'cX')[0];
+    assert.strictEqual(c.status, 'lost'); assert.match(c.note, /season is over/);
+    assert.ok(!LH.league.state().rosters.t2.some(e => e.id === free), 'nobody was added');
+    // days later, with no current week: nothing is looked up for a week that doesn't exist
+    Date.now = () => end + 3 * 86400000; LH.api.changed();
+    assert.strictEqual(LH.league.clock(LH.league.load(), Date.now()).current, null);
+    call('boot', { t: M2 }); call('players', { t: M2, show: '', pos: '', limit: 20 }); LH.jobs.tick();
+    assert.ok(!LH.store.get('stats_null') && !LH.store.get('stats_undefined'), 'no stat lookups for a week that doesn’t exist');
+  } finally { Date.now = real; LH.api.changed(); }
+});
+let year0 = 0, before = {};
+check('new season: refused until the season is over; then last season’s teams stay for the preseason, keepers carry over, history saved', () => {
   assert.match(tryCall('newSeason', { t: T }).error, /isn’t over/);
-  const year = LH.league.load().settings.league.season;
+  const year = year0 = LH.league.load().settings.league.season;
+  before = U.clone(LH.league.state().rosters);
   const r = call('newSeason', { t: T, force: true });
   const lg = LH.league.load(), st = LH.league.state(), sd = LH.league.seasonDoc();
   assert.strictEqual(lg.settings.league.season, year + 1);
-  assert.ok(Object.keys(st.rosters).every(t => st.rosters[t].length === 0));
+  assert.deepStrictEqual(Object.keys(st.rosters).sort().map(t => st.rosters[t].map(e => e.id)), Object.keys(before).sort().map(t => before[t].map(e => e.id)), 'last season’s teams stay until the draft');
+  assert.strictEqual(st.lastYear, year);
   assert.strictEqual(sd.keepers.length, 1); assert.strictEqual(sd.keepers[0].team, 't2');
+  assert.ok(sd.lastInfo && Object.keys(sd.lastInfo.rounds).length > 100, 'last season’s draft rounds are kept for keeper costs');
   assert.ok(LH.store.get('archive_' + year), 'last season is kept');
   assert.ok(lg.lastSeason && lg.lastSeason.points.t1 != null);
   assert.ok(!LH.store.get('draft'), 'a new draft is set up next');
-  assert.match(r.message, /1 keeper/);
+  assert.match(r.message, /pick their keepers/);
+});
+check('preseason: no moves; keepers from last season’s team (hidden from others until picking closes); the draft places them, and its rosters replace last season’s', () => {
+  LH.api.changed();
+  const b = call('boot', { t: M2 });
+  assert.ok(b.preseason && b.preseason.last === year0, 'the app knows it’s the preseason');
+  assert.match(b.closed, /once the draft is done/);
+  const mine = before.t2.map(e => e.id), owned = {};
+  Object.keys(before).forEach(t => before[t].forEach(e => { owned[e.id] = 1; }));
+  const free = Object.keys(LH.data.universe(year0 + 1).p).map(Number).filter(id => !owned[id])[0];
+  assert.match(tryCall('add', { t: M2, team: 't2', add: free, drop: mine[0] }).error, /once the draft is done/);
+  assert.match(tryCall('lineup', { t: M2, team: 't2', roster: before.t2 }).error, /once the draft is done/);
+  assert.match(tryCall('trade', { t: M2, from: 't2', to: 't3', give: [mine[0]], get: [before.t3[0].id] }).error, /once the draft is done/);
+  // keeper picks: open now, for this season, from last season's team (the pick made before carries over)
+  const k = call('keepers', { t: M2 });
+  assert.ok(k.open && k.pre, 'picking is open'); assert.strictEqual(k.next, year0 + 1); assert.strictEqual(k.from, year0);
+  assert.strictEqual(k.mine.t2.length, mine.length);
+  assert.deepStrictEqual(k.picks.t2.map(p => p.id), [LH.league.seasonDoc().keepers[0].player]);
+  assert.match(tryCall('keeperPick', { t: M2, team: 't2', players: [mine[1]] }).error, /can’t keep them again/, 'kept last year');
+  call('keeperPick', { t: M2, team: 't2', players: [mine[2]] });
+  assert.deepStrictEqual(LH.league.seasonDoc().keepers.filter(x => x.team === 't2').map(x => x.player), [mine[2]]);
+  // another manager doesn't see it yet (not in the picks, this season's list, or the Money page)
+  const M3 = call('login', { login: 'mgr4', password: 'newpass4' }).token;
+  const k3 = call('keepers', { t: M3 });
+  assert.ok(!k3.picks.t2 && !k3.current.some(x => x.team === 't2'), 'hidden while picking is open');
+  const kept = (bt) => (((bt.money || { teams: [] }).teams.filter(r => r.team === 't2')[0] || {}).keepers || []).length;
+  LH.api.changed(); assert.strictEqual(kept(call('boot', { t: M3 })), 0, 'no keeper shows on the Money page while picks are hidden');
+  // the draft is set up: the keeper is placed, and a changed pick moves with it
+  call('settings', { t: T, changes: { 'draft.clock': 0 } });
+  call('draftSetup', { t: T, order: Array.from({ length: 12 }, (_, i) => 't' + (i + 1)), rounds: 3 });
+  // (a keeper takes the pick its cost says, or, when keepers don't cost a pick, comes with the team as an extra)
+  const inDraft = (dd, id) => dd.picks.some(p => p.keeper && p.team === 't2' && p.player === id) || (dd.keepers || []).some(x => x.team === 't2' && Number(x.player) === id);
+  assert.ok(inDraft(LH.store.get('draft'), mine[2]));
+  call('keeperPick', { t: M2, team: 't2', players: [mine[3]] });
+  let d = LH.store.get('draft');
+  assert.ok(inDraft(d, mine[3]) && !inDraft(d, mine[2]), 'the draft has the new pick');
+  // the draft starts: keepers are set, and everyone sees them
+  call('draftControl', { t: T, action: 'start' });
+  assert.match(tryCall('keeperPick', { t: M2, team: 't2', players: [mine[2]] }).error, /draft has started/);
+  assert.ok(call('keepers', { t: M3 }).current.some(x => x.team === 't2'), 'everyone sees them now');
+  LH.api.changed(); assert.strictEqual(kept(call('boot', { t: M3 })), 1, 'and on the Money page');
+  assert.ok(LH.league.state().rosters.t2.some(e => e.id === mine[0]), 'last season’s team is still on My Team during the draft');
+  const ranked = call('draftPlayers', { t: T }).ranked, uni = LH.data.universe(year0 + 1).p;
+  for (let guard = 0; guard < 100; guard++) {
+    d = call('draft', { t: T }).draft; if (d.status === 'done') break;
+    const cur = LH.draft.current(d);
+    call('draftPick', { t: T, team: cur.team, player: LH.draft.choose(d, LH.league.load().settings, cur.team, ranked, (id) => { const u = uni[id]; return u && { n: u[0], pos: u[1], tm: u[2] }; }), asCommish: true });
+  }
+  const st = LH.league.state();
+  assert.ok(!st.lastYear, 'the preseason is over');
+  assert.ok(st.rosters.t2.length >= 3); assert.ok(st.rosters.t2.some(e => e.id === mine[3]), 'the keeper is on the new team');
+  assert.ok(!st.rosters.t2.some(e => e.id === mine[0]), 'last season’s team is gone');
+  LH.api.changed(); assert.ok(!call('boot', { t: M2 }).preseason);
+});
+check('draft rankings: ESPN’s draft order when it has one (a kicker or defense isn’t near the top)', () => {
+  const list = call('draftPlayers', { t: T }).players, top = list.slice(0, 24);
+  assert.ok(top.length === 24 && top.every(p => p.pos !== 'K' && p.pos !== 'DST'), top.map(p => p.pos).join(','));
 });
 
 console.log(failed ? '\n' + failed + ' check(s) failed' : '\nall checks passed');

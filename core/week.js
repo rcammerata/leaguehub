@@ -16,7 +16,7 @@
       const times = Object.keys(nfl.weeks[w]).map(t => nfl.weeks[w][t].at).filter(Boolean);
       if (!times.length) return;
       const first = Math.min.apply(null, times), last = Math.max.apply(null, times);
-      out[w] = { first, last, rollover: U.nextEt(last + GAME, s.league.rolloverDay, s.league.rolloverHour),
+      out[w] = { first, last, end: last + GAME, rollover: U.nextEt(last + GAME, s.league.rolloverDay, s.league.rolloverHour),
         hold: s.display.holdLastWeek ? U.nextEt(last + GAME, s.display.holdDay, s.display.holdHour) : 0 };
     });
     return out;

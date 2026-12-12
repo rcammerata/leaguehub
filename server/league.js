@@ -23,11 +23,32 @@
   G.seasonDoc = () => ST.get('season', { schedule: {}, results: {}, bench: {}, lineups: {}, final: {}, keepers: [], payments: [] });
 
   // ---- Time: which week, and when things lock
+  // (after the league's last week, even when the NFL plays another, the league has no current week: its season is over)
   G.clock = (league, now) => {
     const s = league.settings, nfl = D.nfl(s.league.season);
     const cal = W.calendar(s, nfl);
-    const current = W.current(cal, now);
+    let current = W.current(cal, now);
+    if (current && current > S.lastWeek(s)) current = null;
     return { nfl, cal, current, shown: W.shown(cal, now, current, s), now };
+  };
+  // The preseason: after Start the Next Season and until the draft is done, My Team shows last season's team (to look
+  // at, and to pick keepers from), and nobody adds, drops, trades, or changes a lineup. A brand-new league is in its
+  // preseason until its first draft too. (A league on ESPN, or copying one, follows ESPN instead.)
+  G.preseason = (league, st) => {
+    const s = league.settings; st = st || {};
+    if (s.league.mode === 'espn' || s.data.mirror) return false;
+    if (st.lastYear) return true;
+    const d = ST.get('draft');
+    return !(d && d.status === 'done') && !Object.keys(st.rosters || {}).some(t => (st.rosters[t] || []).length);
+  };
+  // Why a manager can't add, drop, trade, or change a lineup right now ('' when they can): in the preseason, and once
+  // the league's last game is over (even when the NFL has another week)
+  G.closed = (league, st, sd, clk) => {
+    if (G.preseason(league, st)) return 'Adds, drops, trades, and lineups open once the draft is done.';
+    // (by the NFL's schedule for the league's last week: without the schedule, nothing closes)
+    const c = clk.cal[S.lastWeek(league.settings)];
+    if (c && clk.now >= c.end) return 'The season is over. Adds, drops, and trades open again after next season’s draft.';
+    return '';
   };
   // Everything the engine needs to know about players this week
   G.ctx = (league, st, clk, by, week) => {
@@ -60,6 +81,8 @@
   // ---- Stats for a week: everyone on a roster (and anyone just moved), refreshed every 2 minutes during games
   G.keepStats = (s) => U.uniq(LH.scoring.needs(s.scoring).concat(D.LINE_STATS));
   G.rows = (league, st, clk, week) => {
+    // (no week, like after the league's last game or before its first: nothing to look up)
+    if (!week) return {};
     const s = league.settings, name = 'stats_' + week;
     const past = ((ST.get('season') || {}).lineups || {})[week] || {};
     // everyone on a roster now, plus everyone who was in that week's saved lineups
@@ -119,8 +142,15 @@
 
   // ---- The week turns over: save the finished week, settle trades that were waiting, reset the waiver order
   G.rollover = (league, st, sd, clk) => {
-    const s = league.settings, changed = [];
-    if (!clk.current) return changed;
+    const s = league.settings, changed = [], lw = S.lastWeek(s);
+    // (once the league's last week has rolled over there's no current week, but that week still gets its final scores)
+    if (!clk.current) {
+      if (st.week && st.week <= lw && clk.cal[lw] && clk.now >= clk.cal[lw].rollover) {
+        for (let w = st.week; w <= lw; w++) { G.finalize(league, st, sd, clk, w, true); changed.push(w); }
+        st.week = lw + 1;
+      }
+      return changed;
+    }
     const was = st.week || clk.current;
     for (let w = was; w < clk.current; w++) {
       G.finalize(league, st, sd, clk, w, true);
@@ -150,7 +180,7 @@
   };
   // Stat corrections: ESPN fixes stats for a few days after the games, so the last week is re-scored daily until Friday
   G.recheck = (league, st, sd, clk) => {
-    const w = (clk.current || 0) - 1;
+    const lw = S.lastWeek(league.settings), w = clk.current ? clk.current - 1 : st && st.week > lw ? lw : 0;
     if (w < league.settings.schedule.startWeek || !sd.final || !sd.final[w]) return false;
     const c = clk.cal[w];
     if (!c || clk.now > c.rollover + 4 * U.DAY || clk.now - sd.final[w] < 12 * U.HOUR) return false;
@@ -224,6 +254,8 @@
       // (a picture link that only gave a blank picture shows as no picture: the team's initials)
       teams: league.teams.map(t => ({ id: t.id, name: t.name, abbrev: t.abbrev || '', logo: t.logo && !(LH.api && LH.api.blankLink && LH.api.blankLink(t)) ? t.logo : null, division: t.division || '', manager: manager(t.id) })),
       week: { current: clk.current, shown: week, playoff: !!inPlayoffs, bestBall: !!week && S.bestBallWeek(s, week), cal: clk.cal, first: s.schedule.startWeek },
+      // the preseason (last: the season the teams on My Team are from), and why moves are closed ('' when they're open)
+      preseason: G.preseason(league, st) ? { last: st.lastYear || 0 } : null, closed: G.closed(league, st, sd, clk),
       nfl: { games: nflGames, byes: clk.nfl.byes },
       players, rosters: st.rosters, scores, games, standings, bracket,
       results: sd.results || {}, finals: sd.final || {},
@@ -232,7 +264,8 @@
       order: st.order, faab: s.waivers.type === 'faab' ? st.faab : null,
       tx: (st.tx || []).slice(-60).reverse(),
       trades: (st.trades || []).filter(t => ['review', 'waiting'].indexOf(t.status) > -1).map(t => ({ id: t.id, from: t.from, to: t.to, give: t.give, get: t.get, status: t.status, reviewUntil: t.reviewUntil || 0, votes: Object.keys(t.votes || {}).length })),
-      draft: draft ? { status: draft.status, type: draft.type, when: s.draft.when } : { status: 'none', when: s.draft.when },
+      // (the draft order: the draft's own once it's set up, before that what the league's setting makes it)
+      draft: draft ? { status: draft.status, type: draft.type, when: s.draft.when, order: draft.order, set: true } : { status: 'none', when: s.draft.when, order: G.preseason(league, st) ? LH.draft.orderFrom(s, league.teams, league.lastSeason || null) : null },
       rules: LH.rulesText(s, league.teams.length),
       backup: LH.backup ? LH.backup.publicInfo() : null,
       money: s.money.enabled ? G.money(league, st, sd, standings, bracket, players, addP) : null,
@@ -242,7 +275,8 @@
   // The Money page's numbers, with this season's keepers (and their names, for "Keeper Fee (J. Sample, R2)"). What
   // rounding kept back is shown only in the commissioner's Payments screen.
   G.money = (league, st, sd, standings, bracket, players, addP) => {
-    const s = league.settings, keepers = (sd.keepers || []).filter(k => sd.keepersFor == null || sd.keepersFor === s.league.season);
+    // (in the preseason, keepers count once everyone's picks show: picking closed, or the draft started)
+    const s = league.settings, keepers = (sd.keepers || []).filter(k => (sd.keepersFor == null || sd.keepersFor === s.league.season) && (!LH.extras || LH.extras.keepersShown(league, st)));
     keepers.forEach(k => { if (k.player) addP(k.player); });
     return LH.money.summary(s, league.teams, sd.results || {}, st.tx || [], keepers, G.places(league, sd, standings, bracket), sd.payments || [], sd.carryIn);
   };

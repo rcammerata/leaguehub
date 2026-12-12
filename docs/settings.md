@@ -137,7 +137,7 @@ Fees, prizes, and payment options.
 | --- | --- | --- |
 | Track money |  | off |
 | Entry fee |  | $0 |
-| Keeper fee by last year’s round | Round 1 first. A player kept last year counts as round 1. | none |
+| Keeper fee by last year’s round | A player kept last year counts as round 1. | none |
 | Free pickups per team |  | 0 |
 | Fee per pickup after that |  | $0 |
 | Show each pickup’s fee on Activity | In parentheses after the team’s name. | off |

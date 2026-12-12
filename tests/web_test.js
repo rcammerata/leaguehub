@@ -105,13 +105,15 @@ const check = async (label, fn) => { try { await fn(); console.log('ok  ' + labe
     await shot(page, '20-card'); await page.keyboard.press('Escape');
     assert.ok(!(await page.$('#pcard .pc')), 'Escape closes the card');
   });
-  await check('lineup: tap a player, then a spot (or get a plain reason)', async () => {
+  await check('lineup: tap a spot, then the player to put there (the lineup changes)', async () => {
     await visit(page, '#team', 'team');
-    const free = page.locator('#main [data-act="moveStart"]:not(:has(.lock))');
-    if (!(await free.count())) return;
-    await free.first().click(); await page.waitForSelector('#main [data-act="moveTo"]', { timeout: 5000 });
+    const team = await page.evaluate(() => APP.myTeam()), before = JSON.stringify(LH.league.state().rosters[team]);
+    const spots = page.locator('#main button.spot[data-act="spotTap"]:not(.lk)');
+    assert.ok(await spots.count(), 'a spot to change');
+    await spots.first().click(); await page.waitForSelector('[data-act="sheetPick"]', { timeout: 5000 });
     await shot(page, '22-moving');
-    await page.locator('#main [data-act="moveTo"]').first().click(); await page.waitForTimeout(1500); await settle(page);
+    await page.locator('[data-act="sheetPick"]').first().click(); await page.waitForTimeout(1500); await settle(page);
+    assert.notStrictEqual(JSON.stringify(LH.league.state().rosters[team]), before, 'the lineup changed');
     await shot(page, '23-moved');
   });
   await check('Past Weeks, My Team’s week picker, and Total Points opening a team’s weeks', async () => {
@@ -254,6 +256,36 @@ const check = async (label, fn) => { try { await fn(); console.log('ok  ' + labe
     await page.waitForSelector('.bub.me', { timeout: 20000 }); await shot(page, '41-dm');
     const d = LH.extras.msgs(); assert.strictEqual(d.board.length, 1); assert.strictEqual(d.board[0].replies.length, 1); assert.strictEqual(Object.keys(d.dms).length, 1);
   });
+  // The page redraws itself (scores, the draft, a check with the league every few minutes and when the app comes back
+  // on screen): nothing typed and not yet saved may be lost, and the box being typed in must stay the same box (on a
+  // phone, replacing it closes the keyboard)
+  await check('typing: unsaved payment options survive the app redrawing itself, and Save saves them', async () => {
+    await visit(page, '#commish/money', 'type0');
+    for (const k of ['money.enabled', 'money.payOptions']) if (!(await page.isChecked('[name="' + k + '"]'))) await page.click('label.check:has([name="' + k + '"])');
+    await page.waitForSelector('#payEd .po-ed [name=po_title]', { state: 'visible' });
+    await page.fill('#payEd .po-ed >> nth=0 >> [name=po_title]', 'Venmo'); await page.fill('#payEd .po-ed >> nth=0 >> [name=po_detail]', '@league');
+    await page.click('[data-act=payRowAdd]'); await page.keyboard.type('Pay');
+    await page.evaluate(() => { window._box = document.activeElement; return APP.refresh(true); }); await page.waitForTimeout(300);
+    assert.ok(await page.evaluate(() => document.activeElement === window._box), 'the box being typed in was replaced');
+    await page.keyboard.type('Pal');
+    await page.evaluate(() => { document.activeElement.blur(); APP.state.fetched = 0; document.dispatchEvent(new Event('visibilitychange')); }); await page.waitForTimeout(800);
+    const rows = await page.evaluate(() => [].map.call(document.querySelectorAll('#payEd .po-ed'), r => r.querySelector('[name=po_title]').value + '|' + r.querySelector('[name=po_detail]').value));
+    assert.deepStrictEqual(rows, ['Venmo|@league', 'PayPal|']);
+    assert.ok(await page.isChecked('[name="money.payOptions"]'), 'Payment options switched itself off');
+    await page.click('form[data-form=settings] button[type=submit]');
+    await page.waitForFunction(() => !document.querySelector('#app [data-dirty]'), null, { timeout: 20000 });
+    assert.deepStrictEqual(call('payInfo', { t: T }).options.map(o => o.title), ['Venmo', 'PayPal']);
+    assert.strictEqual(LH.league.load().settings.money.payOptions, true);
+  });
+  await check('typing: a message being written survives a redraw, and the box empties once it\'s sent', async () => {
+    await visit(page, '#messages', 'type1');
+    await page.fill('form[data-form="postBoard"] textarea', 'Half typed');
+    await page.evaluate(() => { document.activeElement.blur(); return APP.refresh(true); }); await page.waitForTimeout(300);
+    assert.strictEqual(await page.inputValue('form[data-form="postBoard"] textarea'), 'Half typed');
+    await page.click('form[data-form="postBoard"] button[type=submit]'); await page.waitForFunction(() => document.querySelector('form[data-form="postBoard"] textarea').value === '', null, { timeout: 20000 });
+    await page.evaluate(() => APP.refresh(true)); await page.waitForTimeout(300);
+    assert.strictEqual(await page.inputValue('form[data-form="postBoard"] textarea'), '');
+  });
   await check('sign in: "Keep me signed in" off keeps the sign-in only for this visit', async () => {
     const ctx3 = await browser.newContext({ viewport: { width: 390, height: 844 } }); const p3 = await ctx3.newPage(); watch(p3, 'keep');
     await p3.goto(s.url + '#login'); await p3.waitForSelector('form[data-form="login"]');
@@ -282,6 +314,58 @@ const check = async (label, fn) => { try { await fn(); console.log('ok  ' + labe
     await p4.waitForSelector('#main a.match', { timeout: 30000 }); await shot(p4, '50-selfhost');
     assert.ok(await p4.evaluate(() => window.APP.selfHosted), 'it knows it runs inside the Google web app');
     await ctx4.close();
+  });
+  // ---- The playoffs: the round's name under the week, a Playoff Bracket button beside Matchups, the bracket (one round
+  // at a time on a phone), and a matchup from the bracket that goes back to it
+  await check('playoffs: round name, Playoff Bracket button, the bracket, and a matchup that goes back to it', async () => {
+    LH.store.locked(() => { const lg = LH.league.load(), cur = LH.league.clock(lg, Date.now()).current; lg.settings.schedule.regularWeeks = cur - lg.settings.schedule.startWeek; lg.settings.playoffs.startWeek = cur; LH.store.put('league', lg); });
+    LH.api.changed(); await page.evaluate(() => APP.refresh(true)); await page.waitForTimeout(500);
+    await visit(page, '#home', 'po-home');
+    assert.match(await page.textContent('#main .ph'), /Quarterfinals|Semifinals|Round 1|Championship|Super Bowl/);
+    const btn = await page.$('#main .sh-btn'); assert.ok(btn, 'the Playoff Bracket button');
+    const hb = await page.evaluate(() => { const r = document.querySelector('.sh-row'), b = document.querySelector('.sh-btn'); return [r.getBoundingClientRect().height, b.getBoundingClientRect().height, b.getBoundingClientRect().right, r.getBoundingClientRect().right]; });
+    assert.ok(Math.abs(hb[0] - hb[1]) < 2 && Math.abs(hb[2] - hb[3]) < 2, 'as tall as both lines, at the right: ' + hb.join(', '));
+    await btn.click(); await page.waitForFunction(() => location.hash === '#playoffs'); await settle(page); await shot(page, 'po-bracket');
+    assert.match(await page.textContent('#main .back'), /This Week/);
+    const rounds = await page.evaluate(() => { const el = document.querySelector('.bk .bracket'); return { n: el.children.length, one: el.children[0].getBoundingClientRect().width >= el.clientWidth - 2 }; });
+    assert.ok(rounds.n >= 2 && rounds.one, 'one round at a time on a phone');
+    // (each page is drawn when its address changes: wait for the page itself, not just the address)
+    const backSays = (re) => page.waitForFunction((src) => new RegExp(src).test((document.querySelector('#main .back') || {}).textContent || ''), re.source, { timeout: 15000 });
+    await page.click('.bk .bracket a.bgame'); await page.waitForFunction(() => /^#m\//.test(location.hash)); await settle(page);
+    await backSays(/Playoff Bracket/);
+    await page.click('#main .back'); await page.waitForFunction(() => location.hash === '#playoffs' && document.querySelector('.bk')); await settle(page);
+    await backSays(/This Week/);
+    await visit(page, '#more', 'po-more');
+    assert.match(await page.textContent('#main .list .item:first-child'), /Playoff Bracket/);
+    // a computer shows every round side by side
+    await dp.evaluate(() => APP.refresh(true)); await visit(dp, '#playoffs', 'd-po-bracket'); await dp.waitForSelector('.bk .bracket .round');
+    const side = await dp.evaluate(() => { const r = [].map.call(document.querySelectorAll('.bk .bracket .round'), x => x.getBoundingClientRect()); return r.length > 1 && r.every(x => Math.abs(x.top - r[0].top) < 2) && r[r.length - 1].right <= innerWidth; });
+    assert.ok(side, 'every round in a row');
+  });
+  // ---- The preseason (Start the Next Season, before the draft): last season's team on My Team, no moves, and This
+  // Week is the Preseason, with the draft, your keeper, and the draft order
+  await check('preseason: This Week is the Preseason, My Team is last season’s team, moves are closed, Draft and Keepers first in More', async () => {
+    call('settings', { t: T, changes: { 'keepers.max': 1, 'draft.when': Date.now() + 3 * 86400000 } });
+    call('newSeason', { t: T, force: true }); LH.api.changed();
+    await page.evaluate(() => APP.refresh(true)); await page.waitForTimeout(500);
+    await visit(page, '#home', 'pre-home');
+    assert.strictEqual((await page.textContent('#main h1')).trim(), 'Preseason');
+    assert.match(await page.textContent('.tabbar'), /Preseason/);
+    assert.ok(await page.$('.pre-join[disabled]'), 'Join the Draft waits until 30 minutes before');
+    await page.click('[data-act=preTab][data-v=keepers]'); await page.waitForSelector('.kr.kp2', { timeout: 20000 }); await shot(page, 'pre-keepers');
+    await page.click('[data-act=preTab][data-v=order]'); await page.waitForSelector('.do-row'); assert.strictEqual((await page.$$('.do-row')).length, 12);
+    await visit(page, '#team', 'pre-team');
+    assert.match(await page.textContent('#main .notice'), /once the draft is done/);
+    assert.ok((await page.$$('#main .rrow.pre')).length > 5, 'last season’s team');
+    await visit(page, '#players', 'pre-players');
+    assert.match(await page.textContent('#main .notice'), /once the draft is done/); assert.ok(!(await page.$('[data-act=addStart]')), 'no Add buttons');
+    await visit(page, '#more', 'pre-more');
+    assert.deepStrictEqual((await page.$$eval('#main .list .tn', x => x.slice(0, 2).map(e => e.textContent.trim()))), ['Draft', 'Keepers']);
+    // 30 minutes before: the button turns on
+    call('settings', { t: T, changes: { 'draft.when': Date.now() + 20 * 60000 } }); LH.api.changed();
+    await page.evaluate(() => APP.refresh(true)); await visit(page, '#home', 'pre-home2');
+    await page.click('[data-act=preTab][data-v=draft]').catch(() => {});
+    assert.ok(await page.$('a.pre-join[href="#draft"]'), 'Join the Draft is on');
   });
   await check('no script errors anywhere', () => assert.deepStrictEqual(errors, []));
   await browser.close(); s.server.close();

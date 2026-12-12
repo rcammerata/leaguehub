@@ -104,6 +104,12 @@ check('schedule: every team plays once a week, nobody plays itself', () => {
   assert.strictEqual(Object.keys(sch).length, 14);
   Object.keys(sch).forEach(w => { const seen = {}; assert.strictEqual(sch[w].length, 6); sch[w].forEach(g => { assert.notStrictEqual(g[0], g[1]); assert.ok(!seen[g[0]] && !seen[g[1]]); seen[g[0]] = seen[g[1]] = 1; }); });
 });
+check('playoffs start the week after the regular season, and move with it (a longer or shorter season, a later first week)', () => {
+  assert.strictEqual(S.apply(s, { 'schedule.regularWeeks': 13 }).playoffs.startWeek, 14);
+  assert.strictEqual(S.apply(S.apply(s, { 'schedule.regularWeeks': 13 }), { 'schedule.regularWeeks': 15 }).playoffs.startWeek, 16);
+  assert.strictEqual(S.apply(s, { 'schedule.startWeek': 2 }).playoffs.startWeek, 16);
+  assert.strictEqual(S.lastWeek(S.apply(s, { 'schedule.regularWeeks': 10, 'playoffs.teams': 8 })), 13);
+});
 check('schedule: play your division twice', () => {
   const t = S.apply(s, { 'schedule.type': 'division' }), sch = LH.season.makeSchedule(t, teams), count = {};
   Object.keys(sch).forEach(w => sch[w].forEach(g => { const k = g.slice().sort().join('|'); count[k] = (count[k] || 0) + 1; }));

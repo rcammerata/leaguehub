@@ -97,7 +97,8 @@
   // Runs a request with the button showing it's working; shows the result (or the plain error) and refreshes
   APP.run = (btn, a, body, ok) => {
     if (btn) { btn.disabled = true; btn.dataset.label = btn.innerHTML; btn.innerHTML = '<span class="spin"></span>'; }
-    return APP.api(a, body).then(r => { if (ok !== false) APP.toast(typeof ok === 'string' ? ok : (r.message || 'Done.')); return APP.refresh(true).then(() => r); })
+    // (a save that worked: the form's changes are saved, so the page can show what the league has now)
+    return APP.api(a, body).then(r => { if (btn && btn.form && APP.saved) APP.saved(btn.form); if (ok !== false) APP.toast(typeof ok === 'string' ? ok : (r.message || 'Done.')); return APP.refresh(true).then(() => r); })
       .catch(e => { APP.toast(e.message); throw e; })
       .finally(() => { if (btn && document.body.contains(btn)) { btn.disabled = false; btn.innerHTML = btn.dataset.label; } });
   };
@@ -242,7 +243,8 @@
     const b = APP.state.boot, games = (b.nfl || {}).games || {};
     if (!tm || tm === 'FA') return null;
     const g = games[tm];
-    if (!g) return 'BYE';
+    // (no week on: the preseason, or after the season, there are no games, so nobody is "on a bye")
+    if (!g) return b.week && b.week.shown ? 'BYE' : null;
     // (a game the NFL hasn't given a time yet: its day, then TBD)
     return { o: (g.home ? 'vs ' : '@') + g.opp, t: g.tbd ? U.when(g.at).replace(/,?\s*\d{1,2}:\d\d\s*[AP]M$/, '') + ' TBD' : U.when(g.at), s: g.s, d: g.s === 'post' && !g.d ? 'Final' : g.d, sc: g.sc };
   };

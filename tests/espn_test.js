@@ -5,7 +5,7 @@ const assert = require('assert'), fs = require('fs'), os = require('os'), path =
 const { loadServer, makeGas } = require('./gas');
 const out = fs.mkdtempSync(path.join(os.tmpdir(), 'lh-espn-'));
 execFileSync('node', [path.join(__dirname, '..', 'build.js'), require('./product').id, out]);
-let fake = null, sawCookie = '', espnTx = [];
+let fake = null, sawCookie = '', espnTx = [], boxScores = false;
 const real = makeGas().UrlFetchApp.fetch;
 const fetch = (url, o) => {
   if (/mystique-api\.fantasy\.espn\.com\/apis\/v1\/domains\/lm\/images\/abc/.test(url)) {
@@ -29,6 +29,12 @@ const fetch = (url, o) => {
     if (/view=mTransactions2/.test(url)) {
       const want = ((JSON.parse(((o || {}).headers || {})['x-fantasy-filter'] || '{}').transactions || {}).filterType || {}).value || [];
       return { getResponseCode: () => 200, getContentText: () => JSON.stringify({ transactions: espnTx.filter(x => want.indexOf(x.type) > -1) }) };
+    }
+    // a week's box scores: each team's lineup that week, with ESPN's own points (the QB has them all)
+    if (/view=mBoxscore/.test(url) && boxScores) {
+      const w = Number((/scoringPeriodId=(\d+)/.exec(url) || [])[1]);
+      const side = (x) => x && { teamId: x.teamId, totalPoints: x.totalPoints, rosterForCurrentScoringPeriod: { entries: teams[x.teamId - 1].roster.entries.map((e, i) => Object.assign({}, e, { playerPoolEntry: { appliedStatTotal: i === 0 ? x.totalPoints : 0 } })) } };
+      return { getResponseCode: () => 200, getContentText: () => JSON.stringify({ schedule: fake.schedule.filter(m => m.matchupPeriodId === w).map(m => ({ matchupPeriodId: w, home: side(m.home), away: side(m.away) })) }) };
     }
     if (/view=mDraftDetail/.test(url)) { const yr = Number((/seasons\/(\d+)/.exec(url) || [])[1]); return { getResponseCode: () => 200, getContentText: () => JSON.stringify({ draftDetail: { picks: yr === season ? draftNow() : draftLast() } }) }; }
     return { getResponseCode: () => 200, getContentText: () => JSON.stringify(fake) };
@@ -148,8 +154,10 @@ check('mirror: the moves made on ESPN before the copying started come in once, w
   const appOf = (eid) => map[eid], day = 864e5, old = Date.now() - 30 * day;
   const add = (id, type, team, pid, at, extra) => Object.assign({ id, type, status: 'EXECUTED', scoringPeriodId: 3, processDate: at, items: [{ type: 'ADD', playerId: pid, fromTeamId: 0, toTeamId: team }] }, extra || {});
   const p = () => byPos.WR.shift();
-  espnTx = [add('a1', 'FREEAGENT', 5, p(), old), add('a2', 'WAIVER', 5, p(), old + day), add('a3', 'FREEAGENT', 5, p(), old + 2 * day), add('a4', 'FREEAGENT', 5, p(), old + 3 * day), add('a5', 'WAIVER', 5, p(), old + 4 * day),
-    add('bad', 'WAIVER', 5, p(), old, { status: 'FAILED_INVALIDPLAYERSOURCE' }), add('late', 'FREEAGENT', 5, p(), Date.now() + day)];
+  // (a5 twice: ESPN sometimes lists one move under two ids, a minute apart)
+  const p5 = p();
+  espnTx = [add('a1', 'FREEAGENT', 5, p(), old), add('a2', 'WAIVER', 5, p(), old + day), add('a3', 'FREEAGENT', 5, p(), old + 2 * day), add('a4', 'FREEAGENT', 5, p(), old + 3 * day), add('a5', 'WAIVER', 5, p5, old + 4 * day),
+    add('a5again', 'WAIVER', 5, p5, old + 4 * day + 60000), add('bad', 'WAIVER', 5, p(), old, { status: 'FAILED_INVALIDPLAYERSOURCE' }), add('late', 'FREEAGENT', 5, p(), Date.now() + day)];
   espnTx[0].items.push({ type: 'DROP', playerId: 99999901, fromTeamId: 5, toTeamId: 0 });
   P.deleteProperty(key); P.deleteProperty(key + '_AT');
   call('mirror', { t: T, run: true });
@@ -162,6 +170,28 @@ check('mirror: the moves made on ESPN before the copying started come in once, w
   call('mirror', { t: T, run: true });
   assert.strictEqual(LH.league.state().tx.filter(t => t.imported).length, 5, 'never twice');
   espnTx = [];
+});
+check('mirror: moves that came in twice before that was checked are taken out once, and the fees counted again', () => {
+  const P = g.PropertiesService.getScriptProperties();
+  LH.store.locked(() => { const st = LH.league.state(), a = st.tx.filter(t => t.imported)[1]; st.tx.push(Object.assign({}, a, { id: a.id + 'x', at: a.at + 30000, fee: 0 })); LH.store.put('state', st); });
+  assert.strictEqual(LH.league.state().tx.filter(t => t.imported).length, 6);
+  P.deleteProperty('LH_TXDEDUPE_1');
+  call('mirror', { t: T, run: true });
+  const mine = LH.league.state().tx.filter(t => t.imported).sort((a, b) => a.at - b.at), rule = (LH.PRODUCT || {}).txRule;
+  assert.strictEqual(mine.length, 5, 'the copy is gone');
+  if (rule) assert.deepStrictEqual(mine.map(t => t.fee), [0, 0, 0, 0, rule.moveFee]);
+  assert.strictEqual(P.getProperty('LH_TXDEDUPE_1'), '1');
+});
+check('mirror: earlier weeks’ lineups come in when they add up to the week’s score by ESPN’s own points, once', () => {
+  const P = g.PropertiesService.getScriptProperties(), key = 'LH_LINEUPS_' + season + '_2';
+  const sd0 = LH.league.seasonDoc(), w = Object.keys(sd0.results || {}).map(Number).filter(x => !(sd0.lineups || {})[x])[0];
+  assert.ok(w, 'a finished week with no lineups yet');
+  boxScores = true; P.deleteProperty(key); P.deleteProperty(key + '_AT');
+  try { call('mirror', { t: T, run: true }); } finally { boxScores = false; }
+  const sd = LH.league.seasonDoc(), t1 = LH.league.load().espn.teams[1];
+  assert.ok(sd.lineups[w] && sd.lineups[w][t1] && sd.lineups[w][t1].length === 11, 'week ' + w + ' lineups came in');
+  assert.ok(P.getProperty(key), 'once');
+  assert.ok((call('mirror', { t: T }).log || []).some(x => /Brought in the lineups/.test(x.text)), 'and the mirror log says so');
 });
 // The trial run makes moves the way a manager would here. (Games may be under way while this runs, so nobody's locked.)
 // (no game locks, and no week's waivers: from Tuesday's rollover until Wednesday's run everyone is on waivers, which

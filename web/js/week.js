@@ -19,6 +19,19 @@
     return games.sort((x, y) => ((y.a === my || y.b === my) - (x.a === my || x.b === my)));
   };
   const KIND = { final: 'Championship', third: 'Third Place', bracket: 'Playoffs', consolation: 'Consolation' };
+  // The playoff round a week is in ("Quarterfinals", "Semifinals"; the last one is the league's own name for its title
+  // game, like "Super Bowl"), or '' for a regular season week
+  APP.champName = () => APP.settings().league.champLabel || 'Championship';
+  APP.roundName = (w) => {
+    const b = APP.state.realBoot || APP.state.boot, br = b && b.bracket, r = br && br.rounds.filter(x => x.weeks.indexOf(Number(w)) > -1)[0];
+    return r ? (r.name === 'Championship' ? APP.champName() : r.name) : '';
+  };
+  // "Matchups" with its note, and in the playoffs a Playoff Bracket button at the right, as tall as both lines
+  APP.matchupsHead = (playoff, from) => {
+    const b = APP.state.realBoot || APP.state.boot, head = APP.section('Matchups', 'Click matchup for further details');
+    if (!playoff || !(b && b.bracket)) return head;
+    return '<div class="sh-row">' + head + '<a class="btn sh-btn" href="#playoffs" data-go="#playoffs" data-from="' + esc(from) + '">' + APP.icon('playoffs') + 'Playoff Bracket</a></div>';
+  };
   const NBSP = ' ';
 
   const score = (id) => (APP.state.boot.scores || {})[id] || { actual: 0, proj: 0, starters: [], bench: [] };
@@ -42,7 +55,7 @@
   APP.trend = (sc) => { const d = APP.trendOf(sc); return d >= 10 ? '<span class="trend up" title="' + APP.projPts(d) + ' above the starters’ projections">▲</span>' : d <= -10 ? '<span class="trend down" title="' + APP.projPts(-d) + ' below the starters’ projections">▼</span>' : ''; };
   const noteFor = (sc, r) => r === 'win' ? 'Win' : r === 'lose' ? 'Loss' : r === 'tie' ? 'Tie' : isDone(sc) ? 'Final' : 'Proj. ' + APP.projPts(sc.proj, sc.actual);
   const noteHtml = (sc, r) => esc(noteFor(sc, r)) + (/^(win|lose|tie)$/.test(r) || isDone(sc) ? '' : APP.trend(sc));
-  const gameLabel = (g) => g.kind && g.kind !== 'regular' ? (g.kind === 'bracket' && g.round ? g.round : KIND[g.kind] || g.round || '') : '';
+  const gameLabel = (g) => g.kind && g.kind !== 'regular' ? (g.kind === 'final' ? APP.champName() : g.kind === 'bracket' && g.round ? g.round : KIND[g.kind] || g.round || '') : '';
   const colorOf = (g) => COLORS[Math.max(0, ordered().indexOf(g)) % COLORS.length];
 
   // ---- This Week
@@ -110,29 +123,43 @@
     APP.onScreen(APP.tickerStart);
     return APP.section('Top Scores', all ? 'Sorted by score' : 'Sorted by projection') + '<div class="card ticker" id="ticker"><div class="tk-track">' + copy(false) + copy(true) + '</div></div>';
   };
+  // After the league's last game: this season's champion (with second and third), the top three in total points, and
+  // the way to the bracket, the final standings, and League History. Before a season starts: last season's champion.
   const offseason = () => {
-    const b = APP.state.boot, br = b.bracket, h = (b.history || [])[0], d = b.draft || {};
-    const parts = [];
-    if (br && br.champion) parts.push('<div class="card empty"><p><b>' + esc(b.league.season) + ' Champion: ' + esc(APP.team(br.champion).name) + '</b></p>' + (APP.team(br.champion).manager ? '<p class="sub">' + esc(APP.team(br.champion).manager) + '</p>' : '') + '</div>');
+    const b = APP.state.boot, s = APP.settings(), br = b.bracket, h = (b.history || [])[0], d = b.draft || {};
+    const parts = [], over = b.week && b.week.current === null && Object.keys(b.results || {}).length;
+    if (over && br && br.champion) {
+      const label = s.league.champLabel || 'Championship', team = APP.team(br.champion);
+      const total = (id) => U.sum(Object.keys(b.results || {}), w => U.num((b.results[w] || {})[id]));
+      const place = (n, id, right) => id ? '<div class="place"><span class="p">' + n + '</span><span class="who so-who">' + APP.logo(id, 'xs') + '<span>' + esc(APP.team(id).name) + '</span></span><span class="amt">' + right + '</span></div>' : '';
+      parts.push('<div class="payouts so"><div class="card so-champ"><h3>' + esc(b.league.season + ' ' + label + ' Champion') + '</h3>' +
+        '<div class="so-team">' + APP.logo(br.champion) + '<div><b>' + esc(team.name) + '</b>' + (team.manager ? '<span class="sub">' + esc(team.manager) + '</span>' : '') + '</div></div>' +
+        place(2, br.runnerUp, '<span class="so-l">Runner-Up</span>') + place(3, br.third, '<span class="so-l">Third Place</span>') + '</div>' +
+        '<div class="card"><h3>Total Points</h3>' + b.teams.map(t => ({ id: t.id, v: total(t.id) })).sort((x, y) => y.v - x.v).slice(0, 3).map((x, i) => place(i + 1, x.id, APP.pts(x.v))).join('') + '</div></div>' +
+        '<div class="btns so-go"><a class="btn" href="#playoffs" data-go="#playoffs" data-from="#home|Season Over">Playoff Bracket</a><a class="btn" href="#standings">Final Standings</a><a class="btn" href="#history">League History</a></div>');
+    }
+    else if (br && br.champion) parts.push('<div class="card empty"><p><b>' + esc(b.league.season) + ' Champion: ' + esc(APP.team(br.champion).name) + '</b></p>' + (APP.team(br.champion).manager ? '<p class="sub">' + esc(APP.team(br.champion).manager) + '</p>' : '') + '</div>');
     else if (h && (h.champion || [])[0]) parts.push('<div class="card empty"><p><b>' + esc(h.season) + ' Champion: ' + esc(h.champion[0].manager || h.champion[0].team) + '</b></p>' + (h.champion[0].manager ? '<p class="sub">' + esc(h.champion[0].team) + '</p>' : '') + '</div>');
     if (d.when) parts.push('<div class="card empty"><p><b>Draft: ' + esc(U.when(d.when, { date: true })) + '</b></p><p class="sub"><a class="link" href="#draft">Go to the Draft</a></p></div>');
     if (!parts.length) parts.push('<div class="card empty"><p><b>No games this week.</b></p><p class="sub">Scores and matchups show up here when the season starts.</p></div>');
-    return '<div class="matches">' + parts.join('') + '</div>';
+    // (the season's end has its own layout: the two cards side by side on a computer, then the buttons)
+    return over && br && br.champion ? parts.join('') : '<div class="matches">' + parts.join('') + '</div>';
   };
   APP.views.home = () => {
     const b = APP.state.boot, wk = b.week, s = APP.settings();
+    // (from Start the Next Season until the draft is done, This Week is the Preseason: the draft, keepers, draft order)
+    if (b.preseason && APP.views.preseason) return APP.views.preseason();
     if (!wk.shown) return APP.title(wk.current === null && Object.keys(b.results || {}).length ? 'Season Over' : 'Offseason', b.league.season + ' Season') + offseason();
     const held = wk.current && wk.shown !== wk.current;
-    let html = APP.title('Week ' + wk.shown, wk.playoff ? 'Playoffs' : 'Regular Season');
+    let html = APP.title('Week ' + wk.shown, wk.playoff ? APP.roundName(wk.shown) || 'Playoffs' : 'Regular Season');
     // before the draft (nobody has players yet): when it is, and the way in
     const d = b.draft || {}, drafted = Object.keys(b.rosters || {}).some(t => (b.rosters[t] || []).length);
     if (!drafted && d.status !== 'done') html += '<div class="card empty" style="margin-bottom:14px"><p><b>' + (d.status === 'live' ? 'The draft is on now' : d.when ? 'Draft: ' + esc(U.when(d.when, { date: true })) : 'The draft hasn’t been scheduled yet') + '</b></p><p class="sub"><a class="link" href="#draft">' + (d.status === 'live' ? 'Join the Draft' : 'Go to the Draft') + '</a></p></div>';
     if (held && s.display.holdLastWeek) html += '<div class="notice">Final scores. Week ' + wk.current + ' shows here ' + U.DOW[s.display.holdDay] + ' at ' + ((s.display.holdHour % 12) || 12) + ' ' + (s.display.holdHour < 12 ? 'AM' : 'PM') + '.</div>';
-    if (wk.bestBall) html += '<div class="notice">Your bench counts this week. At the end of the week, your best possible lineup is used.</div>';
     const games = ordered();
     const ids = U.uniq([].concat(...games.map(g => [g.a, g.b])));
     if (ids.some(id => score(id).actual > 0 || score(id).proj > 0)) html += topScores(ids);
-    if (games.length) html += APP.section('Matchups', 'Click matchup for further details') + '<div class="matches">' + games.map(matchCard).join('') + '</div>';
+    if (games.length) html += APP.matchupsHead(wk.playoff, '#home|This Week') + '<div class="matches">' + games.map(matchCard).join('') + '</div>';
     else html += '<div class="card empty"><p><b>No matchups this week.</b></p></div>';
     return html;
   };
@@ -180,14 +207,14 @@
       '<label class="wkpick past"><span class="wkv" aria-hidden="true">Week ' + w + '</span><select data-change="weekGo" aria-label="Week">' + weeks.slice().reverse().map(x => '<option value="' + x + '"' + (x === w ? ' selected' : '') + '>Week ' + x + '</option>').join('') + '</select></label>' +
       '<button type="button" class="wkstep nx" data-go="#week/' + (weeks[i + 1] || w) + '"' + (i < weeks.length - 1 ? '' : ' disabled') + ' aria-label="Later week">' + APP.icon('back') + '</button></div>';
     // "Week 13 Final" in the heading, Final in grey at the same size
-    const head = APP.title('Week ' + w, w > s.schedule.regularWeeks ? 'Playoffs' : 'Regular Season').replace('<h1>Week ' + w + '</h1>', '<h1>Week ' + w + ' <span class="h1-tag">Final</span></h1>') + nav;
+    const head = APP.title('Week ' + w, w > s.schedule.regularWeeks ? APP.roundName(w) || 'Playoffs' : 'Regular Season').replace('<h1>Week ' + w + '</h1>', '<h1>Week ' + w + ' <span class="h1-tag">Final</span></h1>') + nav;
     const d = APP.weekData(w);
     if (!d) return head + loading;
     if (d.error) return head + failed(d);
     APP.state.pastWk = w;
     return head + APP.withWeek(d, () => {
       const games = ordered(), ids = U.uniq([].concat(...games.map(g => [g.a, g.b])));
-      return (ids.length ? topScores(ids) : '') + (games.length ? APP.section('Matchups', 'Click matchup for further details') + '<div class="matches">' + games.map(matchCard).join('') + '</div>' : '<div class="card empty"><p><b>No matchups that week.</b></p></div>');
+      return (ids.length ? topScores(ids) : '') + (games.length ? APP.matchupsHead(w > s.schedule.regularWeeks, '#week/' + w + '|Week ' + w) + '<div class="matches">' + games.map(matchCard).join('') + '</div>' : '<div class="card empty"><p><b>No matchups that week.</b></p></div>');
     });
   };
   APP.actions.weekGo = (el) => APP.go('#week/' + el.value);
@@ -201,9 +228,11 @@
     return APP.withWeek(d, () => APP.views.m(a, bId));
   };
 
-  // ---- Ticker motion: slides on its own and pauses while touched (phones) or while the mouse is over it (computers),
-  // then resumes a few seconds later. Phones swipe it; computers scroll it sideways. With reduced motion it only moves by hand.
-  const SPEED = 30, RESUME = 3000;
+  // ---- Ticker motion: slides on its own and pauses while touched (phones) or while the mouse is over it (computers).
+  // After a swipe it waits 3 seconds before moving again; once the mouse moves off it, half a second (and a bit over a
+  // second after scrolling it sideways). Phones swipe it; computers scroll it sideways. With reduced motion it only
+  // moves by hand.
+  const SPEED = 30, RESUME = 3000, RESUME_MOUSE = 500, RESUME_WHEEL = 1200;
   const tk = { el: null, track: null, w: 0, pos: 0, vel: 0, last: 0, raf: 0, drag: null, hover: false, focus: false, resumeAt: 0, noClick: false };
   const reduced = !!(window.matchMedia && matchMedia('(prefers-reduced-motion: reduce)').matches);
   APP.tickerStart = () => {
@@ -230,7 +259,7 @@
     tk.raf = requestAnimationFrame(frame);
   };
   const bind = (el) => {
-    const hold = () => { tk.resumeAt = Date.now() + RESUME; };
+    const hold = (ms) => { tk.resumeAt = Date.now() + (ms == null ? RESUME : ms); };
     el.addEventListener('pointerdown', (e) => { if (e.pointerType === 'mouse') return; tk.drag = { id: e.pointerId, x: e.clientX, pos: tk.pos, lastX: e.clientX, lastT: e.timeStamp, moved: 0 }; tk.vel = 0; tk.noClick = false; });
     el.addEventListener('pointermove', (e) => {
       const g = tk.drag; if (!g || e.pointerId !== g.id) return;
@@ -249,10 +278,10 @@
       let dx = e.deltaX, dy = e.deltaY;
       if (e.shiftKey && !dx) { dx = dy; dy = 0; }
       if (Math.abs(dx) <= Math.abs(dy)) return;
-      e.preventDefault(); tk.vel = 0; tk.pos += dx * (e.deltaMode === 1 ? 16 : e.deltaMode === 2 ? el.clientWidth : 1); paint(); hold();
+      e.preventDefault(); tk.vel = 0; tk.pos += dx * (e.deltaMode === 1 ? 16 : e.deltaMode === 2 ? el.clientWidth : 1); paint(); hold(RESUME_WHEEL);
     }, { passive: false });
     el.addEventListener('pointerenter', (e) => { if (e.pointerType === 'mouse') tk.hover = true; });
-    el.addEventListener('pointerleave', (e) => { if (e.pointerType === 'mouse') { tk.hover = false; hold(); } });
+    el.addEventListener('pointerleave', (e) => { if (e.pointerType === 'mouse') { tk.hover = false; hold(RESUME_MOUSE); } });
     el.addEventListener('focusin', (e) => { let kb = false; try { kb = e.target.matches(':focus-visible'); } catch (err) {} const a = kb && e.target.closest('.tk'); if (a) { tk.focus = true; el.scrollLeft = 0; tk.pos = a.offsetLeft - 12; paint(); } });
     el.addEventListener('focusout', () => { if (tk.focus) { tk.focus = false; hold(); } });
   };

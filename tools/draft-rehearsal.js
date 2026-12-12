@@ -79,6 +79,12 @@ const check = (label, ok, more) => { console.log((ok ? 'ok  ' : 'FAIL ') + label
   }
   check('a manager can queue players before the draft', queued.length === 3, queued.join(', '));
 
+  // ---- Manager t9 starts typing a search and is still in the box when the first picks come in (the box must never be
+  // replaced: on a phone that closes the keyboard mid-word)
+  const typer = phones[8].page;
+  await typer.click('form[data-form="dsearch"] input').catch(() => {}); await typer.keyboard.type('an');
+  await typer.evaluate(() => { window.__box = document.activeElement; });
+  let typed = false;
   call('draftControl', { t: T, action: 'start' });
   const t0 = Date.now();
   const SLOW = 't10', LEAVES = 't11', QUEUER = 't12', RACE = 't5';
@@ -94,6 +100,12 @@ const check = (label, ok, more) => { console.log((ok ? 'ok  ' : 'FAIL ') + label
       const d = LH.store.get('draft');
       if (d.status === 'done') return d;
       const made = d.picks.filter(p => p.player).length;
+      if (!typed && made >= 6) {
+        typed = true;
+        const r = await typer.evaluate(() => ({ same: document.activeElement === window.__box && document.body.contains(window.__box), v: window.__box.value, rows: document.querySelectorAll('.prow-list .prow').length }));
+        check('a manager typing a search keeps typing while picks come in', r.same && r.v === 'an' && r.rows > 0, 'same box: ' + r.same + ', words: ' + r.v + ', players shown: ' + r.rows);
+        await typer.evaluate(() => document.activeElement.blur());
+      }
       // the commissioner: pause for 6 seconds at pick 8, add 30 seconds at pick 14, undo pick 20 (once each)
       if (!paused && made === 8) {
         paused = true; const cp = phones[0].page;

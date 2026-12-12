@@ -52,11 +52,31 @@
       });
     }
     out.sort((a, b) => a.at - b.at);
-    const count = {}, free = Number((rule || s.money).freeMoves) || 0, fee = Number((rule || s.money).moveFee) || 0;
-    out.forEach(t => { if (t.type !== 'trade' && t.adds.length) { count[t.team] = (count[t.team] || 0) + 1; t.fee = count[t.team] > free ? fee : 0; } });
+    // (ESPN sometimes lists one move twice, under two ids: the same team, players, and time)
+    const kept = LH.espnMoves.dedupe(out);
+    LH.espnMoves.fees(kept, rule || s.money);
+    return kept;
+  };
+  const moveSig = (t) => t.team + '|' + (t.adds || []).slice().sort().join(',') + '|' + (t.drops || []).slice().sort().join(',');
+  LH.espnMoves.dedupe = (list) => {
+    const out = [];
+    list.forEach(t => { if (t.type === 'trade' || !out.some(o => o.type !== 'trade' && moveSig(o) === moveSig(t) && Math.abs(o.at - t.at) < 10 * U.MIN)) out.push(t); });
     return out;
   };
-  // ---- Each team's lineup in earlier weeks of this season, from ESPN's box scores: { week: { team: [{ id, slot }] } }
+  // pickup fees in order, team by team: the first ones free, then the fee for each
+  LH.espnMoves.fees = (list, rule) => {
+    const count = {}, free = Number(rule.freeMoves) || 0, fee = Number(rule.moveFee) || 0;
+    list.slice().sort((a, b) => a.at - b.at).forEach(t => { if (t.type !== 'trade' && (t.adds || []).length) { count[t.team] = (count[t.team] || 0) + 1; t.fee = count[t.team] > free ? fee : 0; } });
+    return list;
+  };
+  // ---- Each team's lineup in earlier weeks of this season, from ESPN's box scores: { week: { team: [{ id, slot, pts }] } }
+  // (pts: ESPN's own points for the player that week, to check the lineup against the week's score)
+  const espnPts = (e, w) => {
+    const pe = e.playerPoolEntry || {};
+    if (pe.appliedStatTotal != null) return Number(pe.appliedStatTotal);
+    const stat = (((pe.player || {}).stats) || []).filter(x => Number(x.scoringPeriodId) === Number(w) && Number(x.statSourceId) === 0)[0];
+    return stat && stat.appliedTotal != null ? Number(stat.appliedTotal) : null;
+  };
   LH.espnLineups = (league, weeks) => {
     const map = (league.espn || {}).teams || {}, out = {};
     weeks.forEach(w => {
@@ -65,7 +85,7 @@
         (d.schedule || []).filter(m => Number(m.matchupPeriodId) === Number(w)).forEach(m => [m.home, m.away].forEach(side => {
           const team = side && map[side.teamId], r = side && (side.rosterForCurrentScoringPeriod || side.rosterForMatchupPeriod);
           if (!team || !r || !(r.entries || []).length) return;
-          (out[w] = out[w] || {})[team] = r.entries.map(e => ({ id: Number(e.playerId), slot: (S.SLOT_BY_ESPN[e.lineupSlotId] || { key: 'BN' }).key }));
+          (out[w] = out[w] || {})[team] = r.entries.map(e => ({ id: Number(e.playerId), slot: (S.SLOT_BY_ESPN[e.lineupSlotId] || { key: 'BN' }).key, pts: espnPts(e, w) }));
         }));
       } catch (e) { /* that week: scores only */ }
     });
@@ -310,22 +330,33 @@
         // (the first move this app copied: the trial run's, or on a league that plays on ESPN, the first copied there)
         const st0 = G.state(), copied = (st0.tx || []).filter(t => !t.imported && (/^mirror/.test(t.by || '') || t.by === 'espn'));
         const first = (copied.length ? copied : []).reduce((m, t) => Math.min(m, t.at), now), clk0 = G.clock(league0, now);
-        earlier = { list: LH.espnMoves(league0, first, Math.min(18, clk0.current || clk0.shown || 1), (LH.PRODUCT || {}).txRule), before: first };
+        earlier = { list: LH.espnMoves(league0, first, Math.min(18, clk0.current || clk0.shown || 1), (LH.PRODUCT || {}).txRule), before: first, movesRan: true };
       } catch (e) { console.log('Earlier moves: ' + e.message); }
-      // ...and the lineups of the weeks played before then, for Past Weeks: each week kept only when the scores the
-      // app works out from them match ESPN's (so a misread week just shows its scores)
+    }
+    // ...and the lineups of the weeks played before then, for Past Weeks (once a season, by their own key: tried again
+    // daily until a run finishes): each week kept only when its lineups add up to the week's score, by ESPN's own
+    // points for each player or the app's from the stats (so a misread week just shows its scores). What happened goes
+    // in the mirror log either way.
+    const luKey = 'LH_LINEUPS_' + league0.settings.league.season + '_2';
+    if (!props0.getProperty(luKey) && Number(props0.getProperty(luKey + '_AT') || 0) < now - U.DAY) {
+      props0.setProperty(luKey + '_AT', String(now));
+      earlier = earlier || { list: [], before: 0 };
       try {
         const sd1 = G.seasonDoc(), clk1 = G.clock(league0, now), s1 = league0.settings, need = [];
+        const starter = (e) => e.slot !== 'BN' && e.slot !== 'IR';
         for (let w = s1.schedule.startWeek; w < (clk1.current || 0); w++) if (!(sd1.lineups || {})[w] && (sd1.results || {})[w]) need.push(w);
-        const got = need.length ? LH.espnLineups(league0, need) : {};
-        earlier.lineups = {};
+        const got = need.length ? LH.espnLineups(league0, need) : {}, lineups = {}, notes = need.filter(w => !got[w]).map(w => 'week ' + w + ' (ESPN didn’t send it)');
         Object.keys(got).forEach(w => {
           const teams = Object.keys(got[w]), ids = U.uniq([].concat.apply([], teams.map(t => got[w][t].map(e => e.id))));
           const rows = D.lookup(s1.league.season, Number(w), ids, G.keepStats(s1));
-          const ok = teams.filter(t => Math.abs(LH.week.teamScore(s1, Number(w), got[w][t], id => G.row(league0, clk1, Number(w), id, rows)).actual - U.num(sd1.results[w][t])) < 0.6);
-          if (ok.length >= Math.max(2, teams.length - 1)) earlier.lineups[w] = { lineups: got[w], rows };
-          else console.log('Week ' + w + ' lineups from ESPN: ' + ok.length + ' of ' + teams.length + ' teams matched, not kept');
+          const want = (t) => U.num(sd1.results[w][t]);
+          const espnOk = (t) => { const st = got[w][t].filter(starter); return st.length && st.every(e => e.pts != null) && Math.abs(U.sum(st, e => e.pts) - want(t)) < 0.6; };
+          const appOk = (t) => Math.abs(LH.week.teamScore(s1, Number(w), got[w][t], id => G.row(league0, clk1, Number(w), id, rows)).actual - want(t)) < 0.6;
+          const ok = teams.filter(t => espnOk(t) || appOk(t));
+          if (ok.length >= Math.max(2, teams.length - 1)) lineups[w] = { lineups: teams.reduce((o, t) => { o[t] = got[w][t].map(e => ({ id: e.id, slot: e.slot })); return o; }, {}), rows };
+          else notes.push('week ' + w + ' (' + ok.length + ' of ' + teams.length + ' teams added up)');
         });
+        Object.assign(earlier, { lineups, lineupNotes: notes, lineupsRan: true });
       } catch (e) { console.log('Earlier lineups: ' + e.message); }
     }
     return ST.locked(() => {
@@ -340,7 +371,7 @@
         const add = earlier.list.filter(t => !have[t.id] && t.at < earlier.before && !copied.some(c => sig(c) === sig(t) && c.at >= t.at && c.at - t.at < 4 * U.DAY));
         st.tx = add.concat(st.tx || []).sort((a, b) => a.at - b.at);
         if (st.tx.length > 2000) st.tx = st.tx.slice(-2000);
-        PropertiesService.getScriptProperties().setProperty(txKey, String(add.length));
+        if (earlier.movesRan) PropertiesService.getScriptProperties().setProperty(txKey, String(add.length));
         if (add.length) mlog([{ at: clk.now, team: '', kind: 'move', text: 'Brought in ' + U.plural(add.length, 'earlier move') + ' from ESPN' }]);
         const lw = Object.keys(earlier.lineups || {});
         if (lw.length) {
@@ -354,7 +385,16 @@
           ST.put('season', sd);
           mlog([{ at: clk.now, team: '', kind: 'lineup', text: 'Brought in the lineups for week' + (lw.length > 1 ? 's ' : ' ') + lw.join(', ') + ' from ESPN' }]);
         }
+        if ((earlier.lineupNotes || []).length) mlog([{ at: clk.now, team: '', kind: 'lineup', text: 'Lineups not brought in from ESPN: ' + earlier.lineupNotes.join(', ') + '. Those weeks show their scores only.' }]);
+        if (earlier.lineupsRan) PropertiesService.getScriptProperties().setProperty(luKey, String(lw.length));
         LH.api.changed();
+      }
+      // (once: moves ESPN listed twice and that came in twice before that was checked; pickup fees counted again)
+      const props1 = PropertiesService.getScriptProperties();
+      if (!props1.getProperty('LH_TXDEDUPE_1')) {
+        const imp = (st.tx || []).filter(t => t.imported), keep = LH.espnMoves.dedupe(imp.slice().sort((a, b) => a.at - b.at)), gone = imp.length - keep.length;
+        if (gone) { const ok = U.byKey(keep, 'id'); st.tx = (st.tx || []).filter(t => !t.imported || ok[t.id]); LH.espnMoves.fees(keep, (LH.PRODUCT || {}).txRule || league.settings.money); mlog([{ at: clk.now, team: '', kind: 'move', text: 'Removed ' + U.plural(gone, 'earlier move') + ' ESPN listed twice' }]); LH.api.changed(); }
+        props1.setProperty('LH_TXDEDUPE_1', String(gone));
       }
       const map = (league.espn || {}).teams || {}, log = [], tname = (id) => (league.teams.filter(t => t.id === id)[0] || {}).name || id;
       // 0. Team names and logos follow ESPN (managers change them any time)

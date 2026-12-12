@@ -35,10 +35,20 @@
       ST.locked(() => {
         const lg = G.load(), st = G.state(), sd = G.seasonDoc(), clk = clk0 = G.clock(lg, Date.now()), s = lg.settings;
         let dirty = false;
-        if (G.rollover(lg, st, sd, clk).length) { dirty = true; done.push('new week ' + clk.current); }
+        const rolled = G.rollover(lg, st, sd, clk);
+        if (rolled.length) { dirty = true; done.push(clk.current ? 'new week ' + clk.current : 'final scores for week ' + rolled.join(', ')); }
         if (G.recheck(lg, st, sd, clk)) { dirty = true; done.push('stat corrections'); }
         // (in Backup Mode the commissioner makes every move: no waivers, trades, or automatic lineups here)
         const swapCtx = () => G.ctx(lg, st, clk, 'waivers');
+        // once the league's last game is over (or in the preseason), claims and trades still waiting don't go through
+        const shut = G.closed(lg, st, sd, clk);
+        if (shut) {
+          let n = 0;
+          (st.claims || []).forEach(c => { if (c.status === 'pending') { c.status = 'lost'; c.note = shut; c.doneAt = clk.now; n++; } });
+          (st.swaps || []).forEach(w => { if (w.status === 'pending') { w.status = 'failed'; w.note = shut; n++; } });
+          (st.trades || []).forEach(t => { if (t.status === 'waiting' || t.status === 'review' || t.status === 'offered') { t.status = 'failed'; t.note = shut; t.doneAt = clk.now; n++; } });
+          if (n) { dirty = true; done.push('closed: ' + n + ' waiting moves'); }
+        }
         if (!backup && ((st.claims || []).some(c => c.status === 'pending') || (st.swaps || []).some(w => w.status === 'pending' || (w.status === 'active' && clk.current > w.week && M.swapDue(s, w, swapCtx()))))) {
           const res = M.processWaivers(st, s, G.ctx(lg, st, clk, 'waivers'));
           if (res.length) { dirty = true; done.push('waivers: ' + res.length); N.waiverNews(lg, res); }
@@ -70,7 +80,7 @@
   // are out or on a bye. Once per team per game day.
   J.lineupWarnings = (league, st, clk) => {
     const p = U.et(clk.now), slot = { 4: 18, 0: 11, 1: 18 }[p.dow];
-    if (slot == null || p.h !== slot || S.bestBallWeek(league.settings, clk.current)) return;
+    if (slot == null || p.h !== slot || !clk.current || S.bestBallWeek(league.settings, clk.current)) return;
     const key = 'warn_' + p.y + p.m + p.d;
     if (prop(key)) return;
     prop(key, '1');

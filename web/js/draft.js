@@ -121,7 +121,7 @@
       const forWho = canPick && !mine ? APP.team(cur.team).abbrev || APP.team(cur.team).name : '';
       const canNom = d.status === 'live' && d.type === 'auction' && !d.auction.player && (DR.nominator(d) === team || commish);
       const q = (d.queues[team] || []).map(Number);
-      body = '<form data-form="dsearch" class="search"><input class="input" name="q" placeholder="Search" value="' + esc(f.q) + '" autocomplete="off">' + (f.q ? '<button type="button" class="clr" data-act="dClear" aria-label="Clear the search">' + APP.icon('clear') + '</button>' : '') + '</form>' +
+      body = '<form data-form="dsearch" data-live class="search"><input class="input" name="q" type="search" placeholder="Search" aria-label="Search players" value="' + esc(f.q) + '" autocomplete="off" autocorrect="off" spellcheck="false" enterkeyhint="search">' + (f.q ? '<button type="button" class="clr" data-act="dClear" aria-label="Clear the search">' + APP.icon('clear') + '</button>' : '') + '</form>' +
         '<div class="segs"><div class="seg" role="group" aria-label="Position">' + [['', 'All']].concat(LH.settings.POSITIONS.map(p => [p, APP.pos(p)])).map(c => '<button type="button" data-act="dPos" data-v="' + c[0] + '" aria-pressed="' + (f.pos === c[0]) + '">' + esc(c[1]) + '</button>').join('') + '</div></div>' +
         '<div class="card list prow-list">' + (list.map(p => '<div class="prow np"><span class="ppos">' + esc(APP.pos(p.pos)) + '</span>' + APP.photo(p) + '<div class="tn"><span class="pnn">' + esc(p.n) + '</span>' + APP.nflLogo(p.tm) + '</div><div class="t2">' + esc((p.tm || 'FA') + (p.bye ? ', bye week ' + p.bye : '')) + '</div>' +
           '<div class="pact">' + (canPick ? '<button class="btn sm gold" data-act="dPick" data-id="' + p.id + '">' + (forWho ? 'Draft (' + esc(forWho) + ')' : 'Draft') + '</button>' : canNom ? '<button class="btn sm gold" data-act="dNom" data-id="' + p.id + '">Nominate</button>' : '') +
@@ -212,7 +212,15 @@
     return '<div class="tv">' + head + boardGrid(d, cur, '', true) + tvPop(d) + '</div>';
   };
 
-  APP.forms.dsearch = (f) => { st.dfilter.q = f.q.value.trim(); APP.render(); };
+  // The list narrows as you type (the box stays as it is while the list changes around it); Search on a phone's
+  // keyboard closes the keyboard
+  let dTyping = 0;
+  document.addEventListener('input', (e) => {
+    if (!e.target.closest || !e.target.closest('form[data-form="dsearch"]') || e.target.name !== 'q') return;
+    st.dfilter = st.dfilter || { q: '', pos: '' }; st.dfilter.q = e.target.value.trim();
+    clearTimeout(dTyping); dTyping = setTimeout(() => { if (APP.route().name === 'draft') APP.render(); }, 120);
+  });
+  APP.forms.dsearch = (f) => { st.dfilter.q = f.q.value.trim(); clearTimeout(dTyping); if (document.activeElement && document.activeElement.blur) document.activeElement.blur(); APP.render(); };
   APP.actions.dClear = () => { st.dfilter.q = ''; APP.render(); };
   APP.actions.dPos = (el) => { st.dfilter.pos = el.getAttribute('data-v'); APP.render(); };
   const act = (a, body, ok, btn) => {

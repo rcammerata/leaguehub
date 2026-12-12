@@ -4,7 +4,7 @@
 
 Or keep playing on ESPN and add League Hub alongside for live win chances, money, history, and more.
 
-**[Try the Demo](https://rcammerata.github.io/leaguehub/demo/)** | **[Set It Up](docs/setup.md)** | [Every Setting](docs/settings.md) | [All Guides](#guides)
+**[Try the Demo](https://rcammerata.github.io/leaguehub/demo/)** | **[Set It Up](docs/setup.md)** | [A Season, Start to Finish](docs/season.md) | [Every Setting](docs/settings.md) | [All Guides](#guides)
 
 <p>
   <img src="docs/images/phone-week.png" width="240" alt="This Week: every matchup with live scores, projected points, and win chances">
@@ -28,14 +28,15 @@ Either way, one import brings your ESPN league in: settings, scoring, teams, sch
 ## What Your League Gets
 
 - **This Week**: every matchup with live scores, projected points that follow the game clock, and a win probability, plus a Top Scores strip. **Past Weeks** shows any finished week the same way, marked Final.
-- **Matchups**: both lineups side by side with each player's game, stat line, injury tag, points, and projection. Click a player for his card: photo, this week's points and projection, bye week, season points and average, an injury report with the estimated return, and score details.
+- **Matchups**: both lineups side by side with each player's game, stat line, injury tag, points, and projection. Click a player for their card: photo, this week's points and projection, bye week, season points and average, an injury report with the estimated return, and score details.
 - **My Team**: tap a spot to change your lineup. **Set Best Lineup** in one tap, or **Set Automatically Every Week** and never start a player who's out or on a bye. Pick a week to see a past lineup and its points, or set a later week's lineup ahead.
 - **Players**: search, filter by position, add free agents, and put in waiver claims (with a drop and a bid when needed) in the order you want them tried.
 - **Trades**: offers, counteroffers by tapping players, commissioner approval or league votes, and a deadline if you want one.
-- **The Draft**: snake, same order every round, third-round reversal, or auction. Live on everyone's phones with a pick clock and queues, or in person with the commissioner typing picks. A TV board shows every pick with the player's picture, each team's draft grade, and a pop-up for each new pick.
-- **Keepers**: this season's keepers and what each cost, what each of your players would cost to keep next season (by the round he was drafted, or one set keeper round for everyone), and picking your keeper once the season is over. Keeper fees go into Money.
+- **The Draft**: snake, same order every round, third-round reversal, or auction. Live on everyone's phones with a pick clock and queues, or in person with the commissioner typing picks. The player list follows ESPN's draft rankings, and the search narrows it as you type. A TV board shows every pick with the player's picture, each team's draft grade, and a pop-up for each new pick.
+- **The Preseason**: after **Start the Next Season**, This Week becomes the Preseason: the draft's day and time with a big **Join the Draft** button (it turns on 30 minutes before), your keeper, and the draft order. My Team keeps showing last season's team until the draft is done, and nobody adds, drops, or trades until then.
+- **Keepers**: picked in the preseason from last season's team (or once the season is over), with what each player costs to keep (by the round they were drafted, or one set keeper round for everyone). Everyone's picks show once picking closes, and keeper fees go into Money.
 - **Messages**: a league-wide message board with replies, and direct messages to any team, with phone or email alerts for whoever wants them.
-- **Standings, Points, and Playoffs**: divisions, tiebreakers, byes, re-seeding, a third-place game, and an optional extra game against the league median. Tap a team on Total Points for its score every week.
+- **Standings, Points, and Playoffs**: divisions, tiebreakers, byes, re-seeding, a third-place game, playoffs by division, and an optional extra game against the league median. The playoff bracket shows every round on a computer and one round at a time on a phone (swipe between them), and each game opens its matchup. Tap a team on Total Points for its score every week.
 - **Activity**: every pickup, drop, and trade, with a + for each player added and a − for each one dropped.
 - **League History and League Rules**: champions and the points race for every season (add past seasons yourself), and the rules written from your settings, with what every stat is worth.
 - **Money** (optional): entry and keeper fees, pickup and trade fees, weekly prizes, payouts, and who has paid.
@@ -64,6 +65,7 @@ Every click is in **[the setup guide](docs/setup.md)**. In short:
 | --- | --- |
 | [Setup](docs/setup.md) | Every step, including Google's "unverified app" screen |
 | [Your League's Link](docs/your-link.md) | The app's address, a short link, and putting it on phones |
+| [A Season, Start to Finish](docs/season.md) | The draft, the season, the playoffs, and starting the next season |
 | [Every Setting](docs/settings.md) | Every rule and option the commissioner can change |
 | [Leagues on ESPN](docs/espn.md) | Bringing your ESPN league in, keeping play on ESPN, private league codes |
 | [Phones and Notifications](docs/phones.md) | The home-screen app, email, and phone notifications |
