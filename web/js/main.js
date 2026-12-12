@@ -199,7 +199,8 @@
   // The public page: anyone not signed in sees these pages (when the league's public page is on), with their own tabs
   // and a Sign In prompt. An edition can give them its own tabs (publicTabs in its products file).
   const PUBLIC = { home: 1, m: 1, week: 1, wm: 1, standings: 1, points: 1, playoffs: 1, teamview: 1, money: 1, history: 1, rules: 1, activity: 1, league: 1 };
-  APP.publicOn = () => { const b = APP.state.boot; return !!(b && !b.setup && !b.private && U.deepGet(b, 'settings.league.public') !== false); };
+  // (a league on ESPN is always open: its link is the league's page, and only the commissioner signs in)
+  APP.publicOn = () => { const b = APP.state.boot; return !!(b && !b.setup && !b.private && (U.deepGet(b, 'settings.league.public') !== false || U.deepGet(b, 'settings.league.mode') === 'espn')); };
   APP.visitor = () => !APP.state.token && APP.publicOn();
   APP.visitorTabs = () => {
     const b = APP.state.boot || {}, own = (C.product || {}).publicTabs;
@@ -209,7 +210,7 @@
   const visitorSection = (name) => {
     const tabs = APP.visitorTabs().map(t => t[0]);
     if (tabs.indexOf(name) > -1) return name;
-    return { m: 'home', teamview: 'standings', playoffs: 'standings', points: 'standings', week: 'league', wm: 'league', money: 'league', history: 'league', rules: 'league', activity: 'league' }[name] || name;
+    return { m: 'home', teamview: 'standings', playoffs: 'standings', points: 'standings', week: 'league', wm: 'league', keepers: 'league', money: 'league', history: 'league', rules: 'league', activity: 'league' }[name] || name;
   };
   APP.route = () => { const h = location.hash.replace(/^#/, ''); const parts = h.split('/'); return { name: parts[0] || 'home', args: parts.slice(1).map(decodeURIComponent) }; };
   APP.go = (hash) => { if (location.hash === hash) APP.render(); else location.hash = hash; };
@@ -254,7 +255,7 @@
     if (!b && !OPEN[r.name]) return show(APP.state.err ? '<div class="err">' + U.esc(APP.state.err) + '</div><button class="btn gold" data-act="reload">Try Again</button>' : '<div class="loading"><span class="spin"></span>Loading the league…</div>');
     if (b && b.setup && r.name !== 'setup') return show(APP.title('Almost Ready') + '<p class="sub intro">This league hasn’t been created yet. In the spreadsheet, click League, then Set Up, to create it.</p>');
     APP.state.loginShown = false;
-    if (!APP.state.token && !OPEN[r.name] && !(APP.publicOn() && PUBLIC[r.name])) {
+    if (!APP.state.token && !OPEN[r.name] && !(APP.publicOn() && (PUBLIC[r.name] || (r.name === 'keepers' && APP.onEspn())))) {
       if (r.name !== 'login') APP.state.afterLogin = location.hash;
       APP.state.loginShown = true;
       return show(APP.views.login(r.name));
@@ -267,7 +268,7 @@
     const view = APP.views[r.name] || APP.views.home;
     let html;
     APP.state.title = ''; APP.state.pastWk = 0;
-    APP.state.cta = APP.visitor() && !!PUBLIC[r.name];
+    APP.state.cta = APP.visitor() && !!PUBLIC[r.name] && !APP.onEspn();
     try { html = view.apply(null, r.args); } catch (e) { console.error(e); html = '<div class="err">This page had a problem: ' + U.esc(e.message) + '</div>'; }
     // (a page that starts with a back link instead, like a matchup or a team: the Sign In goes beside that link)
     if (APP.state.cta) { const m = /^<a class="back"[^>]*>[\s\S]*?<\/a>/.exec(html); if (m) html = '<div class="backrow">' + m[0] + ctaHtml() + '</div>' + html.slice(m[0].length); }
@@ -282,7 +283,7 @@
     const logo = s ? s.brand.logo : P.logo;
     const name = s ? s.league.name : P.name || 'League';
     const signed = !!(APP.state.token && b && !b.setup && !b.private), visitor = !signed && APP.visitor(), VT = visitor ? APP.visitorTabs() : null;
-    const n = signed ? unreadCount() : 0;
+    const n = signed && !(s && s.league.mode === 'espn') ? unreadCount() : 0;
     const wk = b && b.week, draftLive = b && b.draft && b.draft.status === 'live';
     // (a league with its public page off shows only its name until someone signs in, so no week either)
     const title = !b || b.setup || b.private ? '' : draftLive ? 'Draft' : wk && wk.shown ? 'Week ' + wk.shown : 'Offseason';

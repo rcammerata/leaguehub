@@ -32,7 +32,7 @@ Google gives free accounts daily limits for scripts. League Hub stays far below 
 
 - Everything stays in your Google account. There's no League Hub server, website, or account.
 - Passwords are never stored, only a salted fingerprint. Sign-ins last 180 days (or until the browser closes, for people who turn off **Keep me signed in**).
-- Anyone with your league's link can see scores, standings, rosters, and League History (like a public ESPN league). Changes need a login. The message board and direct messages are only for people signed in, and a direct message is only for the two teams.
+- Anyone with your league's link can see scores, standings, rosters, and League History (like a public ESPN league). Changes need a login. The message board and direct messages are only for people signed in, and a direct message is only for the two teams. A league that keeps playing on ESPN has no logins but the commissioner's (and no message board: that stays on ESPN).
 - ESPN codes stay in your Google account. They're only ever sent to ESPN, never to the app.
 
 ## Making Changes to League Hub

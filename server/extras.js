@@ -226,7 +226,9 @@
     return players;
   };
   H.keepers = (req) => {
-    const u = me(req), league = G.load(), s = league.settings, sd = G.seasonDoc(), st = G.state(), clk = G.clock(league, Date.now());
+    // (a league on ESPN: anyone sees this season's keepers; they're picked on ESPN)
+    const onEspn = (G.load() || { settings: { league: {} } }).settings.league.mode === 'espn';
+    const u = onEspn ? (A.who(req.t) || { role: '', teams: [] }) : me(req), league = G.load(), s = league.settings, sd = G.seasonDoc(), st = G.state(), clk = G.clock(league, Date.now());
     const info = sd.draftInfo || {}, ps = pickState(league, clk), teams = u.role === 'commish' ? league.teams.map(t => t.id) : (u.teams || []);
     const rows = G.rows(league, st, clk, clk.current || clk.shown || 1);
     const p = (id) => { const r = G.row(league, clk, clk.current || clk.shown || 1, id, rows); return Object.assign({ id: Number(id), n: r.n, pos: r.pos, tm: r.tm }, X.costOf(s, info, id)); };
@@ -238,6 +240,7 @@
     const showAll = u.role === 'commish' || !ps.open;
     const picks = {};
     Object.keys(ps.doc.picks || {}).forEach(t => { if (showAll || teams.indexOf(t) > -1) picks[t] = (ps.doc.picks[t] || []).map(p); });
+    if (onEspn) return { season: s.league.season, next: s.league.season + 1, max: s.keepers.max, espn: true, over: ps.over, open: false, locked: true, current, mine: {}, picks: {}, hidden: true, haveRounds: !!Object.keys(info.rounds || {}).length };
     return { season: s.league.season, next: s.league.season + 1, max: s.keepers.max, over: ps.over, open: ps.open, locked: !!ps.doc.locked, current, mine, picks, hidden: !showAll, haveRounds: !!Object.keys(info.rounds || {}).length };
   };
   H.keeperPick = (req) => {

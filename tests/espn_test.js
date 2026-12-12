@@ -196,8 +196,11 @@ check('mirror: after a bye-week swap ends here (with Wednesday’s waivers), a m
     assert.strictEqual(JSON.stringify(LH.league.state().tx.filter(x => x.team === 't10' && x.type !== 'commish').map(x => x.fee || 0)), money0, 'no fee anywhere');
   } finally { done(); call('settings', { t: T, changes: { 'waivers.byeSwap': false } }); }
 });
-check('a league that plays on ESPN: copied exactly, and managers are sent to ESPN for changes', () => {
-  call('settings', { t: T, changes: { 'league.mode': 'espn' } });
+check('a league that plays on ESPN: copied exactly, and only the commissioner signs in (everyone else just uses the link)', () => {
+  // a manager's login from before the switch
+  call('addUser', { t: T, name: 'Manager Two', username: 'mgr2', team: 't2', password: 'secret234' });
+  const old = call('login', { login: 'mgr2', password: 'secret234' }).token;
+  call('settings', { t: T, changes: { 'league.mode': 'espn', 'league.public': false } });
   const t6 = teams[5].roster.entries, t7 = teams[6].roster.entries;
   const rb = t6.filter(e => e.lineupSlotId === 2)[0], bench = t6.filter(e => e.lineupSlotId === 20 && uni[e.playerId][1] === 'RB')[0];
   rb.lineupSlotId = 20; bench.lineupSlotId = 2;                                                          // team 6 swaps two RBs
@@ -208,11 +211,18 @@ check('a league that plays on ESPN: copied exactly, and managers are sent to ESP
   assert.strictEqual(r6[rb.playerId].slot, 'BN'); assert.strictEqual(r6[bench.playerId].slot, 'RB');
   assert.ok(st.rosters.t7.some(e => e.id === freeQB) && !st.rosters.t7.some(e => e.id === dropped));
   assert.ok(st.tx.some(x => x.team === 't7' && x.note === 'on ESPN' && x.adds.indexOf(freeQB) > -1), 'the pickup is in Activity');
-  const pw = call('addUser', { t: T, name: 'Manager Two', username: 'mgr2', team: 't2', password: 'secret234' });
-  const M = call('login', { login: 'mgr2', password: 'secret234' }).token;
-  assert.throws(() => call('lineup', { t: M, team: 't2', roster: st.rosters.t2 }), /plays on ESPN/);
-  assert.throws(() => call('add', { t: M, team: 't2', add: byPos.WR[0] }), /plays on ESPN/);
-  call('settings', { t: T, changes: { 'league.mode': 'standalone' } });
+  assert.throws(() => call('login', { login: 'mgr2', password: 'secret234' }), /only the commissioner signs in/);
+  assert.throws(() => call('me', { t: old }), /sign in again/, 'an old sign-in is gone');
+  assert.throws(() => call('lineup', { t: old, team: 't2', roster: st.rosters.t2 }), /plays on ESPN|sign in again/);
+  ['msgs', 'post', 'invite', 'addUser', 'announce', 'keeperPick'].forEach(a => assert.throws(() => call(a, { t: T, team: 't2', text: 'hi' }), /done on ESPN/, a));
+  assert.throws(() => call('join', { code: 'x' }), /only the commissioner signs in/);
+  LH.api.changed();
+  const b = JSON.parse(LH.api.doGet({ parameter: { a: 'boot' } }).getContent());
+  assert.ok(b.ok && !b.private && b.teams.length === 12, 'the league’s page is open to anyone with the link (the public page setting doesn’t apply)');
+  assert.ok(Array.isArray(call('keepers', {}).current), 'this season’s keepers, without signing in');
+  assert.ok(call('me', { t: T }).me, 'the commissioner stays signed in');
+  call('settings', { t: T, changes: { 'league.mode': 'standalone', 'league.public': true } });
+  assert.ok(call('login', { login: 'mgr2', password: 'secret234' }).token, 'back to playing here: managers sign in again');
 });
 check('mirror: a team renamed or given a new logo on ESPN gets them here too (a logo picked in this app stays)', () => {
   teams[2].name = 'Renamed Team'; teams[3].logo = 'https://g.espncdn.com/lm-static/logo-packs/ffl/new-logo.svg';

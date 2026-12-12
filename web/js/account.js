@@ -13,8 +13,10 @@
   const FOR = { team: 'your team', claims: 'your claims', players: 'the players', trades: 'trades', messages: 'messages', settings: 'your settings', commish: 'Commissioner Tools', draft: 'the draft room', keepers: 'keepers', more: 'everything' };
   APP.views.login = (page) => {
     if (APP.param('join')) return APP.views.join(APP.param('join'));
-    const pub = APP.publicOn && APP.publicOn(), b = APP.state.boot;
-    return (pub ? APP.back('#home', b.league.name) : '') + APP.title('Sign In') + '<p class="sub intro">' + (FOR[page] ? 'Sign in to see ' + FOR[page] + '. ' : '') + 'Use the username and password you made. New here? Open the invite link from your commissioner.</p>' +
+    const pub = APP.publicOn && APP.publicOn(), b = APP.state.boot, espn = APP.onEspn && b && b.settings && APP.onEspn();
+    // (a league on ESPN: only the commissioner signs in; everyone else just uses the link)
+    return (pub ? APP.back('#home', b.league.name) : '') + APP.title(espn ? 'Commissioner Sign In' : 'Sign In') + '<p class="sub intro">' + (espn ? 'This league plays on ESPN, so everything is on this link with no sign-in needed. Only the commissioner signs in here.' :
+      (FOR[page] ? 'Sign in to see ' + FOR[page] + '. ' : '') + 'Use the username and password you made. New here? Open the invite link from your commissioner.') + '</p>' +
       '<form data-form="login" class="card form">' + field('login', 'Username or email', 'text', ' autocomplete="username" autocapitalize="none" required') + field('password', 'Password', 'password', ' autocomplete="current-password" required') +
       '<label class="check"><input type="checkbox" name="keep" value="1" checked><span>Keep me signed in on this device<small>Turn this off on a shared or public computer.</small></span></label>' +
       '<button class="btn gold block" type="submit">Sign In</button></form><p><a class="link" href="#forgot">Forgot your password?</a></p>';

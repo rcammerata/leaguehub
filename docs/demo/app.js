@@ -1,6 +1,6 @@
-/* League Hub app, built 2026-12-12 00:55 */
+/* League Hub app, built 2026-12-12 01:59 */
 ;
-window.LH_CONFIG = {"api":"","product":{"id":"leaguehub","name":"League Hub","shortName":"League Hub","color":"#2f81f7","logo":{"type":"preset","value":"football","color":"#2f81f7"},"marks":{},"defaults":{"brand.color":"#2f81f7","brand.logo":{"type":"preset","value":"football","color":"#2f81f7"}},"appUrl":"","docsUrl":"https://github.com/rcammerata/leaguehub/blob/main/docs/setup.md","history":[],"publicTabs":null,"iconUrl":"https://raw.githubusercontent.com/rcammerata/leaguehub/main/docs/images/icon-192.png","oneTime":[],"selfHost":true},"version":"2026-12-12 00:55","demo":true};
+window.LH_CONFIG = {"api":"","product":{"id":"leaguehub","name":"League Hub","shortName":"League Hub","color":"#2f81f7","logo":{"type":"preset","value":"football","color":"#2f81f7"},"marks":{},"defaults":{"brand.color":"#2f81f7","brand.logo":{"type":"preset","value":"football","color":"#2f81f7"}},"appUrl":"","docsUrl":"https://github.com/rcammerata/leaguehub/blob/main/docs/setup.md","history":[],"publicTabs":null,"iconUrl":"https://raw.githubusercontent.com/rcammerata/leaguehub/main/docs/images/icon-192.png","oneTime":[],"selfHost":true},"version":"2026-12-12 01:59","demo":true};
 ;
 /*
  * League engine, part 1: shared helpers.
@@ -363,13 +363,13 @@ window.LH_CONFIG = {"api":"","product":{"id":"leaguehub","name":"League Hub","sh
       { key: 'league.name', label: 'League name', type: 'text', max: 40, dflt: 'My League' },
       { key: 'league.mode', label: 'Where your league plays', type: 'choice', dflt: 'standalone', options: [
         ['standalone', 'Right here', 'The draft, lineups, waivers, trades, and scoring all happen in this app. NFL stats come from ESPN, but nobody needs an ESPN account.'],
-        ['espn', 'On ESPN, with this app alongside', 'Your league keeps playing on ESPN. This app shows scores, standings, and extras like money and history.']] },
+        ['espn', 'On ESPN, with this app alongside', 'Your league keeps playing on ESPN. You run this app and share its link: everyone sees scores, standings, and extras like money and history, with no sign-in. Only you sign in here.']] },
       { key: 'league.season', label: 'Season', type: 'number', min: 2020, max: 2100, dflt: new Date().getFullYear() },
       { key: 'league.rolloverDay', label: 'New week starts on', type: 'choice', options: DOW_OPTS, dflt: 2, help: 'After the last game of the week. Waivers and lineups move to the next week then.' },
       { key: 'league.rolloverHour', label: 'At', type: 'choice', options: HOURS, dflt: 3 },
       { key: 'league.champLabel', label: 'The title game is called', type: 'text', max: 24, dflt: 'Championship', help: 'Shown in League History, like “Super Bowl” or “Championship.”' },
       { key: 'league.founded', label: 'Year the league started', type: 'number', min: 0, max: 2100, dflt: 0, help: 'For League History. Leave 0 if you’d rather not say.' },
-      { key: 'league.public', label: 'Public page', type: 'toggle', dflt: true,
+      { key: 'league.public', label: 'Public page', type: 'toggle', dflt: true, when: 'league.mode=standalone',
         help: 'Anyone with the link can see scores, standings, and the league’s pages without signing in. Managers sign in to see their team and make moves. Off: everyone has to sign in to see anything.' }
     ]},
     { id: 'look', title: 'Look & Branding', help: 'Logo, colors, and how names and scores show', fields: [
@@ -2152,7 +2152,8 @@ window.LH_CONFIG = {"api":"","product":{"id":"leaguehub","name":"League Hub","sh
   // The public page: anyone not signed in sees these pages (when the league's public page is on), with their own tabs
   // and a Sign In prompt. An edition can give them its own tabs (publicTabs in its products file).
   const PUBLIC = { home: 1, m: 1, week: 1, wm: 1, standings: 1, points: 1, playoffs: 1, teamview: 1, money: 1, history: 1, rules: 1, activity: 1, league: 1 };
-  APP.publicOn = () => { const b = APP.state.boot; return !!(b && !b.setup && !b.private && U.deepGet(b, 'settings.league.public') !== false); };
+  // (a league on ESPN is always open: its link is the league's page, and only the commissioner signs in)
+  APP.publicOn = () => { const b = APP.state.boot; return !!(b && !b.setup && !b.private && (U.deepGet(b, 'settings.league.public') !== false || U.deepGet(b, 'settings.league.mode') === 'espn')); };
   APP.visitor = () => !APP.state.token && APP.publicOn();
   APP.visitorTabs = () => {
     const b = APP.state.boot || {}, own = (C.product || {}).publicTabs;
@@ -2162,7 +2163,7 @@ window.LH_CONFIG = {"api":"","product":{"id":"leaguehub","name":"League Hub","sh
   const visitorSection = (name) => {
     const tabs = APP.visitorTabs().map(t => t[0]);
     if (tabs.indexOf(name) > -1) return name;
-    return { m: 'home', teamview: 'standings', playoffs: 'standings', points: 'standings', week: 'league', wm: 'league', money: 'league', history: 'league', rules: 'league', activity: 'league' }[name] || name;
+    return { m: 'home', teamview: 'standings', playoffs: 'standings', points: 'standings', week: 'league', wm: 'league', keepers: 'league', money: 'league', history: 'league', rules: 'league', activity: 'league' }[name] || name;
   };
   APP.route = () => { const h = location.hash.replace(/^#/, ''); const parts = h.split('/'); return { name: parts[0] || 'home', args: parts.slice(1).map(decodeURIComponent) }; };
   APP.go = (hash) => { if (location.hash === hash) APP.render(); else location.hash = hash; };
@@ -2207,7 +2208,7 @@ window.LH_CONFIG = {"api":"","product":{"id":"leaguehub","name":"League Hub","sh
     if (!b && !OPEN[r.name]) return show(APP.state.err ? '<div class="err">' + U.esc(APP.state.err) + '</div><button class="btn gold" data-act="reload">Try Again</button>' : '<div class="loading"><span class="spin"></span>Loading the league…</div>');
     if (b && b.setup && r.name !== 'setup') return show(APP.title('Almost Ready') + '<p class="sub intro">This league hasn’t been created yet. In the spreadsheet, click League, then Set Up, to create it.</p>');
     APP.state.loginShown = false;
-    if (!APP.state.token && !OPEN[r.name] && !(APP.publicOn() && PUBLIC[r.name])) {
+    if (!APP.state.token && !OPEN[r.name] && !(APP.publicOn() && (PUBLIC[r.name] || (r.name === 'keepers' && APP.onEspn())))) {
       if (r.name !== 'login') APP.state.afterLogin = location.hash;
       APP.state.loginShown = true;
       return show(APP.views.login(r.name));
@@ -2220,7 +2221,7 @@ window.LH_CONFIG = {"api":"","product":{"id":"leaguehub","name":"League Hub","sh
     const view = APP.views[r.name] || APP.views.home;
     let html;
     APP.state.title = ''; APP.state.pastWk = 0;
-    APP.state.cta = APP.visitor() && !!PUBLIC[r.name];
+    APP.state.cta = APP.visitor() && !!PUBLIC[r.name] && !APP.onEspn();
     try { html = view.apply(null, r.args); } catch (e) { console.error(e); html = '<div class="err">This page had a problem: ' + U.esc(e.message) + '</div>'; }
     // (a page that starts with a back link instead, like a matchup or a team: the Sign In goes beside that link)
     if (APP.state.cta) { const m = /^<a class="back"[^>]*>[\s\S]*?<\/a>/.exec(html); if (m) html = '<div class="backrow">' + m[0] + ctaHtml() + '</div>' + html.slice(m[0].length); }
@@ -2235,7 +2236,7 @@ window.LH_CONFIG = {"api":"","product":{"id":"leaguehub","name":"League Hub","sh
     const logo = s ? s.brand.logo : P.logo;
     const name = s ? s.league.name : P.name || 'League';
     const signed = !!(APP.state.token && b && !b.setup && !b.private), visitor = !signed && APP.visitor(), VT = visitor ? APP.visitorTabs() : null;
-    const n = signed ? unreadCount() : 0;
+    const n = signed && !(s && s.league.mode === 'espn') ? unreadCount() : 0;
     const wk = b && b.week, draftLive = b && b.draft && b.draft.status === 'live';
     // (a league with its public page off shows only its name until someone signs in, so no week either)
     const title = !b || b.setup || b.private ? '' : draftLive ? 'Draft' : wk && wk.shown ? 'Week ' + wk.shown : 'Offseason';
@@ -3903,17 +3904,19 @@ window.LH_CONFIG = {"api":"","product":{"id":"leaguehub","name":"League Hub","sh
   APP.views.league = () => {
     if (!APP.visitor()) return APP.views.more();
     const b = APP.state.boot, s = APP.settings(), tabs = APP.visitorTabs().map(t => t[0]);
-    const items = [['#week', 'Past Weeks', 'Every finished week’s matchups and scores'], ['#history', 'League History', 'Champions, past seasons, and the leaderboard'], ['#rules', 'League Rules', 'How the league works, and what every stat is worth'], ['#activity', 'Activity', 'Every pickup, drop, and trade'],
+    const items = [['#week', 'Past Weeks', 'Every finished week’s matchups and scores'], APP.onEspn() && s.keepers.max ? ['#keepers', 'Keepers', 'This season’s keepers and what each cost'] : null, ['#history', 'League History', 'Champions, past seasons, and the leaderboard'], ['#rules', 'League Rules', 'How the league works, and what every stat is worth'], ['#activity', 'Activity', 'Every pickup, drop, and trade'],
       b.bracket ? ['#playoffs', 'Playoffs', 'The bracket'] : null, b.money && tabs.indexOf('money') < 0 ? ['#money', 'Money', 'Dues, fees, and winnings'] : null,
       b.draft && b.draft.status === 'live' ? ['#board', 'Draft Board', 'Every pick, live'] : null, ['#install', 'Put the App on Your Phone', 'It opens like any other app']].filter(Boolean);
-    return APP.title('League', s.league.name) + '<div class="card list says">' + items.map(i => '<a class="item two" href="' + i[0] + '"><div><div class="tn">' + esc(i[1]) + '</div><div class="t2">' + esc(i[2]) + '</div></div>' + chev() + '</a>').join('') + '</div>';
+    return APP.title('League', s.league.name) + '<div class="card list says">' + items.map(i => '<a class="item two" href="' + i[0] + '"><div><div class="tn">' + esc(i[1]) + '</div><div class="t2">' + esc(i[2]) + '</div></div>' + chev() + '</a>').join('') + '</div>' +
+      // (a league on ESPN has no Sign In prompts: the commissioner signs in here)
+      (APP.onEspn() ? '<p class="sub" style="margin-top:14px"><a class="link" href="#login">Commissioner Sign In</a></p>' : '');
   };
 
   // ---- More
   APP.views.more = () => {
     const b = APP.state.boot, s = APP.settings(), espn = APP.onEspn(), me = APP.state.me || {}, u = me.unread || {};
     const n = (u.board || 0) + (u.dms || 0);
-    const items = [['#week', 'Past Weeks'], ['#messages', 'Messages', n], espn ? null : ['#trades', 'Trades'],
+    const items = [['#week', 'Past Weeks'], espn ? null : ['#messages', 'Messages', n], espn ? null : ['#trades', 'Trades'],
       s.keepers.max ? ['#keepers', 'Keepers'] : null, ['#activity', 'Activity'], b.money ? ['#money', 'Money'] : null, ['#history', 'League History'], ['#rules', 'League Rules'],
       ['#draft', b.draft && b.draft.status === 'live' ? 'Draft (Live Now)' : 'Draft'], ['#settings', 'My Settings'], ['#install', 'Put the App on Your Phone'], APP.isCommish() ? ['#commish', 'Commissioner Tools'] : null].filter(Boolean);
     return APP.title('More') + '<div class="card list">' + items.map(i => '<a class="item two" href="' + i[0] + '"><div class="tn">' + esc(i[1]) + (i[2] ? '<span class="dot">' + i[2] + '</span>' : '') + '</div>' + APP.icon('chev', 'go') + '</a>').join('') + '</div>' +
@@ -4326,11 +4329,12 @@ window.LH_CONFIG = {"api":"","product":{"id":"leaguehub","name":"League Hub","sh
     const my = APP.myTeam(), mine = (k.mine || {})[my] || [], picked = ((k.picks || {})[my] || []).map(p => p.id);
     const everyone = !k.hidden && Object.keys(k.picks || {}).length;
     // a selector at the top: your pick for next season, this season's keepers, and everyone's picks once they show
-    const tabs = [my ? ['mine', 'Your ' + k.next + ' Keeper'] : null, ['season', k.season + ' Keepers'], everyone ? ['next', 'Everyone’s ' + k.next] : null].filter(Boolean);
+    // (a league on ESPN picks keepers on ESPN: just this season's list here)
+    const tabs = k.espn ? [['season', k.season + ' Keepers']] : [my ? ['mine', 'Your ' + k.next + ' Keeper'] : null, ['season', k.season + ' Keepers'], everyone ? ['next', 'Everyone’s ' + k.next] : null].filter(Boolean);
     let tab = tabArg || st.keepTab || (my && k.open ? 'mine' : 'season');
     if (!tabs.some(x => x[0] === tab)) tab = tabs[0][0];
     st.keepTab = tab;
-    html += '<div class="segs one"><div class="seg" role="group" aria-label="Choose keepers">' + tabs.map(x => '<button type="button" data-act="keepTab" data-v="' + x[0] + '" aria-pressed="' + (tab === x[0]) + '">' + esc(x[1]) + '</button>').join('') + '</div></div>';
+    if (tabs.length > 1) html += '<div class="segs one"><div class="seg" role="group" aria-label="Choose keepers">' + tabs.map(x => '<button type="button" data-act="keepTab" data-v="' + x[0] + '" aria-pressed="' + (tab === x[0]) + '">' + esc(x[1]) + '</button>').join('') + '</div></div>';
     if (tab === 'season') {
       const cur = k.current || [];
       if (!cur.length) return html + '<div class="card empty"><p class="sub">No keepers this season.</p></div>';
@@ -4399,8 +4403,10 @@ window.LH_CONFIG = {"api":"","product":{"id":"leaguehub","name":"League Hub","sh
   const FOR = { team: 'your team', claims: 'your claims', players: 'the players', trades: 'trades', messages: 'messages', settings: 'your settings', commish: 'Commissioner Tools', draft: 'the draft room', keepers: 'keepers', more: 'everything' };
   APP.views.login = (page) => {
     if (APP.param('join')) return APP.views.join(APP.param('join'));
-    const pub = APP.publicOn && APP.publicOn(), b = APP.state.boot;
-    return (pub ? APP.back('#home', b.league.name) : '') + APP.title('Sign In') + '<p class="sub intro">' + (FOR[page] ? 'Sign in to see ' + FOR[page] + '. ' : '') + 'Use the username and password you made. New here? Open the invite link from your commissioner.</p>' +
+    const pub = APP.publicOn && APP.publicOn(), b = APP.state.boot, espn = APP.onEspn && b && b.settings && APP.onEspn();
+    // (a league on ESPN: only the commissioner signs in; everyone else just uses the link)
+    return (pub ? APP.back('#home', b.league.name) : '') + APP.title(espn ? 'Commissioner Sign In' : 'Sign In') + '<p class="sub intro">' + (espn ? 'This league plays on ESPN, so everything is on this link with no sign-in needed. Only the commissioner signs in here.' :
+      (FOR[page] ? 'Sign in to see ' + FOR[page] + '. ' : '') + 'Use the username and password you made. New here? Open the invite link from your commissioner.') + '</p>' +
       '<form data-form="login" class="card form">' + field('login', 'Username or email', 'text', ' autocomplete="username" autocapitalize="none" required') + field('password', 'Password', 'password', ' autocomplete="current-password" required') +
       '<label class="check"><input type="checkbox" name="keep" value="1" checked><span>Keep me signed in on this device<small>Turn this off on a shared or public computer.</small></span></label>' +
       '<button class="btn gold block" type="submit">Sign In</button></form><p><a class="link" href="#forgot">Forgot your password?</a></p>';
@@ -4572,10 +4578,10 @@ window.LH_CONFIG = {"api":"","product":{"id":"leaguehub","name":"League Hub","sh
     const item = (go, title, sub) => '<a class="item two" href="' + (go.charAt(0) === '#' ? go : '#commish/' + go) + '"><div><div class="tn">' + U.esc(title) + '</div><div class="t2">' + U.esc(sub) + '</div></div>' + APP.icon('chev', 'go') + '</a>';
     return APP.title('Commissioner Tools', 'Everything about how ' + s.league.name + ' works') +
       APP.section('League Settings') + '<div class="card list says">' + S.SECTIONS.map(x => item(x.id, x.title, x.help || '')).join('') + '</div>' +
-      APP.section('People and Teams') + '<div class="card list says">' + item('share', 'Share the App', 'Your league’s link, and a short one') + item('teams', 'Teams & Divisions', 'Names, logos, and divisions') + item('managers', 'Managers', 'Invite links, logins, and passwords') + '</div>' +
+      APP.section('People and Teams') + '<div class="card list says">' + item('share', 'Share the App', 'Your league’s link, and a short one') + item('teams', 'Teams & Divisions', 'Names, logos, and divisions') + (APP.onEspn() ? '' : item('managers', 'Managers', 'Invite links, logins, and passwords')) + '</div>' +
       APP.section('Tools') + '<div class="card list says">' + item('moves', 'Fix a Roster or Lineup', 'Add, drop, change a lineup, or undo a move') + item('process', 'Waivers & Trades', 'Process claims now, or approve trades') +
-      item('games', 'Schedule & Scores', 'Make a new schedule, or re-score a week') + (s.money.enabled ? item('payments', 'Payments', 'Who has paid, and record a payment') : '') + item('announce', 'Message Everyone', 'Sends to each person’s phone or email') +
-      item('#history', 'League History', 'Add or fix past seasons') + (s.keepers.max ? item('keepers', 'Keepers', 'See picks, set a team’s keeper, or close picking') : '') + item('season', 'Start the Next Season', 'Save this season and get ready for the draft') + '</div>' +
+      item('games', 'Schedule & Scores', 'Make a new schedule, or re-score a week') + (s.money.enabled ? item('payments', 'Payments', 'Who has paid, and record a payment') : '') + (APP.onEspn() ? '' : item('announce', 'Message Everyone', 'Sends to each person’s phone or email')) +
+      item('#history', 'League History', 'Add or fix past seasons') + (s.keepers.max && !APP.onEspn() ? item('keepers', 'Keepers', 'See picks, set a team’s keeper, or close picking') : '') + item('season', 'Start the Next Season', 'Save this season and get ready for the draft') + '</div>' +
       APP.section('Data') + '<div class="card list says">' + (APP.onEspn() ? '' : item('backup', 'Backup Mode', s && APP.state.boot.backup && APP.state.boot.backup.on ? 'On: you’re running the league from the spreadsheet' : 'If something breaks, run the league from your Google Sheet')) +
       item('espn', 'ESPN', 'Import a league, or copy one for a trial run') + item('status', 'App Status', 'Last update, emails left today, and version') + '</div>';
   };

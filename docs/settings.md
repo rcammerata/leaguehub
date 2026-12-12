@@ -9,7 +9,7 @@ Name, season, and when each week starts.
 | Setting | What it Does | Starts as |
 | --- | --- | --- |
 | League name |  | My League |
-| Where your league plays | Choices: Right here (The draft, lineups, waivers, trades, and scoring all happen in this app. NFL stats come from ESPN, but nobody needs an ESPN account); On ESPN, with this app alongside (Your league keeps playing on ESPN. This app shows scores, standings, and extras like money and history). | Right here |
+| Where your league plays | Choices: Right here (The draft, lineups, waivers, trades, and scoring all happen in this app. NFL stats come from ESPN, but nobody needs an ESPN account); On ESPN, with this app alongside (Your league keeps playing on ESPN. You run this app and share its link: everyone sees scores, standings, and extras like money and history, with no sign-in. Only you sign in here). | Right here |
 | Season |  | 2026 |
 | New week starts on | After the last game of the week. Waivers and lineups move to the next week then. Choices: Sunday; Monday; Tuesday; Wednesday; Thursday; Friday; Saturday. | Tuesday |
 | At |  | 3:00 AM |

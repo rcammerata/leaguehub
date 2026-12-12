@@ -18,7 +18,9 @@ Or keep playing on ESPN and add League Hub alongside for live win chances, money
 | --- | --- | --- |
 | Draft, lineups, pickups, waivers, trades | In League Hub | On ESPN |
 | Live scores, win chances, standings, playoffs | Yes | Yes |
-| Message board, money, history, your own rules | Yes | Yes |
+| Money, history, keepers, your own rules | Yes | Yes |
+| Message board | Yes | On ESPN |
+| Who signs in to League Hub | Everyone (with invite links) | Only the commissioner: everyone else just opens the link |
 | Who needs an ESPN account | Nobody | Everyone (as now) |
 
 You can bring your ESPN league in either way: settings, scoring, teams, schedule, rosters, and results so far. See [Leagues on ESPN](docs/espn.md).
@@ -72,7 +74,7 @@ Every click is in **[the setup guide](docs/setup.md)**. In short:
 
 - League Hub runs in **your** Google account: there's no League Hub server, no League Hub website, and no League Hub account. Your league's data stays in your Google Sheet.
 - Passwords are never stored, only a salted fingerprint. ESPN codes stay in the script's private storage and only ever go to ESPN.
-- Anyone with your league's link can see scores, standings, and rosters. Making changes needs a login, and messages are only for people signed in. Manager names can be shortened ("Jordan B.") or hidden.
+- Anyone with your league's link can see scores, standings, and rosters. Making changes needs a login, and messages are only for people signed in. A league that keeps playing on ESPN has no logins but the commissioner's. Manager names can be shortened ("Jordan B.") or hidden.
 - League Hub can only open the spreadsheet it's in, and it never sees your ESPN password.
 
 ## Good to Know

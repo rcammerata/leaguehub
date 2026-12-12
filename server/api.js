@@ -173,7 +173,8 @@
   API.isPrivate = () => {
     let c = null, key = '';
     try { c = CacheService.getScriptCache(); key = 'LH_PRIV_' + (c.get('LH_BOOT_V') || '0'); const hit = c.get(key); if (hit === '1' || hit === '0') return hit === '1'; } catch (e) { c = null; }
-    const lg = G.load(), shut = !!lg && lg.settings.league.public === false;
+    // (a league that plays on ESPN is always open: its link is the league's page, with no sign-ins but the commissioner's)
+    const lg = G.load(), shut = !!lg && lg.settings.league.public === false && lg.settings.league.mode !== 'espn';
     try { if (c) c.put(key, shut ? '1' : '0', 600); } catch (e) {}
     return shut;
   };
@@ -253,7 +254,22 @@
     const a = String(req.a || '');
     const h = API.HANDLERS[a];
     if (!h) fail('Unknown request.');
-    return Object.assign({ ok: true }, h(req) || {});
+    if (ESPN_OFF[a] || (req.t && a !== 'boot') || a === 'login') espnOnly(req, a);
+    const out = Object.assign({ ok: true }, h(req) || {});
+    if (a === 'login' && out.token && espnLeague()) { const u = A.who(out.token); if (u && u.role !== 'commish') { A.signOutEverywhere(u.id); fail(ESPN_SIGNIN); } }
+    return out;
+  };
+  // A league that keeps playing on ESPN: the commissioner runs this app and shares its link. Nobody else has a login
+  // here, so the message board, invites, logins for managers, keeper picks and the like aren't here (they're on ESPN),
+  // and a manager's old sign-in just goes back to the league's page.
+  const ESPN_OFF = { msgs: 1, post: 1, dm: 1, join: 1, invitedTeam: 1, invite: 1, addUser: 1, announce: 1, keeperPick: 1, keeperLock: 1, lineupPlan: 1 };
+  const ESPN_SIGNIN = 'This league plays on ESPN, so only the commissioner signs in here. Everything else is on the league’s link, no sign-in needed.';
+  const espnLeague = () => { const lg = G.load(); return !!lg && lg.settings.league.mode === 'espn'; };
+  const espnOnly = (req, a) => {
+    if (!espnLeague()) return;
+    if (ESPN_OFF[a]) fail(a === 'join' || a === 'invitedTeam' ? ESPN_SIGNIN : 'This league plays on ESPN, so that’s done on ESPN. This app is the league’s page, run by the commissioner.');
+    const u = req.t ? A.who(req.t) : null;
+    if (u && u.role !== 'commish') req.t = '';
   };
 
   API.HANDLERS = {

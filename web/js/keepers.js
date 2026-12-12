@@ -34,11 +34,12 @@
     const my = APP.myTeam(), mine = (k.mine || {})[my] || [], picked = ((k.picks || {})[my] || []).map(p => p.id);
     const everyone = !k.hidden && Object.keys(k.picks || {}).length;
     // a selector at the top: your pick for next season, this season's keepers, and everyone's picks once they show
-    const tabs = [my ? ['mine', 'Your ' + k.next + ' Keeper'] : null, ['season', k.season + ' Keepers'], everyone ? ['next', 'Everyone’s ' + k.next] : null].filter(Boolean);
+    // (a league on ESPN picks keepers on ESPN: just this season's list here)
+    const tabs = k.espn ? [['season', k.season + ' Keepers']] : [my ? ['mine', 'Your ' + k.next + ' Keeper'] : null, ['season', k.season + ' Keepers'], everyone ? ['next', 'Everyone’s ' + k.next] : null].filter(Boolean);
     let tab = tabArg || st.keepTab || (my && k.open ? 'mine' : 'season');
     if (!tabs.some(x => x[0] === tab)) tab = tabs[0][0];
     st.keepTab = tab;
-    html += '<div class="segs one"><div class="seg" role="group" aria-label="Choose keepers">' + tabs.map(x => '<button type="button" data-act="keepTab" data-v="' + x[0] + '" aria-pressed="' + (tab === x[0]) + '">' + esc(x[1]) + '</button>').join('') + '</div></div>';
+    if (tabs.length > 1) html += '<div class="segs one"><div class="seg" role="group" aria-label="Choose keepers">' + tabs.map(x => '<button type="button" data-act="keepTab" data-v="' + x[0] + '" aria-pressed="' + (tab === x[0]) + '">' + esc(x[1]) + '</button>').join('') + '</div></div>';
     if (tab === 'season') {
       const cur = k.current || [];
       if (!cur.length) return html + '<div class="card empty"><p class="sub">No keepers this season.</p></div>';

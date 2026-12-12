@@ -7,6 +7,7 @@ League Hub works with an ESPN league in two ways
 | Where the league plays | League Hub | ESPN |
 | What League Hub does | Everything: the draft, lineups, pickups, waivers, trades, and scoring | Copies your ESPN league every few minutes and adds live scores, win chances, money, history, and more |
 | What ESPN is used for | NFL stats only (nobody needs an ESPN account) | Your league itself |
+| Who signs in to League Hub | Everyone, with invite links | Only you, the commissioner. Everyone else just opens the link |
 | Setting (Commissioner Tools, League) | Where your league plays: **Right here** | Where your league plays: **On ESPN, with this app alongside** |
 
 Either way, you can bring your ESPN league in: settings, scoring, teams, divisions, schedule, rosters, and the results so far.
@@ -18,7 +19,7 @@ Either way, you can bring your ESPN league in: settings, scoring, teams, divisio
 3. **Private league?** Most are. You also need two codes from your ESPN login (see [below](#the-two-codes-for-a-private-league)). Paste them into **espn_s2** and **SWID**.
 4. Click **Save**, then **Import from ESPN**.
 
-The person who imports is linked to their own ESPN team. Everyone else gets their team when they join with their invite link.
+The person who imports is linked to their own ESPN team. If your league moves off ESPN, everyone else gets their team when they join with their invite link. If it keeps playing on ESPN, nobody else signs in: share the league's link.
 
 ## The Two Codes for a Private League
 
@@ -40,7 +41,8 @@ The codes last about a year. If League Hub says ESPN won't let it in, copy them 
 With **On ESPN, with this app alongside**:
 
 - League Hub copies your ESPN league by itself: every 10 minutes from 3 hours before each kickoff until that game ends, and every hour the rest of the week. **Copy now** (Commissioner Tools, ESPN) does it right away.
-- Lineups, pickups, trades, and the draft happen in the ESPN app. League Hub's buttons for those point managers to ESPN.
+- Only you sign in. Share the league's link (League, then **Get the App Link**): anyone with it sees scores, win chances, standings, the playoffs, Past Weeks, Activity, keepers, money, and history, with no sign-in. **Commissioner Sign In** is at the bottom of the League page.
+- Lineups, pickups, trades, keepers, the draft, and the message board stay in the ESPN app. League Hub doesn't make logins for managers, so there's one account and one message board: ESPN's.
 - Pickups, drops, and trades made on ESPN show up in League Hub's **Activity**.
 - Each finished week's scores are compared with ESPN's (Commissioner Tools, ESPN shows the comparison).
 
