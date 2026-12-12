@@ -23,7 +23,7 @@ Or keep playing on ESPN and add League Hub alongside for live win chances, money
 | Who signs in to League Hub | Everyone (with invite links) | Only the commissioner: everyone else just opens the link |
 | Who needs an ESPN account | Nobody | Everyone (as now) |
 
-You can bring your ESPN league in either way: settings, scoring, teams, schedule, rosters, and results so far. See [Leagues on ESPN](docs/espn.md).
+Either way, one import brings your ESPN league in: settings, scoring, teams, schedule, rosters, results so far, the draft and keepers, and your past seasons for League History. See [Leagues on ESPN](docs/espn.md).
 
 ## What Your League Gets
 

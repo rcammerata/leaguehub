@@ -10,7 +10,7 @@ League Hub works with an ESPN league in two ways
 | Who signs in to League Hub | Everyone, with invite links | Only you, the commissioner. Everyone else just opens the link |
 | Setting (Commissioner Tools, League) | Where your league plays: **Right here** | Where your league plays: **On ESPN, with this app alongside** |
 
-Either way, you can bring your ESPN league in: settings, scoring, teams, divisions, schedule, rosters, and the results so far.
+Either way, you bring your ESPN league in with one import: its settings and exact scoring, teams and divisions, schedule, rosters, results so far, the draft and this season's keepers (with what each cost), and its past seasons for League History.
 
 ## Bring In Your ESPN League
 
@@ -18,6 +18,8 @@ Either way, you can bring your ESPN league in: settings, scoring, teams, divisio
 2. **ESPN league number**: open your league on ESPN in a web browser and look at the address. The number after `leagueId=` is your league number.
 3. **Private league?** Most are. You also need two codes from your ESPN login (see [below](#the-two-codes-for-a-private-league)). Paste them into **espn_s2** and **SWID**.
 4. Click **Save**, then **Import from ESPN**.
+
+That's it: your league is in League Hub. Past seasons go into League History with each one's champion, runner-up, third place, and top three in points (a season you've already filled in yourself is kept as you wrote it). Moving off ESPN? Import once before the season, then play here.
 
 The person who imports is linked to their own ESPN team. If your league moves off ESPN, everyone else gets their team when they join with their invite link. If it keeps playing on ESPN, nobody else signs in: share the league's link.
 
@@ -45,9 +47,5 @@ With **On ESPN, with this app alongside**:
 - Lineups, pickups, trades, keepers, the draft, and the message board stay in the ESPN app. League Hub doesn't make logins for managers, so there's one account and one message board: ESPN's.
 - Pickups, drops, and trades made on ESPN show up in League Hub's **Activity**.
 - Each finished week's scores are compared with ESPN's (Commissioner Tools, ESPN shows the comparison).
-
-## Try It Before You Switch
-
-Moving your league off ESPN next season? With **Right here** selected, turn on **Copy the ESPN league as it happens** (Commissioner Tools, ESPN). League Hub then copies every move and lineup from ESPN as if each manager made it in League Hub, notes anything its rules would have handled differently, and compares the weekly scores. Your league keeps playing on ESPN the whole time.
 
 League Hub isn't affiliated with, endorsed by, or connected to ESPN. ESPN is a trademark of ESPN, Inc.
