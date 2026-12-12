@@ -27,20 +27,21 @@ You can bring your ESPN league in either way: settings, scoring, teams, schedule
 
 ## What Your League Gets
 
-- **This Week**: every matchup with live scores, projected points that follow the game clock, and a win probability, plus a Top Scores strip.
+- **This Week**: every matchup with live scores, projected points that follow the game clock, and a win probability, plus a Top Scores strip. **Past Weeks** shows any finished week the same way, marked Final.
 - **Matchups**: both lineups side by side with each player's game, stat line, injury tag, points, and projection. Click a player for his card: photo, this week's points and projection, bye week, season points and average, an injury report with the estimated return, and score details.
-- **My Team**: tap a spot to change your lineup. **Set Best Lineup** in one tap, or **Set Automatically Every Week** and never start a player who's out or on a bye.
+- **My Team**: tap a spot to change your lineup. **Set Best Lineup** in one tap, or **Set Automatically Every Week** and never start a player who's out or on a bye. Pick a week to see a past lineup and its points, or set a later week's lineup ahead.
 - **Players**: search, filter by position, add free agents, and put in waiver claims (with a drop and a bid when needed) in the order you want them tried.
 - **Trades**: offers, counteroffers by tapping players, commissioner approval or league votes, and a deadline if you want one.
 - **The Draft**: snake, same order every round, third-round reversal, or auction. Live on everyone's phones with a pick clock and queues, or in person with the commissioner typing picks. A TV board shows every pick with the player's picture, each team's draft grade, and a pop-up for each new pick.
-- **Keepers**: what each player would cost to keep (by the round he was drafted, or one set keeper round for everyone), picking next season's keepers once the season is over, and keeper fees.
+- **Keepers**: this season's keepers and what each cost, what each of your players would cost to keep next season (by the round he was drafted, or one set keeper round for everyone), and picking your keeper once the season is over. Keeper fees go into Money.
 - **Messages**: a league-wide message board with replies, and direct messages to any team, with phone or email alerts for whoever wants them.
-- **Standings, Points, and Playoffs**: divisions, tiebreakers, byes, re-seeding, a third-place game, and an optional extra game against the league median.
+- **Standings, Points, and Playoffs**: divisions, tiebreakers, byes, re-seeding, a third-place game, and an optional extra game against the league median. Tap a team on Total Points for its score every week.
+- **Activity**: every pickup, drop, and trade, with a + for each player added and a − for each one dropped.
 - **League History and League Rules**: champions and the points race for every season (add past seasons yourself), and the rules written from your settings, with what every stat is worth.
 - **Money** (optional): entry and keeper fees, pickup and trade fees, weekly prizes, payouts, and who has paid.
 - **Your rules**: about 80 settings, from lineup spots and every scoring stat to waiver type, bye-week drop protection or a free stand-in for a kicker or defense on a bye, and playoff weeks where the bench counts. [Every setting](docs/settings.md).
 - **Your look**: your league's colors and logo. Managers pick their own team logos (letters, an emoji, an icon, or a picture link).
-- **Logins people manage themselves**: invite links, forgotten-password codes by email, temporary passwords from the commissioner, and "Keep me signed in."
+- **Logins people manage themselves**: invite links, forgotten-password codes by email, temporary passwords from the commissioner, and "Keep me signed in." (A league that keeps playing on ESPN needs none: only the commissioner signs in.)
 - **Easy to read**: three text sizes, light and dark mode, and plain words everywhere. On a computer the pages are across the top; on a phone, at the bottom.
 
 ## What You Need

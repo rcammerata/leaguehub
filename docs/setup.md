@@ -51,7 +51,7 @@ Your league's app is the web app's address. In the spreadsheet, **League**, then
 
 In the app, tap **More**, then **Commissioner Tools**:
 
-- **Managers**: send each manager their team's **Invite link** (they pick their own login), or tap **Make a login** to make one for them and give them the temporary password.
+- **Managers**: send each manager their team's **Invite link** (they pick their own login), or tap **Make a login** to make one for them and give them the temporary password. (Keeping your league on ESPN? Skip this: only you sign in, and everyone else just opens the link.)
 - **Share the App**: your league's link, and a button that makes a short one with a name you pick (like `tinyurl.com/ourleague`).
 - Everyone can put the app on their phone's home screen: **More**, then **Put the App on Your Phone**. See [Phones and Notifications](phones.md).
 
