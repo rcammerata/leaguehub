@@ -1,6 +1,6 @@
-/* League Hub app, built 2026-12-13 06:28 */
+/* League Hub app, built 2026-12-13 09:02 */
 ;
-window.LH_CONFIG = {"api":"","product":{"id":"leaguehub","name":"League Hub","shortName":"League Hub","color":"#2f81f7","logo":{"type":"preset","value":"football","color":"#2f81f7"},"marks":{},"defaults":{"brand.color":"#2f81f7","brand.logo":{"type":"preset","value":"football","color":"#2f81f7"}},"appUrl":"","docsUrl":"https://github.com/rcammerata/leaguehub/blob/main/docs/setup.md","history":[],"publicTabs":null,"espnTrial":false,"txRule":null,"feedback":false,"iconUrl":"https://raw.githubusercontent.com/rcammerata/leaguehub/main/docs/images/icon-192.png","oneTime":[],"selfHost":true},"version":"2026-12-13 06:28","demo":true};
+window.LH_CONFIG = {"api":"","product":{"id":"leaguehub","name":"League Hub","shortName":"League Hub","color":"#2f81f7","logo":{"type":"preset","value":"football","color":"#2f81f7"},"marks":{},"defaults":{"brand.color":"#2f81f7","brand.logo":{"type":"preset","value":"football","color":"#2f81f7"}},"appUrl":"","docsUrl":"https://github.com/rcammerata/leaguehub/blob/main/docs/setup.md","history":[],"publicTabs":null,"espnTrial":false,"txRule":null,"feedback":false,"iconUrl":"https://raw.githubusercontent.com/rcammerata/leaguehub/main/docs/images/icon-192.png","oneTime":[],"selfHost":true},"version":"2026-12-13 09:02","demo":true};
 ;
 /*
  * League engine, part 1: shared helpers.
@@ -399,7 +399,8 @@ window.LH_CONFIG = {"api":"","product":{"id":"leaguehub","name":"League Hub","sh
       { key: 'display.winProb', label: 'Show win probability', type: 'toggle', dflt: true },
       { key: 'display.holdLastWeek', label: 'Keep showing last week until', type: 'toggle', dflt: false, help: 'After the week ends, This Week keeps showing the finished week for a while so everyone can see the results.' },
       { key: 'display.holdDay', label: 'Day', type: 'choice', options: DOW_OPTS, dflt: 2, when: 'display.holdLastWeek=true' },
-      { key: 'display.holdHour', label: 'Time', type: 'choice', options: HOURS, dflt: 17, when: 'display.holdLastWeek=true' }
+      { key: 'display.holdHour', label: 'Time', type: 'choice', options: HOURS, dflt: 17, when: 'display.holdLastWeek=true' },
+      { key: 'display.seasonOverDays', label: 'Days before the Offseason', type: 'number', min: 0, max: 60, dflt: 1, help: 'After the championship game, This Week says Season Over for this many days, then Offseason until the next season starts. Both show the season’s results.' }
     ]},
     { id: 'roster', title: 'Rosters & Lineups', help: 'Lineup spots, position limits, IR, and locks', fields: [
       { key: 'roster.slots', label: 'Lineup spots', type: 'slots', dflt: { QB: 1, RB: 2, RBWR: 0, WR: 2, WRTE: 0, TE: 1, FLEX: 1, OP: 0, DST: 1, K: 1, BN: 7, IR: 1 },
@@ -1143,9 +1144,12 @@ window.LH_CONFIG = {"api":"","product":{"id":"leaguehub","name":"League Hub","sh
     const count = U.groupBy(active, e => (ctx.info(e.id) || {}).pos);
     S.POSITIONS.forEach(p => { const lim = s.roster.limits[p]; if (lim && (count[p] || []).length > lim) fail('You can have at most ' + lim + ' ' + S.posLabel(s, p) + (lim === 1 ? '' : 's') + '.'); });
   };
+  // A team's pickups (this week, and the season): undone ones don't count unless the commissioner kept them in the
+  // count, and the commissioner's changes to the team's transaction count change the season's number
   M.addsCount = (st, team, week) => {
-    const mine = st.tx.filter(t => t.team === team && (t.type === 'add' || t.type === 'claim') && !t.undone);
-    return { week: mine.filter(t => t.week === week).length, season: mine.length };
+    const mine = st.tx.filter(t => t.team === team && ((t.type === 'add' || t.type === 'claim') && (!t.undone || t.keepCount) || LH.money.countedCommish(t)));
+    const fixed = U.sum(st.tx.filter(t => t.team === team && LH.money.isCountFix(t)), t => Math.round(U.num(t.fix.delta)));
+    return { week: mine.filter(t => t.week === week).length, season: Math.max(0, mine.length + fixed) };
   };
   const checkLimits = (st, s, team, ctx) => {
     const c = M.addsCount(st, team, ctx.week);
@@ -1507,26 +1511,40 @@ window.LH_CONFIG = {"api":"","product":{"id":"leaguehub","name":"League Hub","sh
     return out.filter(t => t.status !== 'waiting' && t.status !== 'review');
   };
 
-  // ---- Commissioner moves: no waivers, limits or fees. Every one is logged with a note.
-  M.commishMove = (st, s, team, adds, drops, ctx, note) => {
+  // ---- Commissioner moves: no waivers or limits. Every one is logged with a note; one that adds a player counts toward
+  // the team's transactions (and fees) only if the commissioner says so (count)
+  M.commishMove = (st, s, team, adds, drops, ctx, note, count) => {
     (drops || []).forEach(p => { if (M.owner(st, p) !== team) fail(name(ctx, p) + ' isn’t on that team.'); });
     (adds || []).forEach(p => { const o = M.owner(st, p); if (o) st.rosters[o] = st.rosters[o].filter(e => Number(e.id) !== Number(p)); });
     (drops || []).forEach(p => { st.rosters[team] = st.rosters[team].filter(e => Number(e.id) !== Number(p)); delete st.waivers[p]; });
     (adds || []).forEach(p => take(st, team, p, 'commish', ctx));
-    return log(st, ctx, { type: 'commish', team, adds: (adds || []).map(Number), drops: (drops || []).map(Number), fee: 0, note: note || '' });
+    return log(st, ctx, { type: 'commish', team, adds: (adds || []).map(Number), drops: (drops || []).map(Number), fee: 0, note: note || '', counts: count && (adds || []).length ? true : undefined });
   };
-  // Undoes a pickup or claim if the players are still where the move left them
-  M.undo = (st, s, txId, ctx) => {
-    const t = st.tx.filter(x => x.id === txId)[0];
-    if (!t || t.undone) fail('That move can’t be undone.');
-    if (t.type === 'trade') fail('To undo a trade, make the reverse trade as the commissioner.');
-    t.adds.forEach(p => { if (M.owner(st, p) !== t.team) fail(name(ctx, p) + ' isn’t on that team anymore, so this can’t be undone.'); });
-    t.drops.forEach(p => { if (M.owner(st, p)) fail(name(ctx, p) + ' has been picked up since, so this can’t be undone.'); });
-    t.adds.forEach(p => { st.rosters[t.team] = st.rosters[t.team].filter(e => Number(e.id) !== Number(p)); });
-    t.drops.forEach(p => take(st, t.team, p, 'commish', ctx));
-    if (t.type === 'claim' && s.waivers.type === 'faab') st.faab[t.team] = U.round(U.num(st.faab[t.team]) + U.num(t.bid), 2);
-    t.undone = true; t.undoneAt = ctx.now;
-    return log(st, ctx, { type: 'undo', team: t.team, adds: t.drops, drops: t.adds, fee: 0, note: 'Undid a move from ' + U.when(t.at, { date: true }) });
+  // ---- Undo: a pickup, claim, drop, or trade goes back the way it was, if the players are still where it left them
+  // (a trade: both teams). opts.keep: it still counts toward the team's transactions (and fees); opts.note: the
+  // commissioner's reason, which everyone sees in Activity. The move stays in Activity, marked undone.
+  M.UNDOABLE = ['add', 'claim', 'drop', 'trade'];
+  M.undo = (st, s, txId, ctx, opts) => {
+    const o = opts || {}, t = st.tx.filter(x => x.id === txId)[0];
+    if (!t || t.undone || M.UNDOABLE.indexOf(t.type) < 0) fail('That move can’t be undone.');
+    // a trade is both teams' sides; anything else is one team's
+    const sides = t.type === 'trade' && t.tradeId ? st.tx.filter(x => x.type === 'trade' && x.tradeId === t.tradeId && !x.undone) : [t];
+    const got = {}; sides.forEach(x => (x.adds || []).forEach(p => { got[Number(p)] = x.team; }));
+    sides.forEach(x => {
+      (x.adds || []).forEach(p => { if (M.owner(st, p) !== x.team) fail(name(ctx, p) + ' isn’t on ' + (ctx.teamName ? ctx.teamName(x.team) : 'that team') + ' anymore, so this can’t be undone.'); });
+      // (a player the move let go comes back only if nobody has picked him up since)
+      (x.drops || []).forEach(p => { if (got[Number(p)] == null && M.owner(st, p)) fail(name(ctx, p) + ' has been picked up since, so this can’t be undone.'); });
+    });
+    const undoId = U.id('u'), out = [];
+    sides.forEach(x => (x.adds || []).forEach(p => { st.rosters[x.team] = st.rosters[x.team].filter(e => Number(e.id) !== Number(p)); }));
+    sides.forEach(x => (x.drops || []).forEach(p => take(st, x.team, p, 'commish', ctx)));
+    sides.forEach(x => {
+      if (x.type === 'claim' && s.waivers.type === 'faab') st.faab[x.team] = U.round(U.num(st.faab[x.team]) + U.num(x.bid), 2);
+      x.undone = true; x.undoneAt = ctx.now; x.keepCount = !!o.keep; x.undoId = undoId;
+      out.push(log(st, ctx, { type: 'undo', team: x.team, adds: x.drops || [], drops: x.adds || [], fee: 0, undid: x.id, undoId, keep: !!o.keep, tradeId: x.tradeId || undefined,
+        note: String(o.note || '').trim().slice(0, 300) }));
+    });
+    return out[0];
   };
 })(typeof globalThis !== 'undefined' ? globalThis : this);
 
@@ -1889,19 +1907,49 @@ window.LH_CONFIG = {"api":"","product":{"id":"leaguehub","name":"League Hub","sh
     raw.map((v, i) => ({ i, f: v - down[i] })).filter(x => x.f > 1e-9).sort((x, y) => y.f - x.f || x.i - y.i).forEach(x => { if (extra > 0) { down[x.i]++; extra--; } });
     return down;
   };
-  // The pickups and trades that count, each with its fee: a Map of move -> fee, in time order. Undone moves don't count,
-  // and (money.freeBeforeSeason, on unless the league turns it off) neither does anything before the season's first
-  // game. opts: { seasonStart: that game's time, importRule: { freeMoves, moveFee } for moves brought in from ESPN (the
-  // rule the league went by then; without it they keep the fee they came in with) }.
+  // A commissioner's change to a team's transaction count (fix.delta: how many more, or fewer, it has from then on)
+  MO.isCountFix = (t) => !!(t && t.type === 'fix' && t.fix && t.fix.kind === 'count');
+  // Whether a move counts toward its team's transactions: a pickup, claim, or trade that wasn't undone (or that the
+  // commissioner undid but kept in the count), or a pickup the commissioner made for the team and chose to count
+  MO.counts = (t) => !!t && ((t.type === 'add' || t.type === 'claim' || t.type === 'trade') && (!t.undone || !!t.keepCount) || MO.countedCommish(t));
+  MO.countedCommish = (t) => !!t && t.type === 'commish' && !!t.counts && !!(t.adds || []).length;
+  // The pickups and trades that count, each with its fee: a Map of move -> fee, in time order. Undone moves don't count
+  // (unless the commissioner kept them in the count), and (money.freeBeforeSeason, on unless the league turns it off)
+  // neither does anything before the season's first game. A commissioner's count change is in there too: more moves
+  // are charged like new ones; fewer take back the fees of the team's latest ones (the map's .delta has how many it
+  // changed the count by, never below zero). opts: { seasonStart: that game's time, importRule: { freeMoves, moveFee }
+  // for moves brought in from ESPN (the rule the league went by then; without it they keep the fee they came in with) }.
   MO.moveFees = (s, tx, opts) => {
     const m = s.money, o = opts || {}, rule = o.importRule, start = m.freeBeforeSeason !== false ? Number(o.seasonStart) || 0 : 0;
-    const out = new Map(), count = {};
-    (tx || []).filter(t => !t.undone && (t.type === 'add' || t.type === 'claim' || t.type === 'trade') && !(start && t.at < start))
+    const out = new Map(), count = {}, paid = {};
+    out.delta = new Map();
+    (tx || []).filter(t => MO.isCountFix(t) || (MO.counts(t) && !(start && t.at < start)))
       .sort((a, b) => a.at - b.at).forEach(t => {
         if (t.type === 'trade') { out.set(t, U.num(m.tradeFee)); return; }
+        const list = paid[t.team] = paid[t.team] || [];
+        if (MO.isCountFix(t)) {
+          let d = Math.round(U.num(t.fix.delta)), fee = 0, moved = 0;
+          for (; d > 0; d--, moved++) { const n = count[t.team] = (count[t.team] || 0) + 1, f = n > m.freeMoves ? U.num(m.moveFee) : 0; list.push(f); fee += f; }
+          for (; d < 0 && list.length; d++, moved--) { fee -= list.pop(); count[t.team]--; }
+          out.set(t, U.round(fee, 2)); out.delta.set(t, moved);
+          return;
+        }
         const n = count[t.team] = (count[t.team] || 0) + 1;
-        out.set(t, !t.imported ? (n > m.freeMoves ? U.num(m.moveFee) : 0) : rule ? (n > (Number(rule.freeMoves) || 0) ? U.num(rule.moveFee) : 0) : U.num(t.fee));
+        const fee = !t.imported ? (n > m.freeMoves ? U.num(m.moveFee) : 0) : rule ? (n > (Number(rule.freeMoves) || 0) ? U.num(rule.moveFee) : 0) : U.num(t.fee);
+        list.push(fee); out.set(t, fee);
       });
+    return out;
+  };
+  // Each team's transactions this season: { team: { moves, trades, fees } } (pickups and claims, trades, and what
+  // they cost), with the commissioner's count changes
+  MO.txCounts = (s, teams, tx, opts) => {
+    const out = {}, fees = MO.moveFees(s, tx, opts);
+    (teams || []).forEach(t => { out[t.id] = { moves: 0, trades: 0, fees: 0 }; });
+    fees.forEach((fee, t) => {
+      const r = out[t.team]; if (!r) return;
+      if (t.type === 'trade') r.trades++; else r.moves += fees.delta.has(t) ? fees.delta.get(t) : 1;
+      r.fees = U.round(r.fees + fee, 2);
+    });
     return out;
   };
   // results: { week: { teamId: points } } for finished weeks; tx: the transaction log;
@@ -1916,9 +1964,10 @@ window.LH_CONFIG = {"api":"","product":{"id":"leaguehub","name":"League Hub","sh
       const last = k.lastRound != null ? k.lastRound : k.round, fee = MO.keeperFee(s, last, k.kept);
       r.keeper += fee; r.keepers.push({ id: k.player, round: MO.keeperRound(s, last, k.kept), fee });
     });
-    MO.moveFees(s, tx, opts).forEach((fee, t) => {
+    const moveFees = MO.moveFees(s, tx, opts);
+    moveFees.forEach((fee, t) => {
       const r = row[t.team]; if (!r) return;
-      if (t.type === 'trade') { r.trades++; r.tradeFees += fee; } else { r.moves++; r.moveFees += fee; }
+      if (t.type === 'trade') { r.trades++; r.tradeFees += fee; } else { r.moves += moveFees.delta.has(t) ? moveFees.delta.get(t) : 1; r.moveFees += fee; }
     });
     // Weekly high score: ties split it
     Object.keys(results || {}).forEach(w => {
@@ -2363,8 +2412,16 @@ window.LH_CONFIG = {"api":"","product":{"id":"leaguehub","name":"League Hub","sh
     if (wk && !wk.shown) return APP.seasonOver() ? ['Season Over', 'flag'] : ['Offseason', 'clock'];
     return null;
   };
-  // After the league's last week, with its scores in (until Start the Next Season)
-  APP.seasonOver = () => { const b = APP.state.boot, wk = b && b.week; return !!(wk && wk.current === null && Object.keys(b.results || {}).length); };
+  // The season is done: after the league's last week, with its scores in (until Start the Next Season)
+  APP.seasonDone = () => { const b = APP.state.boot, wk = b && b.week; return !!(wk && wk.current === null && Object.keys(b.results || {}).length); };
+  // Season Over: the first day after the championship game (display.seasonOverDays, which the league can change). After
+  // that it's the Offseason, with the same results, until Start the Next Season.
+  APP.seasonOver = () => {
+    if (!APP.seasonDone()) return false;
+    const b = APP.state.boot, s = APP.settings(), lw = LH.settings.lastWeek(s), c = ((b.week || {}).cal || {})[lw];
+    const end = (c && c.end) || (b.finals || {})[lw] || 0, days = Number(U.deepGet(s, 'display.seasonOverDays'));
+    return !end || (b.at || Date.now()) < end + (isFinite(days) ? Math.max(0, days) : 1) * U.DAY;
+  };
   APP.visitorTabs = () => {
     const b = APP.state.boot || {}, own = (C.product || {}).publicTabs;
     if (own) return own.filter(t => t[0] !== 'money' || b.money);
@@ -3077,11 +3134,12 @@ window.LH_CONFIG = {"api":"","product":{"id":"leaguehub","name":"League Hub","sh
     APP.onScreen(APP.tickerStart);
     return APP.section('Top Scores', all ? 'Sorted by score' : 'Sorted by projection') + '<div class="card ticker" id="ticker"><div class="tk-track">' + copy(false) + copy(true) + '</div></div>';
   };
-  // After the league's last game: this season's champion (with second and third), the top three in total points, and
-  // the way to the bracket, the final standings, and League History. Before a season starts: last season's champion.
+  // After the league's last game (Season Over, then the Offseason): this season's champion (with second and third), the
+  // top three in total points, and the way to the bracket, the final standings, and League History. Before a season
+  // starts: last season's champion.
   const offseason = () => {
     const b = APP.state.boot, s = APP.settings(), br = b.bracket, h = (b.history || [])[0], d = b.draft || {};
-    const parts = [], over = APP.seasonOver();
+    const parts = [], over = APP.seasonDone();
     if (over && br && br.champion) {
       const label = s.league.champLabel || 'Championship', team = APP.team(br.champion);
       const total = (id) => U.sum(Object.keys(b.results || {}), w => U.num((b.results[w] || {})[id]));
@@ -3090,7 +3148,7 @@ window.LH_CONFIG = {"api":"","product":{"id":"leaguehub","name":"League Hub","sh
         '<div class="so-team">' + APP.logo(br.champion) + '<div><b>' + esc(team.name) + '</b>' + (team.manager ? '<span class="sub">' + esc(team.manager) + '</span>' : '') + '</div></div>' +
         place(2, br.runnerUp, '<span class="so-l">Runner-Up</span>') + place(3, br.third, '<span class="so-l">Third Place</span>') + '</div>' +
         '<div class="card"><h3>Total Points</h3>' + b.teams.map(t => ({ id: t.id, v: total(t.id) })).sort((x, y) => y.v - x.v).slice(0, 3).map((x, i) => place(i + 1, x.id, APP.pts(x.v))).join('') + '</div></div>' +
-        '<div class="btns so-go"><a class="btn" href="#playoffs" data-go="#playoffs" data-from="#home|Season Over">Playoff Bracket</a><a class="btn" href="#standings">Final Standings</a><a class="btn" href="#history">League History</a></div>');
+        '<div class="btns so-go"><a class="btn" href="#playoffs" data-go="#playoffs" data-from="#home|' + esc((APP.homeTab() || ['Season Over'])[0]) + '">Playoff Bracket</a><a class="btn" href="#standings">Final Standings</a><a class="btn" href="#history">League History</a></div>');
     }
     else if (br && br.champion) parts.push('<div class="card empty"><p><b>' + esc(b.league.season) + ' Champion: ' + esc(APP.team(br.champion).name) + '</b></p>' + (APP.team(br.champion).manager ? '<p class="sub">' + esc(APP.team(br.champion).manager) + '</p>' : '') + '</div>');
     else if (h && (h.champion || [])[0]) parts.push('<div class="card empty"><p><b>' + esc(h.season) + ' Champion: ' + esc(h.champion[0].manager || h.champion[0].team) + '</b></p>' + (h.champion[0].manager ? '<p class="sub">' + esc(h.champion[0].team) + '</p>' : '') + '</div>');
@@ -3103,7 +3161,7 @@ window.LH_CONFIG = {"api":"","product":{"id":"leaguehub","name":"League Hub","sh
     const b = APP.state.boot, wk = b.week, s = APP.settings();
     // (from Start the Next Season until the draft is done, This Week is the Preseason: the draft, keepers, draft order)
     if (b.preseason && APP.views.preseason) return APP.views.preseason();
-    if (!wk.shown) return APP.title(APP.seasonOver() ? 'Season Over' : 'Offseason', b.league.season + ' Season') + offseason();
+    if (!wk.shown) return APP.title(APP.seasonOver() ? 'Season Over' : 'Offseason', APP.seasonDone() && !APP.seasonOver() ? 'The ' + (Number(b.league.season) + 1) + ' season starts in September' : b.league.season + ' Season') + offseason();
     const held = wk.current && wk.shown !== wk.current;
     let html = APP.title('Week ' + wk.shown, wk.playoff ? APP.roundName(wk.shown) || 'Playoffs' : 'Regular Season');
     // before the draft (nobody has players yet): when it is, and the way in
@@ -3342,6 +3400,8 @@ window.LH_CONFIG = {"api":"","product":{"id":"leaguehub","name":"League Hub","sh
       '<td class="num' + (r[2] < 0 ? ' neg' : '') + '">' + (r[2] < 0 ? '−' + APP.pts(-r[2]) : APP.pts(r[2])) + '</td></tr>').join('');
     const details = trs ? '<table class="pc-tbl"><thead><tr><th>Scoring Category</th><th class="num">Points Per</th><th class="num">#</th><th class="num">Score</th></tr></thead><tbody>' + trs +
       '</tbody><tfoot><tr><td>Total</td><td></td><td></td><td class="num">' + APP.pts(p.a) + '</td></tr></tfoot></table>' : '<p class="sub">' + (p.started ? 'No scoring plays yet' : g === 'BYE' ? 'On a bye this week' : 'Hasn’t played yet this week') + '</p>';
+    // (the commissioner changed this player's stats, or set the points, for this week)
+    const fixed = p.fx ? '<p class="sub pc-fix">' + (p.fx === 'pts' ? 'The commissioner set this player’s points for week ' + esc(wk) + '.' : 'The commissioner changed this player’s stats for week ' + esc(wk) + '.') + '</p>' : '';
     const my = APP.myTeam(), free = !p.team, onEspn = APP.onEspn();
     const acts = !onEspn && my && wk ? (free ? '<div class="btns"><button class="btn gold" data-act="addPlayer" data-id="' + p.id + '">' + ((b.waivers || {})[p.id] ? 'Claim' : 'Add') + '</button></div>'
       : p.team !== my ? '<div class="btns"><button class="btn" data-go="#trades/new/' + esc(p.team) + '/' + p.id + '">Propose a Trade</button></div>' : '') : '';
@@ -3352,7 +3412,7 @@ window.LH_CONFIG = {"api":"","product":{"id":"leaguehub","name":"League Hub","sh
       '</div></div>' +
       '<div class="pc-tiles" style="--n:' + tiles.length + '">' + tiles.map(t => '<div class="pc-tile"><b>' + t[1] + '</b><small>' + t[0] + '</small></div>').join('') + '</div>' + (p.inj && !def ? injReport(p) : '') +
       (game ? '<div class="pc-game"><span class="k">Week ' + esc(wk) + '</span>' + game + (stats ? '<div class="ps2">' + stats + '</div>' : '') + '</div>' : '') + acts +
-      '<h3>Score Details</h3>' + details + '</div>';
+      '<h3>Score Details</h3>' + details + fixed + '</div>';
   };
   // The card's name line: the name, then his NFL team's logo and any injury tag, which stay with the last word
   const cardName = (n, p) => {
@@ -4128,13 +4188,38 @@ window.LH_CONFIG = {"api":"","product":{"id":"leaguehub","name":"League Hub","sh
 
   // ---- Activity
   // Each move: the team (smaller), then each player added (a green +) over each player dropped (a red −), with how
-  // he came: (Waiver), (Free Agent), (Trade), and so on. A trade shows once, both teams' sides together. A claim that
-  // didn't go through isn't here: each manager sees his own under My Claims, Recent Results.
+  // they came: (Waiver), (Free Agent), (Trade), and so on. A trade shows once, both teams' sides together. A claim that
+  // didn't go through isn't here: each manager sees their own under My Claims, Recent Results. Every change the
+  // commissioner makes is here too (a move that was undone stays, marked Undone). Tap any of them for the details and
+  // the commissioner's note; from there the commissioner can undo a move.
   const HOW = { add: 'Free Agent', claim: 'Waiver', swap: 'Bye-Week Swap', commish: 'Commissioner', undo: 'Commissioner' };
   const pRow = (id, plus, how) => { const p = APP.player(id); return '<div class="act-p"><span class="act-i ' + (plus ? 'in' : 'out') + '" aria-label="' + (plus ? 'Added' : 'Dropped') + '">' + (plus ? '+' : '−') + '</span><span class="act-pos">' + esc(APP.pos(p.pos)) + '</span><b>' + esc(p.n) + '</b>' + (how ? ' <span class="act-how">(' + esc(how) + ')</span>' : '') + '</div>'; };
   const side = (team, adds, drops, how, gave, fee, extra, tail) => '<div class="act-s">' + APP.logo(team, 'sm') + '<div class="act-b"><div class="act-t"><span class="tn">' + esc(APP.team(team).name) + (fee ? ' (' + APP.money(fee) + ')' : '') + '</span>' + (extra || '') + '</div>' +
     (adds || []).map(id => pRow(id, true, how)).join('') + (drops || []).map(id => pRow(id, false, gave && gave.indexOf(id) > -1 ? 'Trade' : '')).join('') + (tail || '') + '</div></div>';
-  // 30 moves a page, newest first (#activity/2 is the next 30); each page is asked for once a minute at most
+  const tag = (text, cls) => '<span class="act-tag' + (cls ? ' ' + cls : '') + '">' + esc(text) + '</span>';
+  const plain = (v) => { const n = U.num(v); return String(Math.round(n * 100) / 100); };
+  const keptOf = (t) => t.keep != null ? !!t.keep : !!t.keepCount;
+  // What a commissioner's change did, a line at a time (plain words, for the list and the details)
+  APP.fixLines = (t) => {
+    const f = t.fix || {}, s = APP.settings(), nm = (id) => esc(APP.team(id).name), pn = (id) => esc(APP.player(id).n);
+    switch (f.kind) {
+      case 'count': return ['Transactions: ' + f.from + ' to ' + f.to + (s.money.enabled && f.fees && f.fees[0] !== f.fees[1] ? ' (fees ' + APP.money(f.fees[0]) + ' to ' + APP.money(f.fees[1]) + ')' : '')];
+      case 'score': return ['Week ' + f.week + ' score: ' + APP.pts(f.from) + ' to ' + APP.pts(f.to) + (f.back ? ' (back to the players’ points)' : '')];
+      case 'stats': return [pn(f.player) + ', week ' + f.week + ': ' + APP.pts(f.from) + ' to ' + APP.pts(f.to) + ' points' + (f.back ? ' (back to ESPN’s stats)' : f.pts ? ' (points set by the commissioner)' : '')]
+        .concat((f.changes || []).length ? [(f.changes || []).slice(0, 4).map(c => esc(LH.scoring.label(c[0])) + ' ' + plain(c[1]) + ' to ' + plain(c[2])).join(', ') + ((f.changes || []).length > 4 ? ', and ' + ((f.changes || []).length - 4) + ' more' : '')] : [])
+        .concat((f.teams || []).filter(x => x[1] !== x[2]).map(x => nm(x[0]) + ' week ' + f.week + ' score: ' + APP.pts(x[1]) + ' to ' + APP.pts(x[2])));
+      case 'lineup': return ['Week ' + f.week + ' lineup: ' + (f.moves || []).map(m => pn(m[0]) + ' to ' + esc(m[2] === 'BN' ? 'Bench' : APP.slot(m[2]))).join(', '), 'Score: ' + APP.pts(f.from) + ' to ' + APP.pts(f.to)];
+      case 'rescore': return ['Week ' + f.week + ' scored again with the latest stats'].concat((f.teams || []).map(x => nm(x[0]) + ': ' + APP.pts(x[1]) + ' to ' + APP.pts(x[2])));
+      case 'order': return ['Waiver order: ' + (f.to || []).slice(0, 3).map((id, i) => (i + 1) + '. ' + nm(id)).join(', ') + ((f.to || []).length > 3 ? ', and so on' : '')];
+      case 'faab': return ['Waiver budget: ' + APP.money(f.from) + ' to ' + APP.money(f.to)];
+    }
+    return ['Changed by the commissioner'];
+  };
+  const fixTitle = { count: 'Changed a Transaction Count', score: 'Changed a Score', stats: 'Changed a Player’s Stats', lineup: 'Changed a Lineup', rescore: 'Scored a Week Again', order: 'Changed the Waiver Order', faab: 'Changed a Waiver Budget' };
+  // (a line from the commissioner's note, cut short in the list: the whole note is in the details)
+  const notePeek = (note) => note ? '<div class="act-n peek" title="' + esc(note) + '">“' + esc(note) + '”</div>' : '';
+  const leagueSide = (body, extra) => { const s = APP.settings(); return '<div class="act-s">' + APP.logo({ name: s.league.name, logo: s.brand.logo }, 'sm') + '<div class="act-b"><div class="act-t"><span class="tn">' + esc(s.league.name) + '</span>' + (extra || '') + '</div>' + body + '</div></div>'; };
+  // 30 a page, newest first (#activity/2 is the next 30); each page is asked for once a minute at most
   const actLoad = (page) => {
     const st = APP.state, got = (st.actPages = st.actPages || {});
     if ((got[page] || {}).busy) return;
@@ -4145,28 +4230,102 @@ window.LH_CONFIG = {"api":"","product":{"id":"leaguehub","name":"League Hub","sh
     }).catch(e => { got[page] = { d: (got[page] || {}).d, err: e.message, at: Date.now() }; })
       .then(() => { if (APP.route().name === 'activity') APP.render(); });
   };
+  // after a commissioner's change: Activity, a team's moves, and any finished week the app kept are asked for again
+  APP.afterFix = () => { APP.state.actPages = {}; APP.state.teamMoves = {}; APP.state.txCounts = null; APP.state.weeks = {}; };
+  // One entry on the list: a move, a trade (both sides), undoing one (both sides of a trade), or a commissioner's change
+  APP.actItem = (t, list, i) => {
+    const s = APP.settings(), showFee = s.money.enabled && s.money.showFees, when = '<span class="act-w">' + esc(U.when(t.at, { date: true }).replace(/,[^,]*$/, '')) + '</span>';
+    const open = ' data-act="actOpen" data-i="' + i + '" role="button" tabindex="0"';
+    const undone = t.undone ? tag(keptOf(t) ? 'Undone (still counts)' : 'Undone', 'off') : '';
+    if (t.type === 'trade') {
+      const other = t.tradeId ? list.filter(x => x !== t && x.type === 'trade' && x.tradeId === t.tradeId)[0] : null;
+      const gaveA = other ? other.adds : t.drops, gaveB = other ? t.adds : [];
+      return '<div class="act trade' + (t.undone ? ' gone' : '') + '"' + open + '><div class="act-k">Trade' + undone + when + '</div>' + side(t.team, t.adds, t.drops, 'Trade', gaveA, showFee && t.fee) + (other ? side(other.team, other.adds, other.drops, 'Trade', gaveB, showFee && other.fee) : '') + '</div>';
+    }
+    if (t.type === 'undo') {
+      const pair = t.undoId ? list.filter(x => x.type === 'undo' && x.undoId === t.undoId) : [t];
+      const head = '<div class="act-k">Commissioner Undid ' + (pair.length > 1 || t.tradeId ? 'a Trade' : 'a Move') + when + '</div>';
+      return '<div class="act boss"' + open + '>' + head + pair.map(x => side(x.team, x.adds, x.drops, '')).join('') + (keptOf(t) ? '<div class="act-n">Still counts toward their transactions</div>' : '') + notePeek(t.note) + '</div>';
+    }
+    if (t.type === 'fix') {
+      const lines = APP.fixLines(t).map(l => '<div class="act-fx">' + l + '</div>').join('');
+      const head = '<div class="act-k">Commissioner ' + esc(fixTitle[(t.fix || {}).kind] || 'Change') + when + '</div>';
+      return '<div class="act boss"' + open + '>' + head + (t.team ? side(t.team, [], [], '', null, 0, '', lines) : leagueSide(lines)) + notePeek(t.note) + '</div>';
+    }
+    // (a commissioner's lineup change from before these were described just says so)
+    const tail = t.type === 'commish' && !(t.adds || []).length && !(t.drops || []).length ? '<div class="act-fx">Changed the lineup</div>' : '';
+    const note = (t.type === 'commish' && t.counted ? '<div class="act-n">Counts toward their transactions</div>' : '') +
+      ((t.type === 'commish' || t.type === 'undo') && t.note && !/^(Commissioner move|Commissioner changed the lineup)$/.test(t.note) ? notePeek(t.note) : '');
+    return '<div class="act' + (t.type === 'commish' ? ' boss' : '') + (t.undone ? ' gone' : '') + '"' + open + '>' + side(t.team, t.adds, t.drops, HOW[t.type] || '', null, showFee && t.fee, undone + when, tail + note) + '</div>';
+  };
+  // The list, with each trade (and each undone trade) once
+  APP.actItems = (list) => list.map((t, i) => {
+    const g = t.type === 'trade' && t.tradeId ? list.filter(x => x.type === 'trade' && x.tradeId === t.tradeId) : t.type === 'undo' && t.undoId ? list.filter(x => x.type === 'undo' && x.undoId === t.undoId) : null;
+    return g && g[0] !== t ? '' : APP.actItem(t, list, i);
+  }).join('');
   APP.views.activity = (pg) => {
-    const s = APP.settings(), showFee = s.money.enabled && s.money.showFees, page = Math.max(1, Math.floor(Number(pg)) || 1);
-    const have = (APP.state.actPages || {})[page], head = APP.title('Activity', 'Every pickup, drop, and trade');
+    const page = Math.max(1, Math.floor(Number(pg)) || 1);
+    const have = (APP.state.actPages || {})[page], head = APP.title('Activity', 'Every pickup, drop, and trade, and every change the commissioner makes');
     if (!have || (!have.busy && Date.now() - have.at > (have.err ? 3000 : 60000))) actLoad(page);
     if (!have || !have.d) return head + (have && have.err ? '<div class="err">' + esc(have.err) + '</div><button class="btn" data-go="#activity/' + page + '">Try Again</button>' : '<div class="loading"><span class="spin"></span>Loading the moves…</div>');
-    const d = have.d, last = d.pages || 1;
-    // (a commissioner's lineup change moves nobody on or off a team, so it isn't here)
-    const all = (d.tx || []).filter(t => !t.undone && ((t.adds || []).length || (t.drops || []).length)), byTrade = {};
-    all.filter(t => t.type === 'trade').forEach(t => { (byTrade[t.tradeId] = byTrade[t.tradeId] || []).push(t); });
-    const items = all.filter(t => !(t.type === 'trade' && t.mirror && (byTrade[t.tradeId] || []).length > 1)).map(t => {
-      const when = '<span class="act-w">' + esc(U.when(t.at, { date: true }).replace(/,[^,]*$/, '')) + '</span>';
-      if (t.type === 'trade') {
-        const other = (byTrade[t.tradeId] || []).filter(x => x !== t)[0];
-        const gaveA = other ? other.adds : t.drops, gaveB = other ? t.adds : [];
-        return '<div class="act trade"><div class="act-k">Trade' + when + '</div>' + side(t.team, t.adds, t.drops, 'Trade', gaveA, showFee && t.fee) + (other ? side(other.team, other.adds, other.drops, 'Trade', gaveB, showFee && other.fee) : '') + '</div>';
-      }
-      const note = (t.type === 'commish' || t.type === 'undo') && t.note && !/^(Commissioner move|Commissioner changed the lineup)$/.test(t.note) ? '<div class="act-n">' + esc(t.note) + '</div>' : '';
-      return '<div class="act">' + side(t.team, t.adds, t.drops, HOW[t.type] || '', null, showFee && t.fee, when, note) + '</div>';
-    }).join('');
+    const d = have.d, last = d.pages || 1, list = d.tx || [];
+    APP.state.actList = list;
+    const items = APP.actItems(list);
     const pager = last > 1 ? '<div class="pager">' + (d.page > 1 ? '<a class="btn sm" href="#activity/' + (d.page - 1) + '">Previous Page</a>' : '<span></span>') +
       '<span class="pg">Page ' + d.page + ' of ' + last + '</span>' + (d.page < last ? '<a class="btn sm" href="#activity/' + (d.page + 1) + '">Next Page</a>' : '<span></span>') + '</div>' : '';
     return head + '<div class="card list acts">' + (items || '<div class="item two"><div class="faint">Nothing yet.</div><div></div></div>') + '</div>' + pager;
+  };
+  // ---- One entry's details: what happened and when, whether it was undone, and the commissioner's note. The
+  // commissioner can undo a pickup, claim, drop, or trade from here (not in a league whose moves come from ESPN).
+  APP.canUndo = (t) => APP.isCommish() && !APP.onEspn() && !APP.settings().data.mirror && !t.undone && ['add', 'claim', 'drop', 'trade'].indexOf(t.type) > -1;
+  APP.actDetails = (t, list) => {
+    // (a trade copied from ESPN has no trade id: it's just its own team's side)
+    const s = APP.settings(), pair = t.type === 'trade' && t.tradeId ? list.filter(x => x.type === 'trade' && x.tradeId === t.tradeId) : t.type === 'undo' && t.undoId ? list.filter(x => x.type === 'undo' && x.undoId === t.undoId) : [t];
+    const who = (x) => '<b>' + esc(APP.team(x.team).name) + '</b>';
+    const plist = (ids) => APP.and((ids || []).map(id => esc(APP.player(id).n)));
+    const moveLines = (x) => [(x.adds || []).length ? (x.type === 'undo' ? 'Got back ' : 'Added ') + plist(x.adds) : '', (x.drops || []).length ? (x.type === 'undo' ? 'Lost ' : 'Dropped ') + plist(x.drops) : ''].filter(Boolean);
+    let title = 'Move', body = '';
+    if (t.type === 'fix') { title = fixTitle[(t.fix || {}).kind] || 'Commissioner Change'; body = (t.team ? '<p>' + who(t) + '</p>' : '') + APP.fixLines(t).map(l => '<p>' + l + '</p>').join(''); }
+    else if (t.type === 'trade') { title = 'Trade'; body = pair.map(x => '<p>' + who(x) + ': ' + moveLines(x).join('. ') + '</p>').join(''); }
+    else if (t.type === 'undo') { title = pair.length > 1 || t.tradeId ? 'Undid a Trade' : 'Undid a Move'; body = pair.map(x => '<p>' + who(x) + ': ' + moveLines(x).join('. ') + '</p>').join('') + '<p>' + (keptOf(t) ? 'It still counts toward their transactions.' : 'It doesn’t count toward their transactions.') + '</p>'; }
+    else {
+      title = { add: 'Free Agent Pickup', claim: 'Waiver Claim', drop: 'Drop', swap: 'Bye-Week Swap', commish: 'Commissioner Move' }[t.type] || 'Move';
+      body = '<p>' + who(t) + ': ' + (moveLines(t).join('. ') || 'Changed the lineup') + '</p>' + (t.type === 'commish' && t.counted != null ? '<p>' + (t.counted ? 'It counts toward their transactions.' : 'It doesn’t count toward their transactions.') + '</p>' : '');
+    }
+    if (t.fee && s.money.enabled && s.money.showFees) body += '<p class="sub">Fee: ' + APP.money(t.fee) + '</p>';
+    body += '<p class="sub">' + esc(U.when(t.at, { date: true })) + '</p>';
+    if (t.undone) body += '<div class="act-note"><b>Undone by the commissioner' + (t.undoneAt ? ' on ' + esc(U.when(t.undoneAt, { date: true }).replace(/,[^,]*$/, '')) : '') + '.</b> ' + (keptOf(t) ? 'It still counts toward their transactions.' : 'It doesn’t count toward their transactions.') + (t.undoNote ? '<p>“' + esc(t.undoNote) + '”</p>' : '') + '</div>';
+    const boss = t.type === 'fix' || t.type === 'undo' || t.type === 'commish';
+    if (boss) body += '<div class="act-note"><b>Note from the commissioner</b>' + (t.note && !/^(Commissioner move|Commissioner changed the lineup)$/.test(t.note) ? '<p>' + esc(t.note) + '</p>' : '<p class="sub">No note.</p>') + '</div>';
+    if (APP.canUndo(t)) body += '<div class="btns"><button class="btn" data-act="undoAsk" data-id="' + esc(t.id) + '">Undo This ' + (t.type === 'trade' ? 'Trade' : 'Move') + '</button></div>';
+    return { title, body };
+  };
+  APP.actions.actOpen = (el) => {
+    const list = APP.state.actList || [], t = list[Number(el.getAttribute('data-i'))];
+    if (!t) return;
+    APP.state.actOpen = { t, list };
+    const d = APP.actDetails(t, list);
+    APP.dialog(d.title, d.body, { noFocus: true, cls: 'act-dlg' });
+  };
+  document.addEventListener('keydown', (e) => { if ((e.key === 'Enter' || e.key === ' ') && e.target && e.target.matches && e.target.matches('.act[data-act="actOpen"]')) { e.preventDefault(); APP.actions.actOpen(e.target); } });
+  // Undoing a move: what happens, whether it still counts toward the team's transactions, and a note for everyone
+  APP.undoForm = (t, list) => {
+    const pair = t.type === 'trade' && t.tradeId ? list.filter(x => x.type === 'trade' && x.tradeId === t.tradeId) : [t], names = APP.and(pair.map(x => esc(APP.team(x.team).name)));
+    const what = pair.map(x => [(x.adds || []).length ? APP.and(x.adds.map(id => esc(APP.player(id).n))) + ((x.adds || []).length > 1 ? ' leave ' : ' leaves ') + esc(APP.team(x.team).name) : '',
+      (x.drops || []).length ? APP.and(x.drops.map(id => esc(APP.player(id).n))) + ((x.drops || []).length > 1 ? ' come back' : ' comes back') : ''].filter(Boolean).join(', and ')).join('. ');
+    return '<form data-form="undoMove" data-id="' + esc(t.id) + '"><p>' + what + '.</p>' +
+      '<label class="check"><input type="checkbox" name="keep"><span><b>Keep it in ' + names + '’s transaction count' + (pair.length > 1 ? 's' : '') + '</b><br><span class="muted small">Leave this off to take it off the count' + (APP.settings().money.enabled ? ' (and its fee)' : '') + '.</span></span></label>' +
+      '<label class="field"><span>Note for the league (optional)</span><textarea class="input" name="note" maxlength="300" placeholder="Why you’re undoing it"></textarea><small>Everyone sees it in Activity.</small></label>' +
+      '<button class="btn gold block" type="submit">Undo the ' + (t.type === 'trade' ? 'Trade' : 'Move') + '</button></form>';
+  };
+  APP.actions.undoAsk = (el) => {
+    const id = el.getAttribute('data-id'), o = APP.state.actOpen || {}, list = o.list || [], t = list.filter(x => x.id === id)[0];
+    if (!t) return;
+    APP.dialog(t.type === 'trade' ? 'Undo This Trade?' : 'Undo This Move?', APP.undoForm(t, list), { noFocus: true });
+  };
+  APP.forms.undoMove = (f) => {
+    const btn = f.querySelector('button[type=submit]');
+    return APP.run(btn, 'undo', { id: f.getAttribute('data-id'), keep: f.keep.checked, note: f.note.value }, 'Undone. It’s in Activity.').then(() => { APP.closeDialog(); APP.afterFix(); APP.render(); }).catch(() => {});
   };
 
   // ---- Money
@@ -4358,16 +4517,17 @@ window.LH_CONFIG = {"api":"","product":{"id":"leaguehub","name":"League Hub","sh
   };
   // League (anyone not signed in) and More (signed in): the league's other pages, in the same order. In the playoffs
   // the Playoff Bracket comes first; from the preseason through draft day, the Draft and Keepers do (and Past Weeks and
-  // Activity wait for the new season's first week and first move).
+  // Activity wait for the new season's first week and first move). Someone not signed in sees the same Draft page,
+  // to watch: the draft order, the picks, and the board.
   const draftTime = (b) => !!b.preseason || !!(b.draft && b.draft.status === 'live');
   const menu = (items) => '<div class="card list">' + items.map(i => '<a class="item two" href="' + i[0] + '"' + (i[3] ? ' data-go="' + i[0] + '" data-from="' + esc(i[3]) + '"' : '') + '><div class="tn">' + esc(i[1]) + (i[2] ? '<span class="dot">' + i[2] + '</span>' : '') + '</div>' + APP.icon('chev', 'go') + '</a>').join('') + '</div>';
   APP.views.league = () => {
     if (!APP.visitor()) return APP.views.more();
     const b = APP.state.boot, s = APP.settings(), tabs = APP.visitorTabs().map(t => t[0]), pre = draftTime(b), live = b.draft && b.draft.status === 'live';
-    const keep = s.keepers.max ? ['#keepers', 'Keepers'] : null, board = live ? ['#board', 'Draft Board'] : null;
-    const items = [b.bracket && !pre ? ['#playoffs', 'Playoff Bracket', 0, '#league|League'] : null].concat(pre ? [board, keep] : [],
-      [pre ? null : ['#week', 'Past Weeks'], pre ? null : ['#activity', 'Activity'], pre ? null : keep, ['#rules', 'League Rules'], ['#history', 'League History'],
-        b.money && tabs.indexOf('money') < 0 ? ['#money', 'Money'] : null, pre ? null : board, ['#install', 'Add the App to Your Phone']]).filter(Boolean);
+    const keep = s.keepers.max ? ['#keepers', 'Keepers'] : null, draft = APP.onEspn() ? null : ['#draft', live ? 'Draft (Live Now)' : 'Draft'];
+    const items = [b.bracket && !pre ? ['#playoffs', 'Playoff Bracket', 0, '#league|League'] : null].concat(pre ? [draft, keep] : [],
+      [pre ? null : ['#week', 'Past Weeks'], pre ? null : ['#activity', 'Activity'], pre ? null : keep, b.money && tabs.indexOf('money') < 0 ? ['#money', 'Money'] : null,
+        pre ? null : draft, ['#rules', 'League Rules'], ['#history', 'League History'], ['#install', 'Add the App to Your Phone']]).filter(Boolean);
     return APP.title('League', s.league.name) + menu(items) +
       // (a league on ESPN has no Sign In prompts: the commissioner signs in here)
       (APP.onEspn() ? '<p class="sub" style="margin-top:14px"><a class="link" href="#login">Commissioner Sign In</a></p>' : '');
@@ -4514,6 +4674,8 @@ window.LH_CONFIG = {"api":"","product":{"id":"leaguehub","name":"League Hub","sh
     if (team && !over && d.type !== 'auction') top += away
       ? '<div class="dnote away">You’re on autopick: your picks are made for you a few seconds into your turn. <button class="btn sm gold" data-act="dAway" data-v="0">I’m Back</button></div>'
       : '<label class="check dauto"><input type="checkbox" data-change="dAwayBox"><span>Autopick for me (if I have to leave)</span></label>';
+    // (someone not signed in watches: the picks and the board, nothing to pick)
+    if (!team && !commish && !over) top += '<p class="muted small" style="margin:10px 0 0">You’re watching. <a class="link" href="#login">Sign in</a> to pick for your team.</p>';
     top += '</div>';
     const ctl = commish && !over ? '<div class="card dctl"><div class="kind">Commissioner</div><div class="btns">' +
       (d.status === 'setup' || d.status === 'paused' ? '<button class="btn gold" data-act="dCtl" data-v="' + (d.status === 'setup' ? 'start' : 'resume') + '">' + (d.status === 'setup' ? 'Start the Draft' : 'Resume') + '</button>' : '') +
@@ -4523,7 +4685,7 @@ window.LH_CONFIG = {"api":"","product":{"id":"leaguehub","name":"League Hub","sh
       '<button class="btn" data-act="dAwayPick">Autopick a Team</button>' +
       (d.status !== 'live' ? '<button class="btn" data-act="draftSetup">Change the Setup</button>' : '') +
       '<button class="btn" data-act="dTv">TV Board Link</button></div></div>' : '';
-    const seg = '<div class="segs"><div class="seg">' + (over ? [['picks', 'Picks'], ['board', 'Board']] : [['', 'Players'], ['queue', 'My Queue'], ['picks', 'Picks'], ['board', 'Board']]).map(t => '<button data-go="#draft' + (t[0] ? '/' + t[0] : '') + '" aria-pressed="' + ((tab || '') === t[0]) + '">' + t[1] + '</button>').join('') + '</div></div>';
+    const seg = '<div class="segs"><div class="seg">' + (over ? [['picks', 'Picks'], ['board', 'Board']] : [['', 'Players']].concat(team ? [['queue', 'My Queue']] : [], [['picks', 'Picks'], ['board', 'Board']])).map(t => '<button data-go="#draft' + (t[0] ? '/' + t[0] : '') + '" aria-pressed="' + ((tab || '') === t[0]) + '">' + t[1] + '</button>').join('') + '</div></div>';
     let body = '';
     if (!tab) {
       const f = st.dfilter || (st.dfilter = { q: '', pos: '' });
@@ -4826,7 +4988,7 @@ window.LH_CONFIG = {"api":"","product":{"id":"leaguehub","name":"League Hub","sh
     // over, everyone's picks for next season come before this season's list)
     const nextTab = everyone ? ['next', 'Everyone’s ' + k.next + ' Keepers'] : null, seasonTab = ['season', k.season + ' Keepers'];
     const tabs = k.espn ? [seasonTab] : k.pre ? [my ? ['mine', k.next + ' Keeper'] : null, !k.hidden || !my ? seasonTab : null].filter(Boolean)
-      : [my ? ['mine', k.next + ' Keeper'] : null].concat(APP.seasonOver() ? [nextTab, seasonTab] : [seasonTab, nextTab]).filter(Boolean);
+      : [my ? ['mine', k.next + ' Keeper'] : null].concat(APP.seasonDone() ? [nextTab, seasonTab] : [seasonTab, nextTab]).filter(Boolean);
     let tab = tabArg || st.keepTab || (my && (k.open || k.pre) ? 'mine' : 'season');
     if (!tabs.some(x => x[0] === tab)) tab = tabs[0][0];
     st.keepTab = tab;
@@ -5129,8 +5291,10 @@ window.LH_CONFIG = {"api":"","product":{"id":"leaguehub","name":"League Hub","sh
     return APP.title('Commissioner Tools', 'Everything about how ' + s.league.name + ' works') +
       APP.section('League Settings') + '<div class="card list says">' + S.SECTIONS.map(x => item(x.id, x.title, x.help || '')).join('') + '</div>' +
       APP.section('People and Teams') + '<div class="card list says">' + item('share', 'Share the App', 'Your league’s link, and a short one') + item('teams', 'Teams & Divisions', 'Names, logos, and divisions') + (APP.onEspn() ? '' : item('managers', 'Managers', 'Invite links, logins, and passwords')) + '</div>' +
-      APP.section('Tools') + '<div class="card list says">' + item('moves', 'Fix a Roster or Lineup', 'Add, drop, change a lineup, or undo a move') + item('process', 'Waivers & Trades', 'Process claims now, or approve trades') +
-      item('games', 'Schedule & Scores', 'Make a new schedule, or re-score a week') + (s.money.enabled ? item('payments', 'Payments', 'Who has paid, and record a payment') : '') + (APP.onEspn() ? '' : item('announce', 'Message Everyone', 'Sends to each person’s phone or email')) +
+      APP.section('Edits', 'Every change shows in Activity, with your note') + '<div class="card list says">' + item('moves', 'Rosters & Transactions', APP.onEspn() || s.data.mirror ? 'Add or drop for any team, or change a team’s transaction count' : 'Add or drop for any team, undo a move, or change a team’s transaction count') +
+      item('lineups', 'Lineups', 'Change any week’s lineup, and its score with it') + item('scores', 'Scores & Stats', 'Change a team’s score or a player’s stats for any week') +
+      item('process', 'Waivers & Trades', 'Process claims now, set the waiver order, or approve trades') + '</div>' +
+      APP.section('Tools') + '<div class="card list says">' + item('games', 'Schedule', 'Make a new schedule') + (s.money.enabled ? item('payments', 'Payments', 'Who has paid, and record a payment') : '') + (APP.onEspn() ? '' : item('announce', 'Message Everyone', 'Sends to each person’s phone or email')) +
       item('#history', 'League History', 'Add or fix past seasons') + (s.keepers.max && !APP.onEspn() ? item('keepers', 'Keepers', 'See picks, set a team’s keeper, or close picking') : '') + item('season', 'Start the Next Season', 'Save this season and get ready for the draft') + '</div>' +
       APP.section('Data') + '<div class="card list says">' + (APP.onEspn() ? '' : item('backup', 'Backup Mode', s && APP.state.boot.backup && APP.state.boot.backup.on ? 'On: you’re running the league from the spreadsheet' : 'If something breaks, run the league from your Google Sheet')) +
       item('espn', 'ESPN', 'Import a league, or copy one for a trial run') + item('status', 'App Status', 'Last update, emails left today, and version') + '</div>';
@@ -5293,37 +5457,264 @@ window.LH_CONFIG = {"api":"","product":{"id":"leaguehub","name":"League Hub","sh
   APP.actions.cTemp = (el) => APP.confirm('Give a Temporary Password?', 'Their current password stops working, and they’ll pick a new one when they sign in.', 'Yes').then(y => { if (y) APP.api('tempPassword', { uid: el.getAttribute('data-id') }).then(r => APP.dialog('Temporary Password', '<p>Give them this: <b style="font-size:1.4rem;user-select:all">' + U.esc(r.password) + '</b></p>')).catch(e => APP.toast(e.message)); });
   APP.actions.cRemove = (el) => APP.confirm('Remove This Manager?', 'They’ll be signed out and can’t sign in again. Their team stays.', 'Remove', true).then(y => { if (y) APP.api('userSet', { uid: el.getAttribute('data-id'), remove: true }).then(() => { st.users = null; APP.render(); }).catch(e => APP.toast(e.message)); });
 
-  // ---- Fix a roster or lineup
-  APP.views.c_moves = () => {
-    const b = APP.state.boot, team = st.cteam || b.teams[0].id, roster = b.rosters[team] || [];
-    return APP.back('#commish', 'Commissioner Tools') + APP.title('Fix a Roster or Lineup') + '<p class="sub intro">These skip waivers, limits, and locks. Every change shows in Activity.</p>' +
-      '<label class="field"><span>Team</span><select class="input" data-change="cTeam">' + b.teams.map(t => '<option value="' + t.id + '"' + (t.id === team ? ' selected' : '') + '>' + U.esc(t.name) + '</option>').join('') + '</select></label>' +
-      APP.section('Roster') + '<div class="rows">' + roster.map(e => { const p = APP.player(e.id); return '<div class="row"><span class="slot">' + U.esc(APP.slot(e.slot)) + '</span><div class="grow"><div class="name">' + U.esc(p.n) + '</div><div class="sub">' + U.esc(APP.pos(p.pos) + ', ' + p.tm) + '</div></div><select class="input" style="width:auto;min-height:40px" data-change="cSlot" data-id="' + e.id + '">' +
-        S.SLOTS.filter(sl => sl.bench || sl.ir || (APP.settings().roster.slots[sl.key] && LH.lineup.fits(p.pos, sl.key))).map(sl => '<option value="' + sl.key + '"' + (sl.key === e.slot ? ' selected' : '') + '>' + U.esc(APP.slot(sl.key)) + '</option>').join('') + '</select><button class="btn sm" data-act="cDrop" data-id="' + e.id + '">Drop</button></div>'; }).join('') + '</div>' +
-      '<form data-form="cAdd" class="card form"><label class="field"><span>Add a player (type a name, then pick)</span><input class="input" name="q" placeholder="Player name"></label><button class="btn" type="submit">Find</button></form>' +
-      APP.section('Undo a Move') + '<div class="rows">' + (b.tx || []).filter(t => (t.type === 'add' || t.type === 'claim') && !t.undone).slice(0, 15).map(t => '<div class="row"><div class="grow"><div class="name">' + U.esc(APP.team(t.team).name) + '</div><div class="sub">Added ' + U.esc(t.adds.map(id => APP.player(id).n).join(', ')) + (t.drops.length ? ', dropped ' + U.esc(t.drops.map(id => APP.player(id).n).join(', ')) : '') + '</div></div><button class="btn sm" data-act="cUndo" data-id="' + t.id + '">Undo</button></div>').join('') + '</div>';
-  };
+  // ---- The commissioner's fixes. Every one shows in Activity (with the note, for everyone to see), skips waivers,
+  // limits, and locks, and can reach back to any week that's been played.
+  const fromEspn = () => APP.onEspn() || !!APP.settings().data.mirror;
+  const toolHead = (title, sub) => APP.back('#commish', 'Commissioner Tools') + APP.title(title, sub);
+  const noteBox = (ph) => '<label class="field"><span>Note for the league (optional)</span><textarea class="input" name="note" maxlength="300" placeholder="' + U.esc(ph || 'Why you made this change') + '"></textarea><small>Everyone sees it in Activity.</small></label>';
+  const curTeam = () => { const b = APP.state.boot; return st.cteam && b.teams.some(t => t.id === st.cteam) ? st.cteam : b.teams[0].id; };
+  const teamPick = (team) => '<label class="field"><span>Team</span><select class="input" data-change="cTeam">' + APP.state.boot.teams.map(t => '<option value="' + t.id + '"' + (t.id === team ? ' selected' : '') + '>' + U.esc(t.name) + '</option>').join('') + '</select></label>';
   APP.actions.cTeam = (el) => { st.cteam = el.value; APP.render(); };
-  APP.actions.cSlot = (el) => { const b = APP.state.boot, team = st.cteam || b.teams[0].id; const roster = b.rosters[team].map(e => ({ id: e.id, slot: Number(e.id) === Number(el.getAttribute('data-id')) ? el.value : e.slot })); APP.run(null, 'commishLineup', { team, roster, note: 'Commissioner changed the lineup' }, 'Lineup changed.'); };
-  APP.actions.cDrop = (el) => { const team = st.cteam || APP.state.boot.teams[0].id, id = Number(el.getAttribute('data-id')); APP.confirm('Drop ' + APP.player(id).n + '?', 'They’ll be a free agent right away.', 'Drop', true).then(y => { if (y) APP.run(null, 'commishMove', { team, adds: [], drops: [id] }, 'Dropped.'); }); };
-  APP.forms.cAdd = (f) => APP.api('players', { q: f.q.value, show: 'all', limit: 10 }).then(r => {
-    const team = st.cteam || APP.state.boot.teams[0].id;
-    APP.dialog('Add to ' + APP.team(team).name, '<div class="rows">' + r.players.map(p => '<div class="row tap" data-act="cAddOne" data-id="' + p.id + '"><div class="grow"><div class="name">' + U.esc(p.n) + '</div><div class="sub">' + U.esc(APP.pos(p.pos) + ', ' + p.tm + (p.status !== 'free' && p.status !== 'waivers' ? ', on ' + APP.team(p.status).name : '')) + '</div></div></div>').join('') + '</div>');
-  }).catch(e => APP.toast(e.message));
-  APP.actions.cAddOne = (el) => { APP.closeDialog(); APP.run(null, 'commishMove', { team: st.cteam || APP.state.boot.teams[0].id, adds: [Number(el.getAttribute('data-id'))], drops: [] }, 'Added.'); };
-  APP.actions.cUndo = (el) => APP.run(el, 'undo', { id: el.getAttribute('data-id') }, 'Undone.');
-
-  APP.views.c_process = () => APP.back('#commish', 'Commissioner Tools') + APP.title('Waivers & Trades') + '<div class="card form"><p>Waivers run by themselves every day at ' + ((APP.settings().waivers.hour % 12) || 12) + (APP.settings().waivers.hour < 12 ? ' AM' : ' PM') + ' Eastern. You can run them now.</p><button class="btn gold" data-act="cWaivers">Process Waiver Claims Now</button></div>' +
-    '<p>Trades waiting for you are on the <a href="#trades">Trades</a> page.</p>';
-  APP.actions.cWaivers = (el) => APP.run(el, 'waiversNow', {}, false).then(r => APP.toast(r.results ? U.plural(r.results, 'claim') + ' processed.' : 'No claims were due.')).catch(() => {});
-
-  APP.views.c_games = () => {
-    const b = APP.state.boot;
-    return APP.back('#commish', 'Commissioner Tools') + APP.title('Schedule & Scores') + '<div class="card form"><p>Make a new regular season schedule from the settings in Schedule & Playoffs. This replaces the current one.</p><button class="btn" data-act="cSched">Make a New Schedule</button></div>' +
-      '<div class="card form"><p>Re-score a finished week, for example after ESPN corrects a stat.</p><form data-form="cRescore" style="display:flex;gap:10px"><input class="input" name="week" type="number" min="1" max="18" value="' + Math.max(1, (b.week.current || 2) - 1) + '" style="width:100px"><button class="btn" type="submit">Re-Score</button></form></div>';
+  const fixed = (msg) => () => { APP.closeDialog(); APP.afterFix(); APP.toast(msg); APP.render(); };
+  // the weeks that have been played (finished ones, and this one)
+  const playedWeeks = () => {
+    const b = APP.state.boot, s = APP.settings(), out = [], cur = b.week.current, last = LH.settings.lastWeek(s);
+    for (let w = s.schedule.startWeek; w <= last; w++) if (cur != null ? w <= cur : (b.results || {})[w] || (b.finals || {})[w]) out.push(w);
+    return b.preseason ? [] : out;
   };
+  const weekPick = (weeks, w, act) => '<label class="field"><span>Week</span><select class="input" data-change="' + act + '">' + weeks.slice().reverse().map(x => '<option value="' + x + '"' + (x === w ? ' selected' : '') + '>Week ' + x + (x === APP.state.boot.week.current ? ' (This Week)' : '') + '</option>').join('') + '</select></label>';
+  // a week's lineups and scores: this week's from what the app has, a finished week's asked for (null while it comes)
+  const weekOf = (w) => {
+    const b = APP.state.boot;
+    if (w === b.week.current && (b.week.shown === w || !b.week.shown)) return { week: w, scores: b.scores || {}, live: true };
+    return APP.weekData(w);
+  };
+  const loading = (what) => '<div class="loading"><span class="spin"></span>' + U.esc(what || 'Loading…') + '</div>';
+  const pName = (p) => U.esc(p.n) + ' <span class="muted">(' + U.esc([APP.pos(p.pos), p.tm].filter(Boolean).join(', ')) + ')</span>';
+
+  // ---- Rosters & Transactions: add or drop for any team, change its transaction count, undo a move
+  APP.views.c_moves = () => {
+    const b = APP.state.boot, s = APP.settings(), team = curTeam(), espn = fromEspn();
+    const order = S.SLOTS.map(x => x.key), roster = (b.rosters[team] || []).slice().sort((x, y) => order.indexOf(x.slot) - order.indexOf(y.slot));
+    if (!st.txCounts && !st.txAsk) { st.txAsk = 1; APP.api('txCounts').then(r => { st.txCounts = r.counts; }).catch(e => APP.toast(e.message)).then(() => { st.txAsk = 0; APP.render(); }); }
+    const moves = (st.teamMoves || {})[team];
+    if (!espn && !moves && !(st.tmAsk || {})[team]) {
+      (st.tmAsk = st.tmAsk || {})[team] = 1;
+      APP.api('activity', { team, page: 1 }).then(r => { st.extraPlayers = Object.assign(st.extraPlayers || {}, r.players || {}); (st.teamMoves = st.teamMoves || {})[team] = r.tx || []; })
+        .catch(e => APP.toast(e.message)).then(() => { delete st.tmAsk[team]; APP.render(); });
+    }
+    const c = (st.txCounts || {})[team];
+    const rows = roster.map(e => { const p = APP.player(e.id); return '<div class="row"><span class="slot">' + U.esc(APP.slot(e.slot)) + '</span><div class="grow"><div class="name">' + U.esc(p.n) + '</div><div class="sub">' + U.esc([APP.pos(p.pos), p.tm].filter(Boolean).join(', ')) + '</div></div><button class="btn sm" data-act="cDrop" data-id="' + e.id + '">Drop</button></div>'; }).join('');
+    const count = '<div class="card form"><p>' + (c ? '<b>' + (c.moves + c.trades) + '</b> this season: ' + U.plural(c.moves, 'pickup') + ' and ' + U.plural(c.trades, 'trade') + (s.money.enabled ? ', with ' + APP.money(c.fees) + ' in fees' : '') + '.' : 'Loading the count…') + '</p>' +
+      '<p class="muted small">Changing the count leaves the moves in Activity as they are' + (s.money.enabled ? '. The fees follow the new count' : '') + '.</p><div class="btns"><button class="btn" data-act="cCount"' + (c ? '' : ' disabled') + '>Change the Count</button></div></div>';
+    let undo;
+    if (espn) undo = '<div class="card form"><p class="muted small" style="margin:0">Your league’s moves come from ESPN, so undo a move there. You can still change a team’s count here.</p></div>';
+    else if (!moves) undo = loading('Loading the moves…');
+    else {
+      const list = moves.filter(t => APP.canUndo(t) || (t.undone && ['add', 'claim', 'drop', 'trade'].indexOf(t.type) > -1)).filter(t => t.type !== 'trade' || t.team === team).slice(0, 25);
+      undo = list.length ? '<div class="card list acts">' + list.map(t => {
+        const how = { add: 'Free Agent', claim: 'Waiver', drop: 'Drop', trade: 'Trade' }[t.type];
+        const desc = [(t.adds || []).length ? 'Added ' + APP.and(t.adds.map(id => APP.player(id).n)) : '', (t.drops || []).length ? 'dropped ' + APP.and(t.drops.map(id => APP.player(id).n)) : ''].filter(Boolean).join(', ');
+        return '<div class="item two cm-mv"><div><div class="tn">' + U.esc(desc.charAt(0).toUpperCase() + desc.slice(1) || 'Move') + '</div><div class="t2">' + U.esc(how + ', ' + U.when(t.at, { date: true }).replace(/,[^,]*$/, '')) + (t.type === 'trade' && t.other ? U.esc(', with ' + APP.team(t.other).name) : '') + '</div></div>' +
+          (t.undone ? '<span class="act-tag off">Undone</span>' : '<button class="btn sm" data-act="cUndo" data-id="' + U.esc(t.id) + '">Undo</button>') + '</div>';
+      }).join('') + '</div>' : '<div class="card empty"><p class="sub">No moves to undo yet.</p></div>';
+    }
+    return toolHead('Rosters & Transactions', 'Every change shows in Activity, with your note') + teamPick(team) +
+      APP.section('Roster', 'Drop a player, or add one (from free agents or another team)') + '<div class="rows">' + (rows || '<div class="row"><div class="grow faint">Nobody on this team yet.</div></div>') + '</div>' +
+      '<form data-form="cAdd" data-live class="card form"><label class="field"><span>Add a player (type a name, then pick)</span><input class="input" name="q" placeholder="Player name"></label><button class="btn" type="submit">Find</button></form>' +
+      APP.section('Transactions', 'Pickups and trades this season') + count +
+      APP.section('Undo a Move', espn ? '' : 'The players go back where they were') + undo;
+  };
+  APP.actions.cDrop = (el) => {
+    const team = curTeam(), id = Number(el.getAttribute('data-id')), p = APP.player(id);
+    APP.dialog('Drop ' + p.n + '?', '<form data-form="cMoveF" data-drop="' + id + '"><p>' + U.esc(p.n) + ' leaves ' + U.esc(APP.team(team).name) + ' and is a free agent right away.</p>' + noteBox('Why you’re dropping them') + '<button class="btn danger block" type="submit">Drop Them</button></form>', { noFocus: true });
+  };
+  APP.forms.cAdd = (f) => APP.api('players', { q: f.q.value, show: 'all', limit: 10 }).then(r => {
+    const team = curTeam();
+    st.extraPlayers = Object.assign(st.extraPlayers || {}, r.players.reduce((o, p) => { o[p.id] = { n: p.n, pos: p.pos, tm: p.tm }; return o; }, {}));
+    APP.dialog('Add to ' + APP.team(team).name, r.players.length ? '<div class="rows">' + r.players.map(p => '<div class="row tap" data-act="cAddOne" data-id="' + p.id + '" role="button" tabindex="0"><div class="grow"><div class="name">' + U.esc(p.n) + '</div><div class="sub">' + U.esc(APP.pos(p.pos) + ', ' + p.tm + (p.status !== 'free' && p.status !== 'waivers' ? ', on ' + APP.team(p.status).name : '')) + '</div></div></div>').join('') + '</div>' : '<p class="sub">Nobody by that name.</p>');
+  }).catch(e => APP.toast(e.message));
+  APP.actions.cAddOne = (el) => {
+    const team = curTeam(), id = Number(el.getAttribute('data-id')), p = APP.player(id);
+    const money = APP.settings().money.enabled;
+    APP.dialog('Add ' + p.n + '?', '<form data-form="cMoveF" data-add="' + id + '"><p>' + U.esc(p.n) + ' joins ' + U.esc(APP.team(team).name) + ' on the bench (from another team, if one has them). Drop someone after if the roster is too big.</p>' +
+      '<label class="check"><input type="checkbox" name="count"><span><b>Count it toward ' + U.esc(APP.team(team).name) + '’s transactions</b><br><span class="muted small">Like a pickup they made themselves' + (money ? ', with its fee' : '') + '. Leave this off for a fix that shouldn’t count.</span></span></label>' +
+      noteBox('Why you’re adding them') + '<button class="btn gold block" type="submit">Add Them</button></form>', { noFocus: true });
+  };
+  APP.forms.cMoveF = (f) => {
+    const add = f.getAttribute('data-add'), drop = f.getAttribute('data-drop');
+    return APP.run(f.querySelector('button[type=submit]'), 'commishMove', { team: curTeam(), adds: add ? [Number(add)] : [], drops: drop ? [Number(drop)] : [], note: f.note.value, count: !!(f.count && f.count.checked) }, false).then(fixed(add ? 'Added. It’s in Activity.' : 'Dropped. It’s in Activity.')).catch(() => {});
+  };
+  APP.actions.cUndo = (el) => {
+    const list = (st.teamMoves || {})[curTeam()] || [], t = list.filter(x => x.id === el.getAttribute('data-id'))[0];
+    if (!t) return;
+    APP.state.actOpen = { t, list };
+    APP.dialog(t.type === 'trade' ? 'Undo This Trade?' : 'Undo This Move?', APP.undoForm(t, list), { noFocus: true });
+  };
+  APP.actions.cCount = () => {
+    const team = curTeam(), c = (st.txCounts || {})[team], s = APP.settings();
+    if (!c) return;
+    APP.dialog('Change ' + APP.team(team).name + '’s Transactions', '<form data-form="cCountF"><p>They have <b>' + (c.moves + c.trades) + '</b> this season (' + U.plural(c.moves, 'pickup') + ' and ' + U.plural(c.trades, 'trade') + ')' + (s.money.enabled ? ', with ' + APP.money(c.fees) + ' in fees' : '') + '.</p>' +
+      '<label class="field"><span>New count</span><input class="input" name="count" type="number" inputmode="numeric" min="' + c.trades + '" step="1" value="' + (c.moves + c.trades) + '" required></label>' +
+      '<p class="muted small">The moves stay in Activity as they are. ' + (s.money.enabled ? 'Fewer takes back the fees of their latest pickups; more adds fees like new pickups would.' : 'The count is what pickup limits go by.') + '</p>' +
+      noteBox('Why the count changes') + '<button class="btn gold block" type="submit">Save the Count</button></form>');
+  };
+  APP.forms.cCountF = (f) => APP.run(f.querySelector('button[type=submit]'), 'txCount', { team: curTeam(), count: f.count.value === '' ? '' : Number(f.count.value), note: f.note.value }, false).then(fixed('Saved. It’s in Activity.')).catch(() => {});
+
+  // ---- Lineups: any week's, this week's or a finished one's (that week's score changes with it)
+  APP.views.c_lineups = () => {
+    const s = APP.settings(), team = curTeam(), weeks = playedWeeks();
+    const head = toolHead('Lineups', 'Change any week’s lineup. A finished week’s score changes with it, and it shows in Activity.');
+    if (!weeks.length) return head + '<div class="card empty"><p class="sub">No weeks have been played yet.</p></div>';
+    const w = st.clWeek && weeks.indexOf(st.clWeek) > -1 ? st.clWeek : weeks[weeks.length - 1], cur = w === APP.state.boot.week.current;
+    const picks = '<div class="cm-picks">' + weekPick(weeks, w, 'clWeek') + teamPick(team) + '</div>';
+    if (cur && fromEspn()) return head + picks + '<div class="card form"><p>This week’s lineups come from ESPN, so change this one there. Pick a finished week to change it here.</p></div>';
+    if (LH.settings.bestBallWeek(s, w)) return head + picks + '<div class="card form"><p>Lineups set themselves in week ' + w + ': each team’s best possible lineup counts, so there’s nothing to change.</p></div>';
+    const d = weekOf(w);
+    if (!d) return head + picks + loading('Loading the week…');
+    if (d.error) return head + picks + '<div class="err">' + U.esc(d.error) + '</div><button class="btn" data-act="weekRetry">Try Again</button>';
+    const sc = (d.scores || {})[team];
+    if (!sc || sc.noPlayers) return head + picks + '<div class="card form"><p>Only the final scores were kept for week ' + w + '.</p><p><a class="link" href="#commish/scores">Change a team’s score instead</a></p></div>';
+    const players = (sc.starters || []).filter(p => p && p.id).concat(sc.bench || []);
+    Object.assign(APP.state.boot.players, d.players || {});
+    const opts = (p) => S.SLOTS.filter(sl => sl.bench || (sl.ir && s.roster.slots.IR) || (s.roster.slots[sl.key] && LH.lineup.fits(p.pos, sl.key)))
+      .map(sl => '<option value="' + sl.key + '"' + (sl.key === p.slot ? ' selected' : '') + '>' + U.esc(sl.bench ? 'Bench' : APP.slot(sl.key)) + '</option>').join('');
+    const rows = players.map(p => '<div class="row"><div class="grow"><div class="name">' + pName(p) + '</div><div class="sub">' + (p.started || !cur ? APP.pts(p.a) + ' points' : 'Hasn’t played yet') + '</div></div>' +
+      '<select class="input cm-slot" name="slot_' + p.id + '" data-pts="' + U.num(p.a) + '" aria-label="Spot for ' + U.esc(p.n) + '">' + opts(p) + '</select></div>').join('');
+    const manual = sc.manual ? '<p class="notice">You set this team’s week ' + w + ' score (' + APP.pts(sc.actual) + '), so a new lineup won’t change it until you go back to the players’ points in Scores & Stats.</p>' : '';
+    return head + picks + manual + '<form data-form="cLineup" data-team="' + team + '" data-week="' + w + '"><div class="rows">' + rows + '</div>' +
+      '<p class="cm-total">Score: <b id="clTotal">' + APP.pts(sc.actual) + '</b>' + (cur ? ' <span class="muted small">(so far)</span>' : '') + '</p>' +
+      noteBox('Why the lineup changes') + '<button class="btn gold block" type="submit">Save the Lineup</button></form>';
+  };
+  APP.actions.clWeek = (el) => { st.clWeek = Number(el.value); APP.render(); };
+  // the score as the spots are changed (the starters' points)
+  const lineupTotal = (f) => {
+    const out = document.getElementById('clTotal'); if (!f || !out) return;
+    let sum = 0; f.querySelectorAll('select.cm-slot').forEach(x => { if (LH.lineup.isStarter(x.value)) sum += Number(x.getAttribute('data-pts')) || 0; });
+    out.textContent = APP.pts(Math.round(sum * 100) / 100);
+  };
+  const lineupForm = (e) => { const f = e.target && e.target.closest && e.target.closest('form[data-form="cLineup"]'); if (f) lineupTotal(f); };
+  document.addEventListener('change', lineupForm);
+  document.addEventListener('lh-restored', () => lineupTotal(document.querySelector('form[data-form="cLineup"]')));
+  APP.forms.cLineup = (f) => {
+    const w = Number(f.getAttribute('data-week')), team = f.getAttribute('data-team'), cur = w === APP.state.boot.week.current;
+    const roster = [].map.call(f.querySelectorAll('select.cm-slot'), x => ({ id: Number(x.name.slice(5)), slot: x.value }));
+    return APP.run(f.querySelector('button[type=submit]'), 'commishLineup', Object.assign({ team, roster, note: f.note.value }, cur ? {} : { week: w }), false)
+      .then(() => { APP.afterFix(); APP.toast('Lineup saved. It’s in Activity.'); f.reset(); APP.render(); }).catch(() => {});
+  };
+
+  // ---- Scores & Stats: a team's score for a week, a player's stats (or points), or a week scored again
+  APP.views.c_scores = () => {
+    const b = APP.state.boot, s = APP.settings(), weeks = playedWeeks();
+    const head = toolHead('Scores & Stats', 'Change a team’s score or a player’s stats for any week played. Standings, Total Points, and money follow, and it shows in Activity.');
+    if (!weeks.length) return head + '<div class="card empty"><p class="sub">No weeks have been played yet.</p></div>';
+    const w = st.csWeek && weeks.indexOf(st.csWeek) > -1 ? st.csWeek : weeks[weeks.length - 1], d = weekOf(w);
+    const picks = '<div class="cm-picks">' + weekPick(weeks, w, 'csWeek') + '</div>';
+    if (!d) return head + picks + loading('Loading the week…');
+    if (d.error) return head + picks + '<div class="err">' + U.esc(d.error) + '</div><button class="btn" data-act="weekRetry">Try Again</button>';
+    Object.assign(APP.state.boot.players, d.players || {});
+    const scores = d.scores || {}, onlyFinals = b.teams.some(t => (scores[t.id] || {}).noPlayers);
+    const teamRows = b.teams.slice().sort((x, y) => U.num((scores[y.id] || {}).actual) - U.num((scores[x.id] || {}).actual)).map(t => {
+      const sc = scores[t.id] || {};
+      return '<div class="item two"><div class="tw">' + APP.logo(t.id, 'sm') + '<div><div class="tn">' + U.esc(t.name) + '</div><div class="t2">' + (sc.manual ? 'Set by you' : sc.noPlayers ? 'Final score' : 'Players’ points') + '</div></div></div>' +
+        '<div class="cm-sc"><b>' + APP.pts(sc.actual) + '</b><button class="btn sm" data-act="csTeam" data-team="' + t.id + '">Change</button></div></div>';
+    }).join('');
+    const final = !!(b.finals || {})[w] || (b.week.current != null && w < b.week.current);
+    const find = onlyFinals ? '<div class="card form"><p class="muted small" style="margin:0">Only the final scores were kept for week ' + w + ', so there are no player stats to change.</p></div>' :
+      '<div class="card form"><label class="field" style="margin:0"><span>Find a player in a week ' + w + ' lineup</span><input class="input" id="csQ" placeholder="Player name" autocomplete="off" value="' + U.esc(st.csQ || '') + '"></label><div id="csList">' + playerHits(d, st.csQ) + '</div></div>';
+    const again = final && !onlyFinals ? APP.section('Score the Week Again', 'From the latest stats, for example after ESPN corrects one') + '<div class="card form"><p class="muted small">Teams whose scores change show in Activity. Scores and stats you set stay as you set them.</p><div class="btns"><button class="btn" data-act="csRescore" data-week="' + w + '">Score Week ' + w + ' Again</button></div></div>' : '';
+    return head + picks + APP.section('Team Scores', 'Week ' + w + (final ? ', final' : ', so far')) + '<div class="card list cm-scores">' + teamRows + '</div>' +
+      APP.section('Player Stats', 'Change a player’s stats, or set their points') + find + again;
+  };
+  APP.actions.csWeek = (el) => { st.csWeek = Number(el.value); st.csQ = ''; APP.render(); };
+  // everyone in that week's lineups whose name has what's typed (2 letters or more), best scores first
+  const weekPlayers = (d) => {
+    const out = [];
+    Object.keys(d.scores || {}).forEach(team => { const sc = d.scores[team]; (sc.starters || []).filter(p => p && p.id).forEach(p => out.push(Object.assign({}, p, { team, bench: false }))); (sc.bench || []).forEach(p => out.push(Object.assign({}, p, { team, bench: true }))); });
+    return out;
+  };
+  const playerHits = (d, q) => {
+    q = String(q || '').trim().toLowerCase();
+    if (q.length < 2) return '<p class="muted small" style="margin:8px 0 0">Type at least 2 letters of their name.</p>';
+    const hits = weekPlayers(d).filter(p => String(p.n || '').toLowerCase().indexOf(q) > -1).sort((x, y) => U.num(y.a) - U.num(x.a)).slice(0, 12);
+    if (!hits.length) return '<p class="muted small" style="margin:8px 0 0">Nobody by that name in a lineup that week.</p>';
+    return '<div class="rows" style="margin-top:8px">' + hits.map(p => '<div class="row tap" data-act="csPlayer" data-id="' + p.id + '" data-team="' + U.esc(p.team) + '" role="button" tabindex="0"><div class="grow"><div class="name">' + pName(p) + '</div><div class="sub">' + U.esc(APP.team(p.team).name + (p.bench ? ', Bench' : '')) + (p.fx ? ', changed by you' : '') + '</div></div><b>' + APP.pts(p.a) + '</b></div>').join('') + '</div>';
+  };
+  document.addEventListener('input', (e) => {
+    if (e.target && e.target.id === 'csQ') { st.csQ = e.target.value; const d = weekOf(shownWeek()); const el = document.getElementById('csList'); if (el && d && !d.error) el.innerHTML = playerHits(d, st.csQ); }
+    const f = e.target && e.target.closest && e.target.closest('form[data-form="csStatsF"]'); if (f) statsTotal(f);
+  });
+  // (the week whose players the search looks through: the one on screen)
+  const shownWeek = () => { const weeks = playedWeeks(); return st.csWeek && weeks.indexOf(st.csWeek) > -1 ? st.csWeek : weeks[weeks.length - 1]; };
+  APP.actions.csTeam = (el) => {
+    const w = shownWeek(), d = weekOf(w), team = el.getAttribute('data-team'), sc = ((d || {}).scores || {})[team];
+    if (!sc) return;
+    const players = U.round(U.sum((sc.starters || []).filter(p => p && p.id), p => U.num(p.a)), 2);
+    const now = sc.manual ? 'Now ' + APP.pts(sc.actual) + ', set by you (its players’ points add up to ' + APP.pts(players) + ').' : sc.noPlayers ? 'Now ' + APP.pts(sc.actual) + '. Only the final scores were kept for this week.' : 'Now ' + APP.pts(sc.actual) + ', from its players’ points.';
+    APP.dialog('Change ' + APP.team(team).name + '’s Week ' + w + ' Score', '<form data-form="csScoreF" data-team="' + U.esc(team) + '" data-week="' + w + '"><p>' + U.esc(now) + '</p>' +
+      '<label class="field"><span>New score</span><input class="input" name="score" type="number" inputmode="decimal" step="0.01" value="' + U.num(sc.actual) + '" required></label>' +
+      '<p class="muted small">It stays this way, even if the players’ stats change later' + (sc.noPlayers ? '' : ', until you go back to the players’ points') + '. Matchups, standings, and money follow it.</p>' +
+      noteBox('Why the score changes') + '<button class="btn gold block" type="submit">Save the Score</button>' +
+      (sc.manual ? '<button type="button" class="btn block" style="margin-top:8px" data-act="csScoreBack" data-team="' + U.esc(team) + '" data-week="' + w + '">Go Back to the Players’ Points</button>' : '') + '</form>');
+  };
+  APP.forms.csScoreF = (f) => APP.run(f.querySelector('button[type=submit]'), 'fixScore', { team: f.getAttribute('data-team'), week: Number(f.getAttribute('data-week')), score: f.score.value === '' ? '' : Number(f.score.value), note: f.note.value }, false).then(fixed('Score saved. It’s in Activity.')).catch(() => {});
+  APP.actions.csScoreBack = (el) => { const f = el.closest('form'); APP.run(el, 'fixScore', { team: el.getAttribute('data-team'), week: Number(el.getAttribute('data-week')), clear: true, note: f && f.note ? f.note.value : '' }, false).then(fixed('Back to the players’ points. It’s in Activity.')).catch(() => {}); };
+  // A player's stats for the week: each stat that scored (and any other the league scores, added from the list), the
+  // points as they're changed, or the points set outright
+  const statRow = (k, v, s) => '<label class="cm-stat"><span>' + U.esc(LH.scoring.label(k)) + '<small>' + U.esc(String(Math.round(U.num(s.scoring.items[k]) * 100) / 100) + ' each') + '</small></span><input class="input" name="s_' + k + '" type="number" inputmode="decimal" step="any" value="' + U.num(v) + '"></label>';
+  APP.actions.csPlayer = (el) => {
+    const s = APP.settings(), w = shownWeek(), d = weekOf(w), id = Number(el.getAttribute('data-id')), team = el.getAttribute('data-team');
+    const p = d && weekPlayers(d).filter(x => Number(x.id) === id && x.team === team)[0];
+    if (!p) return;
+    const sa = p.sa || {}, listed = (LH.scoring.breakdown(sa, s.scoring) || []).map(r => String(r[0])), others = Object.keys(s.scoring.items).filter(k => s.scoring.items[k] && listed.indexOf(k) < 0);
+    st.csStats = { p, team, w, sa };
+    APP.dialog(p.n + ', Week ' + w, '<form data-form="csStatsF" data-id="' + id + '" data-week="' + w + '"><p class="sub" style="margin-top:0">' + U.esc(APP.team(team).name + (p.bench ? ', Bench' : ', ' + APP.slot(p.slot))) + '</p>' +
+      '<p>Points: <b id="csPts">' + APP.pts(p.a) + '</b>' + (p.fx ? ' <span class="muted small">(changed by you)</span>' : '') + '</p>' +
+      '<div id="csRows">' + (listed.length ? listed.map(k => statRow(k, sa[k], s)).join('') : '<p class="muted small" id="csNone">No stats that score yet.</p>') + '</div>' +
+      (others.length ? '<label class="field"><span>Add a stat</span><select class="input" data-change="csAddStat"><option value="">Choose one</option>' + others.map(k => '<option value="' + k + '">' + U.esc(LH.scoring.label(k)) + '</option>').join('') + '</select></label>' : '') +
+      '<label class="field"><span>Or set the points</span><input class="input" name="pts" type="number" inputmode="decimal" step="0.01" value="' + (p.fx === 'pts' ? U.num(p.a) : '') + '" placeholder="Leave blank to go by the stats"></label>' +
+      noteBox('Why the stats change') + '<button class="btn gold block" type="submit">Save</button>' +
+      (p.fx ? '<button type="button" class="btn block" style="margin-top:8px" data-act="csStatsBack" data-id="' + id + '" data-week="' + w + '">Go Back to ESPN’s Stats</button>' : '') + '</form>', { noFocus: true });
+  };
+  APP.actions.csAddStat = (el) => {
+    const k = el.value, rows = document.getElementById('csRows'); if (!k || !rows) return;
+    const none = document.getElementById('csNone'); if (none) none.remove();
+    if (!rows.querySelector('[name="s_' + k + '"]')) rows.insertAdjacentHTML('beforeend', statRow(k, 0, APP.settings()));
+    el.querySelector('option[value="' + k + '"]').remove(); el.value = '';
+    const inp = rows.querySelector('[name="s_' + k + '"]'); if (inp) inp.focus();
+  };
+  // the stat line as it will be saved: the player's whole line, with the stats changed here
+  const statsOf = (f) => { const x = Object.assign({}, (st.csStats || {}).sa || {}); [].forEach.call(f.querySelectorAll('input[name^="s_"]'), i => { const k = i.name.slice(2), v = Number(i.value); if (isFinite(v) && v) x[k] = v; else delete x[k]; }); return x; };
+  const statsTotal = (f) => {
+    const out = document.getElementById('csPts'); if (!out) return;
+    const set = f.pts && f.pts.value !== '' ? Number(f.pts.value) : null;
+    out.textContent = APP.pts(set != null && isFinite(set) ? set : LH.scoring.points(statsOf(f), APP.settings().scoring));
+  };
+  APP.forms.csStatsF = (f) => APP.run(f.querySelector('button[type=submit]'), 'fixStats', { week: Number(f.getAttribute('data-week')), player: Number(f.getAttribute('data-id')), stats: statsOf(f), pts: f.pts.value === '' ? '' : Number(f.pts.value), note: f.note.value }, false)
+    .then(fixed('Saved. Their teams’ scores follow, and it’s in Activity.')).catch(() => {});
+  APP.actions.csStatsBack = (el) => { const f = el.closest('form'); APP.run(el, 'fixStats', { week: Number(el.getAttribute('data-week')), player: Number(el.getAttribute('data-id')), clear: true, note: f && f.note ? f.note.value : '' }, false).then(fixed('Back to ESPN’s stats. It’s in Activity.')).catch(() => {}); };
+  APP.actions.csRescore = (el) => APP.run(el, 'rescore', { week: Number(el.getAttribute('data-week')) }, false).then(r => { APP.afterFix(); APP.toast(r.changed ? (r.changed === 1 ? '1 team’s score changed' : r.changed + ' teams’ scores changed') + '. It’s in Activity.' : 'No scores changed.'); APP.render(); }).catch(() => {});
+
+  // ---- Waivers & Trades: claims now, the waiver order, bidding budgets, and trades waiting
+  APP.views.c_process = () => {
+    const b = APP.state.boot, s = APP.settings(), espn = fromEspn();
+    // (the order as it's being changed here, until it's saved or the league's own order changes)
+    const sig = (b.order || []).join();
+    if (!st.cOrder || st.cOrderSig !== sig || st.cOrder.length !== b.teams.length) { st.cOrder = (b.order && b.order.length === b.teams.length ? b.order : b.teams.map(t => t.id)).slice(); st.cOrderSig = sig; }
+    const head = toolHead('Waivers & Trades');
+    if (espn) return head + '<div class="card form"><p>Your league’s waivers and trades happen on ESPN, so change them there.</p></div>';
+    const run = '<div class="card form"><p>Waivers run by themselves every day at ' + ((s.waivers.hour % 12) || 12) + (s.waivers.hour < 12 ? ' AM' : ' PM') + ' Eastern. You can run them now.</p><button class="btn gold" data-act="cWaivers">Process Waiver Claims Now</button></div>';
+    const order = '<form data-form="cOrder" class="card form"><div class="rows cm-order">' + st.cOrder.map((id, i) => '<div class="row"><span class="slot">' + (i + 1) + '</span><div class="grow"><div class="name">' + U.esc(APP.team(id).name) + '</div></div>' +
+      '<button type="button" class="btn sm" data-act="cOrdMove" data-i="' + i + '" data-d="-1"' + (i ? '' : ' disabled') + ' aria-label="Move up">Up</button><button type="button" class="btn sm" data-act="cOrdMove" data-i="' + i + '" data-d="1"' + (i < st.cOrder.length - 1 ? '' : ' disabled') + ' aria-label="Move down">Down</button></div>').join('') + '</div>' +
+      noteBox('Why the order changes') + '<button class="btn gold block" type="submit"' + (st.cOrder.join() === (b.order || []).join() ? ' disabled' : '') + '>Save the Order</button></form>';
+    const faab = s.waivers.type === 'faab' && b.faab ? APP.section('Waiver Budgets', 'What each team has left to bid') + '<form data-form="cFaab" class="card form">' + b.teams.map(t => '<label class="field cm-faab"><span>' + U.esc(t.name) + '</span><input class="input" name="f_' + t.id + '" type="number" inputmode="decimal" min="0" step="1" value="' + U.num(b.faab[t.id]) + '"></label>').join('') +
+      noteBox('Why the budgets change') + '<button class="btn gold block" type="submit">Save the Budgets</button></form>' : '';
+    return head + run + APP.section('Waiver Order', 'First in line first') + order + faab + '<p>Trades waiting for you are on the <a href="#trades">Trades</a> page.</p>';
+  };
+  APP.actions.cWaivers = (el) => APP.run(el, 'waiversNow', {}, false).then(r => APP.toast(r.results ? U.plural(r.results, 'claim') + ' processed.' : 'No claims were due.')).catch(() => {});
+  APP.actions.cOrdMove = (el) => { const i = Number(el.getAttribute('data-i')), j = i + Number(el.getAttribute('data-d')), o = st.cOrder; if (j < 0 || j >= o.length) return; const x = o[i]; o[i] = o[j]; o[j] = x; APP.render(); };
+  APP.forms.cOrder = (f) => APP.run(f.querySelector('button[type=submit]'), 'waiverOrder', { order: st.cOrder, note: f.note.value }, false).then(() => { st.cOrder = null; fixed('Waiver order saved. It’s in Activity.')(); }).catch(() => {});
+  APP.forms.cFaab = (f) => {
+    const b = APP.state.boot, budgets = {};
+    b.teams.forEach(t => { const v = f['f_' + t.id].value; if (v !== '' && Number(v) !== U.num(b.faab[t.id])) budgets[t.id] = Number(v); });
+    if (!Object.keys(budgets).length) return APP.toast('Nothing changed.');
+    return APP.run(f.querySelector('button[type=submit]'), 'faab', { budgets, note: f.note.value }, false).then(fixed('Budgets saved. It’s in Activity.')).catch(() => {});
+  };
+
+  // ---- Schedule
+  APP.views.c_games = () => APP.back('#commish', 'Commissioner Tools') + APP.title('Schedule') + '<div class="card form"><p>Make a new regular season schedule from the settings in Schedule & Playoffs. This replaces the current one.</p><button class="btn" data-act="cSched">Make a New Schedule</button></div>' +
+    '<p class="sub">To change a score, go to <a class="link" href="#commish/scores">Scores & Stats</a>.</p>';
   APP.actions.cSched = (el) => APP.confirm('Make a New Schedule?', 'This replaces the whole regular season schedule.', 'Make It', true).then(y => { if (y) APP.run(el, 'schedule', { make: true }, 'New schedule made.'); });
-  APP.forms.cRescore = (f) => APP.run(f.querySelector('button'), 'rescore', { week: Number(f.week.value) }, 'Week re-scored.');
 
   // ---- Payments: who has paid, and recording one. The form starts at what the team owes (or is owed, paid out to
   // them), with how it was paid when the league has payment options (a payout starts at the way they want to be paid)

@@ -224,8 +224,16 @@
     if (wk && !wk.shown) return APP.seasonOver() ? ['Season Over', 'flag'] : ['Offseason', 'clock'];
     return null;
   };
-  // After the league's last week, with its scores in (until Start the Next Season)
-  APP.seasonOver = () => { const b = APP.state.boot, wk = b && b.week; return !!(wk && wk.current === null && Object.keys(b.results || {}).length); };
+  // The season is done: after the league's last week, with its scores in (until Start the Next Season)
+  APP.seasonDone = () => { const b = APP.state.boot, wk = b && b.week; return !!(wk && wk.current === null && Object.keys(b.results || {}).length); };
+  // Season Over: the first day after the championship game (display.seasonOverDays, which the league can change). After
+  // that it's the Offseason, with the same results, until Start the Next Season.
+  APP.seasonOver = () => {
+    if (!APP.seasonDone()) return false;
+    const b = APP.state.boot, s = APP.settings(), lw = LH.settings.lastWeek(s), c = ((b.week || {}).cal || {})[lw];
+    const end = (c && c.end) || (b.finals || {})[lw] || 0, days = Number(U.deepGet(s, 'display.seasonOverDays'));
+    return !end || (b.at || Date.now()) < end + (isFinite(days) ? Math.max(0, days) : 1) * U.DAY;
+  };
   APP.visitorTabs = () => {
     const b = APP.state.boot || {}, own = (C.product || {}).publicTabs;
     if (own) return own.filter(t => t[0] !== 'money' || b.money);

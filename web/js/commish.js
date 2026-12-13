@@ -17,8 +17,10 @@
     return APP.title('Commissioner Tools', 'Everything about how ' + s.league.name + ' works') +
       APP.section('League Settings') + '<div class="card list says">' + S.SECTIONS.map(x => item(x.id, x.title, x.help || '')).join('') + '</div>' +
       APP.section('People and Teams') + '<div class="card list says">' + item('share', 'Share the App', 'Your league’s link, and a short one') + item('teams', 'Teams & Divisions', 'Names, logos, and divisions') + (APP.onEspn() ? '' : item('managers', 'Managers', 'Invite links, logins, and passwords')) + '</div>' +
-      APP.section('Tools') + '<div class="card list says">' + item('moves', 'Fix a Roster or Lineup', 'Add, drop, change a lineup, or undo a move') + item('process', 'Waivers & Trades', 'Process claims now, or approve trades') +
-      item('games', 'Schedule & Scores', 'Make a new schedule, or re-score a week') + (s.money.enabled ? item('payments', 'Payments', 'Who has paid, and record a payment') : '') + (APP.onEspn() ? '' : item('announce', 'Message Everyone', 'Sends to each person’s phone or email')) +
+      APP.section('Edits', 'Every change shows in Activity, with your note') + '<div class="card list says">' + item('moves', 'Rosters & Transactions', APP.onEspn() || s.data.mirror ? 'Add or drop for any team, or change a team’s transaction count' : 'Add or drop for any team, undo a move, or change a team’s transaction count') +
+      item('lineups', 'Lineups', 'Change any week’s lineup, and its score with it') + item('scores', 'Scores & Stats', 'Change a team’s score or a player’s stats for any week') +
+      item('process', 'Waivers & Trades', 'Process claims now, set the waiver order, or approve trades') + '</div>' +
+      APP.section('Tools') + '<div class="card list says">' + item('games', 'Schedule', 'Make a new schedule') + (s.money.enabled ? item('payments', 'Payments', 'Who has paid, and record a payment') : '') + (APP.onEspn() ? '' : item('announce', 'Message Everyone', 'Sends to each person’s phone or email')) +
       item('#history', 'League History', 'Add or fix past seasons') + (s.keepers.max && !APP.onEspn() ? item('keepers', 'Keepers', 'See picks, set a team’s keeper, or close picking') : '') + item('season', 'Start the Next Season', 'Save this season and get ready for the draft') + '</div>' +
       APP.section('Data') + '<div class="card list says">' + (APP.onEspn() ? '' : item('backup', 'Backup Mode', s && APP.state.boot.backup && APP.state.boot.backup.on ? 'On: you’re running the league from the spreadsheet' : 'If something breaks, run the league from your Google Sheet')) +
       item('espn', 'ESPN', 'Import a league, or copy one for a trial run') + item('status', 'App Status', 'Last update, emails left today, and version') + '</div>';
@@ -181,37 +183,264 @@
   APP.actions.cTemp = (el) => APP.confirm('Give a Temporary Password?', 'Their current password stops working, and they’ll pick a new one when they sign in.', 'Yes').then(y => { if (y) APP.api('tempPassword', { uid: el.getAttribute('data-id') }).then(r => APP.dialog('Temporary Password', '<p>Give them this: <b style="font-size:1.4rem;user-select:all">' + U.esc(r.password) + '</b></p>')).catch(e => APP.toast(e.message)); });
   APP.actions.cRemove = (el) => APP.confirm('Remove This Manager?', 'They’ll be signed out and can’t sign in again. Their team stays.', 'Remove', true).then(y => { if (y) APP.api('userSet', { uid: el.getAttribute('data-id'), remove: true }).then(() => { st.users = null; APP.render(); }).catch(e => APP.toast(e.message)); });
 
-  // ---- Fix a roster or lineup
-  APP.views.c_moves = () => {
-    const b = APP.state.boot, team = st.cteam || b.teams[0].id, roster = b.rosters[team] || [];
-    return APP.back('#commish', 'Commissioner Tools') + APP.title('Fix a Roster or Lineup') + '<p class="sub intro">These skip waivers, limits, and locks. Every change shows in Activity.</p>' +
-      '<label class="field"><span>Team</span><select class="input" data-change="cTeam">' + b.teams.map(t => '<option value="' + t.id + '"' + (t.id === team ? ' selected' : '') + '>' + U.esc(t.name) + '</option>').join('') + '</select></label>' +
-      APP.section('Roster') + '<div class="rows">' + roster.map(e => { const p = APP.player(e.id); return '<div class="row"><span class="slot">' + U.esc(APP.slot(e.slot)) + '</span><div class="grow"><div class="name">' + U.esc(p.n) + '</div><div class="sub">' + U.esc(APP.pos(p.pos) + ', ' + p.tm) + '</div></div><select class="input" style="width:auto;min-height:40px" data-change="cSlot" data-id="' + e.id + '">' +
-        S.SLOTS.filter(sl => sl.bench || sl.ir || (APP.settings().roster.slots[sl.key] && LH.lineup.fits(p.pos, sl.key))).map(sl => '<option value="' + sl.key + '"' + (sl.key === e.slot ? ' selected' : '') + '>' + U.esc(APP.slot(sl.key)) + '</option>').join('') + '</select><button class="btn sm" data-act="cDrop" data-id="' + e.id + '">Drop</button></div>'; }).join('') + '</div>' +
-      '<form data-form="cAdd" class="card form"><label class="field"><span>Add a player (type a name, then pick)</span><input class="input" name="q" placeholder="Player name"></label><button class="btn" type="submit">Find</button></form>' +
-      APP.section('Undo a Move') + '<div class="rows">' + (b.tx || []).filter(t => (t.type === 'add' || t.type === 'claim') && !t.undone).slice(0, 15).map(t => '<div class="row"><div class="grow"><div class="name">' + U.esc(APP.team(t.team).name) + '</div><div class="sub">Added ' + U.esc(t.adds.map(id => APP.player(id).n).join(', ')) + (t.drops.length ? ', dropped ' + U.esc(t.drops.map(id => APP.player(id).n).join(', ')) : '') + '</div></div><button class="btn sm" data-act="cUndo" data-id="' + t.id + '">Undo</button></div>').join('') + '</div>';
-  };
+  // ---- The commissioner's fixes. Every one shows in Activity (with the note, for everyone to see), skips waivers,
+  // limits, and locks, and can reach back to any week that's been played.
+  const fromEspn = () => APP.onEspn() || !!APP.settings().data.mirror;
+  const toolHead = (title, sub) => APP.back('#commish', 'Commissioner Tools') + APP.title(title, sub);
+  const noteBox = (ph) => '<label class="field"><span>Note for the league (optional)</span><textarea class="input" name="note" maxlength="300" placeholder="' + U.esc(ph || 'Why you made this change') + '"></textarea><small>Everyone sees it in Activity.</small></label>';
+  const curTeam = () => { const b = APP.state.boot; return st.cteam && b.teams.some(t => t.id === st.cteam) ? st.cteam : b.teams[0].id; };
+  const teamPick = (team) => '<label class="field"><span>Team</span><select class="input" data-change="cTeam">' + APP.state.boot.teams.map(t => '<option value="' + t.id + '"' + (t.id === team ? ' selected' : '') + '>' + U.esc(t.name) + '</option>').join('') + '</select></label>';
   APP.actions.cTeam = (el) => { st.cteam = el.value; APP.render(); };
-  APP.actions.cSlot = (el) => { const b = APP.state.boot, team = st.cteam || b.teams[0].id; const roster = b.rosters[team].map(e => ({ id: e.id, slot: Number(e.id) === Number(el.getAttribute('data-id')) ? el.value : e.slot })); APP.run(null, 'commishLineup', { team, roster, note: 'Commissioner changed the lineup' }, 'Lineup changed.'); };
-  APP.actions.cDrop = (el) => { const team = st.cteam || APP.state.boot.teams[0].id, id = Number(el.getAttribute('data-id')); APP.confirm('Drop ' + APP.player(id).n + '?', 'They’ll be a free agent right away.', 'Drop', true).then(y => { if (y) APP.run(null, 'commishMove', { team, adds: [], drops: [id] }, 'Dropped.'); }); };
-  APP.forms.cAdd = (f) => APP.api('players', { q: f.q.value, show: 'all', limit: 10 }).then(r => {
-    const team = st.cteam || APP.state.boot.teams[0].id;
-    APP.dialog('Add to ' + APP.team(team).name, '<div class="rows">' + r.players.map(p => '<div class="row tap" data-act="cAddOne" data-id="' + p.id + '"><div class="grow"><div class="name">' + U.esc(p.n) + '</div><div class="sub">' + U.esc(APP.pos(p.pos) + ', ' + p.tm + (p.status !== 'free' && p.status !== 'waivers' ? ', on ' + APP.team(p.status).name : '')) + '</div></div></div>').join('') + '</div>');
-  }).catch(e => APP.toast(e.message));
-  APP.actions.cAddOne = (el) => { APP.closeDialog(); APP.run(null, 'commishMove', { team: st.cteam || APP.state.boot.teams[0].id, adds: [Number(el.getAttribute('data-id'))], drops: [] }, 'Added.'); };
-  APP.actions.cUndo = (el) => APP.run(el, 'undo', { id: el.getAttribute('data-id') }, 'Undone.');
-
-  APP.views.c_process = () => APP.back('#commish', 'Commissioner Tools') + APP.title('Waivers & Trades') + '<div class="card form"><p>Waivers run by themselves every day at ' + ((APP.settings().waivers.hour % 12) || 12) + (APP.settings().waivers.hour < 12 ? ' AM' : ' PM') + ' Eastern. You can run them now.</p><button class="btn gold" data-act="cWaivers">Process Waiver Claims Now</button></div>' +
-    '<p>Trades waiting for you are on the <a href="#trades">Trades</a> page.</p>';
-  APP.actions.cWaivers = (el) => APP.run(el, 'waiversNow', {}, false).then(r => APP.toast(r.results ? U.plural(r.results, 'claim') + ' processed.' : 'No claims were due.')).catch(() => {});
-
-  APP.views.c_games = () => {
-    const b = APP.state.boot;
-    return APP.back('#commish', 'Commissioner Tools') + APP.title('Schedule & Scores') + '<div class="card form"><p>Make a new regular season schedule from the settings in Schedule & Playoffs. This replaces the current one.</p><button class="btn" data-act="cSched">Make a New Schedule</button></div>' +
-      '<div class="card form"><p>Re-score a finished week, for example after ESPN corrects a stat.</p><form data-form="cRescore" style="display:flex;gap:10px"><input class="input" name="week" type="number" min="1" max="18" value="' + Math.max(1, (b.week.current || 2) - 1) + '" style="width:100px"><button class="btn" type="submit">Re-Score</button></form></div>';
+  const fixed = (msg) => () => { APP.closeDialog(); APP.afterFix(); APP.toast(msg); APP.render(); };
+  // the weeks that have been played (finished ones, and this one)
+  const playedWeeks = () => {
+    const b = APP.state.boot, s = APP.settings(), out = [], cur = b.week.current, last = LH.settings.lastWeek(s);
+    for (let w = s.schedule.startWeek; w <= last; w++) if (cur != null ? w <= cur : (b.results || {})[w] || (b.finals || {})[w]) out.push(w);
+    return b.preseason ? [] : out;
   };
+  const weekPick = (weeks, w, act) => '<label class="field"><span>Week</span><select class="input" data-change="' + act + '">' + weeks.slice().reverse().map(x => '<option value="' + x + '"' + (x === w ? ' selected' : '') + '>Week ' + x + (x === APP.state.boot.week.current ? ' (This Week)' : '') + '</option>').join('') + '</select></label>';
+  // a week's lineups and scores: this week's from what the app has, a finished week's asked for (null while it comes)
+  const weekOf = (w) => {
+    const b = APP.state.boot;
+    if (w === b.week.current && (b.week.shown === w || !b.week.shown)) return { week: w, scores: b.scores || {}, live: true };
+    return APP.weekData(w);
+  };
+  const loading = (what) => '<div class="loading"><span class="spin"></span>' + U.esc(what || 'Loading…') + '</div>';
+  const pName = (p) => U.esc(p.n) + ' <span class="muted">(' + U.esc([APP.pos(p.pos), p.tm].filter(Boolean).join(', ')) + ')</span>';
+
+  // ---- Rosters & Transactions: add or drop for any team, change its transaction count, undo a move
+  APP.views.c_moves = () => {
+    const b = APP.state.boot, s = APP.settings(), team = curTeam(), espn = fromEspn();
+    const order = S.SLOTS.map(x => x.key), roster = (b.rosters[team] || []).slice().sort((x, y) => order.indexOf(x.slot) - order.indexOf(y.slot));
+    if (!st.txCounts && !st.txAsk) { st.txAsk = 1; APP.api('txCounts').then(r => { st.txCounts = r.counts; }).catch(e => APP.toast(e.message)).then(() => { st.txAsk = 0; APP.render(); }); }
+    const moves = (st.teamMoves || {})[team];
+    if (!espn && !moves && !(st.tmAsk || {})[team]) {
+      (st.tmAsk = st.tmAsk || {})[team] = 1;
+      APP.api('activity', { team, page: 1 }).then(r => { st.extraPlayers = Object.assign(st.extraPlayers || {}, r.players || {}); (st.teamMoves = st.teamMoves || {})[team] = r.tx || []; })
+        .catch(e => APP.toast(e.message)).then(() => { delete st.tmAsk[team]; APP.render(); });
+    }
+    const c = (st.txCounts || {})[team];
+    const rows = roster.map(e => { const p = APP.player(e.id); return '<div class="row"><span class="slot">' + U.esc(APP.slot(e.slot)) + '</span><div class="grow"><div class="name">' + U.esc(p.n) + '</div><div class="sub">' + U.esc([APP.pos(p.pos), p.tm].filter(Boolean).join(', ')) + '</div></div><button class="btn sm" data-act="cDrop" data-id="' + e.id + '">Drop</button></div>'; }).join('');
+    const count = '<div class="card form"><p>' + (c ? '<b>' + (c.moves + c.trades) + '</b> this season: ' + U.plural(c.moves, 'pickup') + ' and ' + U.plural(c.trades, 'trade') + (s.money.enabled ? ', with ' + APP.money(c.fees) + ' in fees' : '') + '.' : 'Loading the count…') + '</p>' +
+      '<p class="muted small">Changing the count leaves the moves in Activity as they are' + (s.money.enabled ? '. The fees follow the new count' : '') + '.</p><div class="btns"><button class="btn" data-act="cCount"' + (c ? '' : ' disabled') + '>Change the Count</button></div></div>';
+    let undo;
+    if (espn) undo = '<div class="card form"><p class="muted small" style="margin:0">Your league’s moves come from ESPN, so undo a move there. You can still change a team’s count here.</p></div>';
+    else if (!moves) undo = loading('Loading the moves…');
+    else {
+      const list = moves.filter(t => APP.canUndo(t) || (t.undone && ['add', 'claim', 'drop', 'trade'].indexOf(t.type) > -1)).filter(t => t.type !== 'trade' || t.team === team).slice(0, 25);
+      undo = list.length ? '<div class="card list acts">' + list.map(t => {
+        const how = { add: 'Free Agent', claim: 'Waiver', drop: 'Drop', trade: 'Trade' }[t.type];
+        const desc = [(t.adds || []).length ? 'Added ' + APP.and(t.adds.map(id => APP.player(id).n)) : '', (t.drops || []).length ? 'dropped ' + APP.and(t.drops.map(id => APP.player(id).n)) : ''].filter(Boolean).join(', ');
+        return '<div class="item two cm-mv"><div><div class="tn">' + U.esc(desc.charAt(0).toUpperCase() + desc.slice(1) || 'Move') + '</div><div class="t2">' + U.esc(how + ', ' + U.when(t.at, { date: true }).replace(/,[^,]*$/, '')) + (t.type === 'trade' && t.other ? U.esc(', with ' + APP.team(t.other).name) : '') + '</div></div>' +
+          (t.undone ? '<span class="act-tag off">Undone</span>' : '<button class="btn sm" data-act="cUndo" data-id="' + U.esc(t.id) + '">Undo</button>') + '</div>';
+      }).join('') + '</div>' : '<div class="card empty"><p class="sub">No moves to undo yet.</p></div>';
+    }
+    return toolHead('Rosters & Transactions', 'Every change shows in Activity, with your note') + teamPick(team) +
+      APP.section('Roster', 'Drop a player, or add one (from free agents or another team)') + '<div class="rows">' + (rows || '<div class="row"><div class="grow faint">Nobody on this team yet.</div></div>') + '</div>' +
+      '<form data-form="cAdd" data-live class="card form"><label class="field"><span>Add a player (type a name, then pick)</span><input class="input" name="q" placeholder="Player name"></label><button class="btn" type="submit">Find</button></form>' +
+      APP.section('Transactions', 'Pickups and trades this season') + count +
+      APP.section('Undo a Move', espn ? '' : 'The players go back where they were') + undo;
+  };
+  APP.actions.cDrop = (el) => {
+    const team = curTeam(), id = Number(el.getAttribute('data-id')), p = APP.player(id);
+    APP.dialog('Drop ' + p.n + '?', '<form data-form="cMoveF" data-drop="' + id + '"><p>' + U.esc(p.n) + ' leaves ' + U.esc(APP.team(team).name) + ' and is a free agent right away.</p>' + noteBox('Why you’re dropping them') + '<button class="btn danger block" type="submit">Drop Them</button></form>', { noFocus: true });
+  };
+  APP.forms.cAdd = (f) => APP.api('players', { q: f.q.value, show: 'all', limit: 10 }).then(r => {
+    const team = curTeam();
+    st.extraPlayers = Object.assign(st.extraPlayers || {}, r.players.reduce((o, p) => { o[p.id] = { n: p.n, pos: p.pos, tm: p.tm }; return o; }, {}));
+    APP.dialog('Add to ' + APP.team(team).name, r.players.length ? '<div class="rows">' + r.players.map(p => '<div class="row tap" data-act="cAddOne" data-id="' + p.id + '" role="button" tabindex="0"><div class="grow"><div class="name">' + U.esc(p.n) + '</div><div class="sub">' + U.esc(APP.pos(p.pos) + ', ' + p.tm + (p.status !== 'free' && p.status !== 'waivers' ? ', on ' + APP.team(p.status).name : '')) + '</div></div></div>').join('') + '</div>' : '<p class="sub">Nobody by that name.</p>');
+  }).catch(e => APP.toast(e.message));
+  APP.actions.cAddOne = (el) => {
+    const team = curTeam(), id = Number(el.getAttribute('data-id')), p = APP.player(id);
+    const money = APP.settings().money.enabled;
+    APP.dialog('Add ' + p.n + '?', '<form data-form="cMoveF" data-add="' + id + '"><p>' + U.esc(p.n) + ' joins ' + U.esc(APP.team(team).name) + ' on the bench (from another team, if one has them). Drop someone after if the roster is too big.</p>' +
+      '<label class="check"><input type="checkbox" name="count"><span><b>Count it toward ' + U.esc(APP.team(team).name) + '’s transactions</b><br><span class="muted small">Like a pickup they made themselves' + (money ? ', with its fee' : '') + '. Leave this off for a fix that shouldn’t count.</span></span></label>' +
+      noteBox('Why you’re adding them') + '<button class="btn gold block" type="submit">Add Them</button></form>', { noFocus: true });
+  };
+  APP.forms.cMoveF = (f) => {
+    const add = f.getAttribute('data-add'), drop = f.getAttribute('data-drop');
+    return APP.run(f.querySelector('button[type=submit]'), 'commishMove', { team: curTeam(), adds: add ? [Number(add)] : [], drops: drop ? [Number(drop)] : [], note: f.note.value, count: !!(f.count && f.count.checked) }, false).then(fixed(add ? 'Added. It’s in Activity.' : 'Dropped. It’s in Activity.')).catch(() => {});
+  };
+  APP.actions.cUndo = (el) => {
+    const list = (st.teamMoves || {})[curTeam()] || [], t = list.filter(x => x.id === el.getAttribute('data-id'))[0];
+    if (!t) return;
+    APP.state.actOpen = { t, list };
+    APP.dialog(t.type === 'trade' ? 'Undo This Trade?' : 'Undo This Move?', APP.undoForm(t, list), { noFocus: true });
+  };
+  APP.actions.cCount = () => {
+    const team = curTeam(), c = (st.txCounts || {})[team], s = APP.settings();
+    if (!c) return;
+    APP.dialog('Change ' + APP.team(team).name + '’s Transactions', '<form data-form="cCountF"><p>They have <b>' + (c.moves + c.trades) + '</b> this season (' + U.plural(c.moves, 'pickup') + ' and ' + U.plural(c.trades, 'trade') + ')' + (s.money.enabled ? ', with ' + APP.money(c.fees) + ' in fees' : '') + '.</p>' +
+      '<label class="field"><span>New count</span><input class="input" name="count" type="number" inputmode="numeric" min="' + c.trades + '" step="1" value="' + (c.moves + c.trades) + '" required></label>' +
+      '<p class="muted small">The moves stay in Activity as they are. ' + (s.money.enabled ? 'Fewer takes back the fees of their latest pickups; more adds fees like new pickups would.' : 'The count is what pickup limits go by.') + '</p>' +
+      noteBox('Why the count changes') + '<button class="btn gold block" type="submit">Save the Count</button></form>');
+  };
+  APP.forms.cCountF = (f) => APP.run(f.querySelector('button[type=submit]'), 'txCount', { team: curTeam(), count: f.count.value === '' ? '' : Number(f.count.value), note: f.note.value }, false).then(fixed('Saved. It’s in Activity.')).catch(() => {});
+
+  // ---- Lineups: any week's, this week's or a finished one's (that week's score changes with it)
+  APP.views.c_lineups = () => {
+    const s = APP.settings(), team = curTeam(), weeks = playedWeeks();
+    const head = toolHead('Lineups', 'Change any week’s lineup. A finished week’s score changes with it, and it shows in Activity.');
+    if (!weeks.length) return head + '<div class="card empty"><p class="sub">No weeks have been played yet.</p></div>';
+    const w = st.clWeek && weeks.indexOf(st.clWeek) > -1 ? st.clWeek : weeks[weeks.length - 1], cur = w === APP.state.boot.week.current;
+    const picks = '<div class="cm-picks">' + weekPick(weeks, w, 'clWeek') + teamPick(team) + '</div>';
+    if (cur && fromEspn()) return head + picks + '<div class="card form"><p>This week’s lineups come from ESPN, so change this one there. Pick a finished week to change it here.</p></div>';
+    if (LH.settings.bestBallWeek(s, w)) return head + picks + '<div class="card form"><p>Lineups set themselves in week ' + w + ': each team’s best possible lineup counts, so there’s nothing to change.</p></div>';
+    const d = weekOf(w);
+    if (!d) return head + picks + loading('Loading the week…');
+    if (d.error) return head + picks + '<div class="err">' + U.esc(d.error) + '</div><button class="btn" data-act="weekRetry">Try Again</button>';
+    const sc = (d.scores || {})[team];
+    if (!sc || sc.noPlayers) return head + picks + '<div class="card form"><p>Only the final scores were kept for week ' + w + '.</p><p><a class="link" href="#commish/scores">Change a team’s score instead</a></p></div>';
+    const players = (sc.starters || []).filter(p => p && p.id).concat(sc.bench || []);
+    Object.assign(APP.state.boot.players, d.players || {});
+    const opts = (p) => S.SLOTS.filter(sl => sl.bench || (sl.ir && s.roster.slots.IR) || (s.roster.slots[sl.key] && LH.lineup.fits(p.pos, sl.key)))
+      .map(sl => '<option value="' + sl.key + '"' + (sl.key === p.slot ? ' selected' : '') + '>' + U.esc(sl.bench ? 'Bench' : APP.slot(sl.key)) + '</option>').join('');
+    const rows = players.map(p => '<div class="row"><div class="grow"><div class="name">' + pName(p) + '</div><div class="sub">' + (p.started || !cur ? APP.pts(p.a) + ' points' : 'Hasn’t played yet') + '</div></div>' +
+      '<select class="input cm-slot" name="slot_' + p.id + '" data-pts="' + U.num(p.a) + '" aria-label="Spot for ' + U.esc(p.n) + '">' + opts(p) + '</select></div>').join('');
+    const manual = sc.manual ? '<p class="notice">You set this team’s week ' + w + ' score (' + APP.pts(sc.actual) + '), so a new lineup won’t change it until you go back to the players’ points in Scores & Stats.</p>' : '';
+    return head + picks + manual + '<form data-form="cLineup" data-team="' + team + '" data-week="' + w + '"><div class="rows">' + rows + '</div>' +
+      '<p class="cm-total">Score: <b id="clTotal">' + APP.pts(sc.actual) + '</b>' + (cur ? ' <span class="muted small">(so far)</span>' : '') + '</p>' +
+      noteBox('Why the lineup changes') + '<button class="btn gold block" type="submit">Save the Lineup</button></form>';
+  };
+  APP.actions.clWeek = (el) => { st.clWeek = Number(el.value); APP.render(); };
+  // the score as the spots are changed (the starters' points)
+  const lineupTotal = (f) => {
+    const out = document.getElementById('clTotal'); if (!f || !out) return;
+    let sum = 0; f.querySelectorAll('select.cm-slot').forEach(x => { if (LH.lineup.isStarter(x.value)) sum += Number(x.getAttribute('data-pts')) || 0; });
+    out.textContent = APP.pts(Math.round(sum * 100) / 100);
+  };
+  const lineupForm = (e) => { const f = e.target && e.target.closest && e.target.closest('form[data-form="cLineup"]'); if (f) lineupTotal(f); };
+  document.addEventListener('change', lineupForm);
+  document.addEventListener('lh-restored', () => lineupTotal(document.querySelector('form[data-form="cLineup"]')));
+  APP.forms.cLineup = (f) => {
+    const w = Number(f.getAttribute('data-week')), team = f.getAttribute('data-team'), cur = w === APP.state.boot.week.current;
+    const roster = [].map.call(f.querySelectorAll('select.cm-slot'), x => ({ id: Number(x.name.slice(5)), slot: x.value }));
+    return APP.run(f.querySelector('button[type=submit]'), 'commishLineup', Object.assign({ team, roster, note: f.note.value }, cur ? {} : { week: w }), false)
+      .then(() => { APP.afterFix(); APP.toast('Lineup saved. It’s in Activity.'); f.reset(); APP.render(); }).catch(() => {});
+  };
+
+  // ---- Scores & Stats: a team's score for a week, a player's stats (or points), or a week scored again
+  APP.views.c_scores = () => {
+    const b = APP.state.boot, s = APP.settings(), weeks = playedWeeks();
+    const head = toolHead('Scores & Stats', 'Change a team’s score or a player’s stats for any week played. Standings, Total Points, and money follow, and it shows in Activity.');
+    if (!weeks.length) return head + '<div class="card empty"><p class="sub">No weeks have been played yet.</p></div>';
+    const w = st.csWeek && weeks.indexOf(st.csWeek) > -1 ? st.csWeek : weeks[weeks.length - 1], d = weekOf(w);
+    const picks = '<div class="cm-picks">' + weekPick(weeks, w, 'csWeek') + '</div>';
+    if (!d) return head + picks + loading('Loading the week…');
+    if (d.error) return head + picks + '<div class="err">' + U.esc(d.error) + '</div><button class="btn" data-act="weekRetry">Try Again</button>';
+    Object.assign(APP.state.boot.players, d.players || {});
+    const scores = d.scores || {}, onlyFinals = b.teams.some(t => (scores[t.id] || {}).noPlayers);
+    const teamRows = b.teams.slice().sort((x, y) => U.num((scores[y.id] || {}).actual) - U.num((scores[x.id] || {}).actual)).map(t => {
+      const sc = scores[t.id] || {};
+      return '<div class="item two"><div class="tw">' + APP.logo(t.id, 'sm') + '<div><div class="tn">' + U.esc(t.name) + '</div><div class="t2">' + (sc.manual ? 'Set by you' : sc.noPlayers ? 'Final score' : 'Players’ points') + '</div></div></div>' +
+        '<div class="cm-sc"><b>' + APP.pts(sc.actual) + '</b><button class="btn sm" data-act="csTeam" data-team="' + t.id + '">Change</button></div></div>';
+    }).join('');
+    const final = !!(b.finals || {})[w] || (b.week.current != null && w < b.week.current);
+    const find = onlyFinals ? '<div class="card form"><p class="muted small" style="margin:0">Only the final scores were kept for week ' + w + ', so there are no player stats to change.</p></div>' :
+      '<div class="card form"><label class="field" style="margin:0"><span>Find a player in a week ' + w + ' lineup</span><input class="input" id="csQ" placeholder="Player name" autocomplete="off" value="' + U.esc(st.csQ || '') + '"></label><div id="csList">' + playerHits(d, st.csQ) + '</div></div>';
+    const again = final && !onlyFinals ? APP.section('Score the Week Again', 'From the latest stats, for example after ESPN corrects one') + '<div class="card form"><p class="muted small">Teams whose scores change show in Activity. Scores and stats you set stay as you set them.</p><div class="btns"><button class="btn" data-act="csRescore" data-week="' + w + '">Score Week ' + w + ' Again</button></div></div>' : '';
+    return head + picks + APP.section('Team Scores', 'Week ' + w + (final ? ', final' : ', so far')) + '<div class="card list cm-scores">' + teamRows + '</div>' +
+      APP.section('Player Stats', 'Change a player’s stats, or set their points') + find + again;
+  };
+  APP.actions.csWeek = (el) => { st.csWeek = Number(el.value); st.csQ = ''; APP.render(); };
+  // everyone in that week's lineups whose name has what's typed (2 letters or more), best scores first
+  const weekPlayers = (d) => {
+    const out = [];
+    Object.keys(d.scores || {}).forEach(team => { const sc = d.scores[team]; (sc.starters || []).filter(p => p && p.id).forEach(p => out.push(Object.assign({}, p, { team, bench: false }))); (sc.bench || []).forEach(p => out.push(Object.assign({}, p, { team, bench: true }))); });
+    return out;
+  };
+  const playerHits = (d, q) => {
+    q = String(q || '').trim().toLowerCase();
+    if (q.length < 2) return '<p class="muted small" style="margin:8px 0 0">Type at least 2 letters of their name.</p>';
+    const hits = weekPlayers(d).filter(p => String(p.n || '').toLowerCase().indexOf(q) > -1).sort((x, y) => U.num(y.a) - U.num(x.a)).slice(0, 12);
+    if (!hits.length) return '<p class="muted small" style="margin:8px 0 0">Nobody by that name in a lineup that week.</p>';
+    return '<div class="rows" style="margin-top:8px">' + hits.map(p => '<div class="row tap" data-act="csPlayer" data-id="' + p.id + '" data-team="' + U.esc(p.team) + '" role="button" tabindex="0"><div class="grow"><div class="name">' + pName(p) + '</div><div class="sub">' + U.esc(APP.team(p.team).name + (p.bench ? ', Bench' : '')) + (p.fx ? ', changed by you' : '') + '</div></div><b>' + APP.pts(p.a) + '</b></div>').join('') + '</div>';
+  };
+  document.addEventListener('input', (e) => {
+    if (e.target && e.target.id === 'csQ') { st.csQ = e.target.value; const d = weekOf(shownWeek()); const el = document.getElementById('csList'); if (el && d && !d.error) el.innerHTML = playerHits(d, st.csQ); }
+    const f = e.target && e.target.closest && e.target.closest('form[data-form="csStatsF"]'); if (f) statsTotal(f);
+  });
+  // (the week whose players the search looks through: the one on screen)
+  const shownWeek = () => { const weeks = playedWeeks(); return st.csWeek && weeks.indexOf(st.csWeek) > -1 ? st.csWeek : weeks[weeks.length - 1]; };
+  APP.actions.csTeam = (el) => {
+    const w = shownWeek(), d = weekOf(w), team = el.getAttribute('data-team'), sc = ((d || {}).scores || {})[team];
+    if (!sc) return;
+    const players = U.round(U.sum((sc.starters || []).filter(p => p && p.id), p => U.num(p.a)), 2);
+    const now = sc.manual ? 'Now ' + APP.pts(sc.actual) + ', set by you (its players’ points add up to ' + APP.pts(players) + ').' : sc.noPlayers ? 'Now ' + APP.pts(sc.actual) + '. Only the final scores were kept for this week.' : 'Now ' + APP.pts(sc.actual) + ', from its players’ points.';
+    APP.dialog('Change ' + APP.team(team).name + '’s Week ' + w + ' Score', '<form data-form="csScoreF" data-team="' + U.esc(team) + '" data-week="' + w + '"><p>' + U.esc(now) + '</p>' +
+      '<label class="field"><span>New score</span><input class="input" name="score" type="number" inputmode="decimal" step="0.01" value="' + U.num(sc.actual) + '" required></label>' +
+      '<p class="muted small">It stays this way, even if the players’ stats change later' + (sc.noPlayers ? '' : ', until you go back to the players’ points') + '. Matchups, standings, and money follow it.</p>' +
+      noteBox('Why the score changes') + '<button class="btn gold block" type="submit">Save the Score</button>' +
+      (sc.manual ? '<button type="button" class="btn block" style="margin-top:8px" data-act="csScoreBack" data-team="' + U.esc(team) + '" data-week="' + w + '">Go Back to the Players’ Points</button>' : '') + '</form>');
+  };
+  APP.forms.csScoreF = (f) => APP.run(f.querySelector('button[type=submit]'), 'fixScore', { team: f.getAttribute('data-team'), week: Number(f.getAttribute('data-week')), score: f.score.value === '' ? '' : Number(f.score.value), note: f.note.value }, false).then(fixed('Score saved. It’s in Activity.')).catch(() => {});
+  APP.actions.csScoreBack = (el) => { const f = el.closest('form'); APP.run(el, 'fixScore', { team: el.getAttribute('data-team'), week: Number(el.getAttribute('data-week')), clear: true, note: f && f.note ? f.note.value : '' }, false).then(fixed('Back to the players’ points. It’s in Activity.')).catch(() => {}); };
+  // A player's stats for the week: each stat that scored (and any other the league scores, added from the list), the
+  // points as they're changed, or the points set outright
+  const statRow = (k, v, s) => '<label class="cm-stat"><span>' + U.esc(LH.scoring.label(k)) + '<small>' + U.esc(String(Math.round(U.num(s.scoring.items[k]) * 100) / 100) + ' each') + '</small></span><input class="input" name="s_' + k + '" type="number" inputmode="decimal" step="any" value="' + U.num(v) + '"></label>';
+  APP.actions.csPlayer = (el) => {
+    const s = APP.settings(), w = shownWeek(), d = weekOf(w), id = Number(el.getAttribute('data-id')), team = el.getAttribute('data-team');
+    const p = d && weekPlayers(d).filter(x => Number(x.id) === id && x.team === team)[0];
+    if (!p) return;
+    const sa = p.sa || {}, listed = (LH.scoring.breakdown(sa, s.scoring) || []).map(r => String(r[0])), others = Object.keys(s.scoring.items).filter(k => s.scoring.items[k] && listed.indexOf(k) < 0);
+    st.csStats = { p, team, w, sa };
+    APP.dialog(p.n + ', Week ' + w, '<form data-form="csStatsF" data-id="' + id + '" data-week="' + w + '"><p class="sub" style="margin-top:0">' + U.esc(APP.team(team).name + (p.bench ? ', Bench' : ', ' + APP.slot(p.slot))) + '</p>' +
+      '<p>Points: <b id="csPts">' + APP.pts(p.a) + '</b>' + (p.fx ? ' <span class="muted small">(changed by you)</span>' : '') + '</p>' +
+      '<div id="csRows">' + (listed.length ? listed.map(k => statRow(k, sa[k], s)).join('') : '<p class="muted small" id="csNone">No stats that score yet.</p>') + '</div>' +
+      (others.length ? '<label class="field"><span>Add a stat</span><select class="input" data-change="csAddStat"><option value="">Choose one</option>' + others.map(k => '<option value="' + k + '">' + U.esc(LH.scoring.label(k)) + '</option>').join('') + '</select></label>' : '') +
+      '<label class="field"><span>Or set the points</span><input class="input" name="pts" type="number" inputmode="decimal" step="0.01" value="' + (p.fx === 'pts' ? U.num(p.a) : '') + '" placeholder="Leave blank to go by the stats"></label>' +
+      noteBox('Why the stats change') + '<button class="btn gold block" type="submit">Save</button>' +
+      (p.fx ? '<button type="button" class="btn block" style="margin-top:8px" data-act="csStatsBack" data-id="' + id + '" data-week="' + w + '">Go Back to ESPN’s Stats</button>' : '') + '</form>', { noFocus: true });
+  };
+  APP.actions.csAddStat = (el) => {
+    const k = el.value, rows = document.getElementById('csRows'); if (!k || !rows) return;
+    const none = document.getElementById('csNone'); if (none) none.remove();
+    if (!rows.querySelector('[name="s_' + k + '"]')) rows.insertAdjacentHTML('beforeend', statRow(k, 0, APP.settings()));
+    el.querySelector('option[value="' + k + '"]').remove(); el.value = '';
+    const inp = rows.querySelector('[name="s_' + k + '"]'); if (inp) inp.focus();
+  };
+  // the stat line as it will be saved: the player's whole line, with the stats changed here
+  const statsOf = (f) => { const x = Object.assign({}, (st.csStats || {}).sa || {}); [].forEach.call(f.querySelectorAll('input[name^="s_"]'), i => { const k = i.name.slice(2), v = Number(i.value); if (isFinite(v) && v) x[k] = v; else delete x[k]; }); return x; };
+  const statsTotal = (f) => {
+    const out = document.getElementById('csPts'); if (!out) return;
+    const set = f.pts && f.pts.value !== '' ? Number(f.pts.value) : null;
+    out.textContent = APP.pts(set != null && isFinite(set) ? set : LH.scoring.points(statsOf(f), APP.settings().scoring));
+  };
+  APP.forms.csStatsF = (f) => APP.run(f.querySelector('button[type=submit]'), 'fixStats', { week: Number(f.getAttribute('data-week')), player: Number(f.getAttribute('data-id')), stats: statsOf(f), pts: f.pts.value === '' ? '' : Number(f.pts.value), note: f.note.value }, false)
+    .then(fixed('Saved. Their teams’ scores follow, and it’s in Activity.')).catch(() => {});
+  APP.actions.csStatsBack = (el) => { const f = el.closest('form'); APP.run(el, 'fixStats', { week: Number(el.getAttribute('data-week')), player: Number(el.getAttribute('data-id')), clear: true, note: f && f.note ? f.note.value : '' }, false).then(fixed('Back to ESPN’s stats. It’s in Activity.')).catch(() => {}); };
+  APP.actions.csRescore = (el) => APP.run(el, 'rescore', { week: Number(el.getAttribute('data-week')) }, false).then(r => { APP.afterFix(); APP.toast(r.changed ? (r.changed === 1 ? '1 team’s score changed' : r.changed + ' teams’ scores changed') + '. It’s in Activity.' : 'No scores changed.'); APP.render(); }).catch(() => {});
+
+  // ---- Waivers & Trades: claims now, the waiver order, bidding budgets, and trades waiting
+  APP.views.c_process = () => {
+    const b = APP.state.boot, s = APP.settings(), espn = fromEspn();
+    // (the order as it's being changed here, until it's saved or the league's own order changes)
+    const sig = (b.order || []).join();
+    if (!st.cOrder || st.cOrderSig !== sig || st.cOrder.length !== b.teams.length) { st.cOrder = (b.order && b.order.length === b.teams.length ? b.order : b.teams.map(t => t.id)).slice(); st.cOrderSig = sig; }
+    const head = toolHead('Waivers & Trades');
+    if (espn) return head + '<div class="card form"><p>Your league’s waivers and trades happen on ESPN, so change them there.</p></div>';
+    const run = '<div class="card form"><p>Waivers run by themselves every day at ' + ((s.waivers.hour % 12) || 12) + (s.waivers.hour < 12 ? ' AM' : ' PM') + ' Eastern. You can run them now.</p><button class="btn gold" data-act="cWaivers">Process Waiver Claims Now</button></div>';
+    const order = '<form data-form="cOrder" class="card form"><div class="rows cm-order">' + st.cOrder.map((id, i) => '<div class="row"><span class="slot">' + (i + 1) + '</span><div class="grow"><div class="name">' + U.esc(APP.team(id).name) + '</div></div>' +
+      '<button type="button" class="btn sm" data-act="cOrdMove" data-i="' + i + '" data-d="-1"' + (i ? '' : ' disabled') + ' aria-label="Move up">Up</button><button type="button" class="btn sm" data-act="cOrdMove" data-i="' + i + '" data-d="1"' + (i < st.cOrder.length - 1 ? '' : ' disabled') + ' aria-label="Move down">Down</button></div>').join('') + '</div>' +
+      noteBox('Why the order changes') + '<button class="btn gold block" type="submit"' + (st.cOrder.join() === (b.order || []).join() ? ' disabled' : '') + '>Save the Order</button></form>';
+    const faab = s.waivers.type === 'faab' && b.faab ? APP.section('Waiver Budgets', 'What each team has left to bid') + '<form data-form="cFaab" class="card form">' + b.teams.map(t => '<label class="field cm-faab"><span>' + U.esc(t.name) + '</span><input class="input" name="f_' + t.id + '" type="number" inputmode="decimal" min="0" step="1" value="' + U.num(b.faab[t.id]) + '"></label>').join('') +
+      noteBox('Why the budgets change') + '<button class="btn gold block" type="submit">Save the Budgets</button></form>' : '';
+    return head + run + APP.section('Waiver Order', 'First in line first') + order + faab + '<p>Trades waiting for you are on the <a href="#trades">Trades</a> page.</p>';
+  };
+  APP.actions.cWaivers = (el) => APP.run(el, 'waiversNow', {}, false).then(r => APP.toast(r.results ? U.plural(r.results, 'claim') + ' processed.' : 'No claims were due.')).catch(() => {});
+  APP.actions.cOrdMove = (el) => { const i = Number(el.getAttribute('data-i')), j = i + Number(el.getAttribute('data-d')), o = st.cOrder; if (j < 0 || j >= o.length) return; const x = o[i]; o[i] = o[j]; o[j] = x; APP.render(); };
+  APP.forms.cOrder = (f) => APP.run(f.querySelector('button[type=submit]'), 'waiverOrder', { order: st.cOrder, note: f.note.value }, false).then(() => { st.cOrder = null; fixed('Waiver order saved. It’s in Activity.')(); }).catch(() => {});
+  APP.forms.cFaab = (f) => {
+    const b = APP.state.boot, budgets = {};
+    b.teams.forEach(t => { const v = f['f_' + t.id].value; if (v !== '' && Number(v) !== U.num(b.faab[t.id])) budgets[t.id] = Number(v); });
+    if (!Object.keys(budgets).length) return APP.toast('Nothing changed.');
+    return APP.run(f.querySelector('button[type=submit]'), 'faab', { budgets, note: f.note.value }, false).then(fixed('Budgets saved. It’s in Activity.')).catch(() => {});
+  };
+
+  // ---- Schedule
+  APP.views.c_games = () => APP.back('#commish', 'Commissioner Tools') + APP.title('Schedule') + '<div class="card form"><p>Make a new regular season schedule from the settings in Schedule & Playoffs. This replaces the current one.</p><button class="btn" data-act="cSched">Make a New Schedule</button></div>' +
+    '<p class="sub">To change a score, go to <a class="link" href="#commish/scores">Scores & Stats</a>.</p>';
   APP.actions.cSched = (el) => APP.confirm('Make a New Schedule?', 'This replaces the whole regular season schedule.', 'Make It', true).then(y => { if (y) APP.run(el, 'schedule', { make: true }, 'New schedule made.'); });
-  APP.forms.cRescore = (f) => APP.run(f.querySelector('button'), 'rescore', { week: Number(f.week.value) }, 'Week re-scored.');
 
   // ---- Payments: who has paid, and recording one. The form starts at what the team owes (or is owed, paid out to
   // them), with how it was paid when the league has payment options (a payout starts at the way they want to be paid)

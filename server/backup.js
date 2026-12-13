@@ -520,7 +520,7 @@
 
   // ---- While it's on, the league changes only from the sheet
   ['lineup', 'autoLineup', 'bestLineup', 'add', 'drop', 'claim', 'cancelClaim', 'editClaim', 'byeSwap', 'cancelSwap', 'rankClaims', 'trade', 'tradeRespond', 'tradeCancel', 'tradeVote',
-    'commishMove', 'commishLineup', 'undo', 'tradeReview', 'waiversNow', 'schedule', 'rescore'].forEach(k => {
+    'commishMove', 'commishLineup', 'undo', 'tradeReview', 'waiversNow', 'schedule', 'rescore', 'txCount', 'fixScore', 'fixStats', 'waiverOrder', 'faab'].forEach(k => {
     const h = H[k];
     if (h) H[k] = (req) => {
       if (B.on()) { const u = LH.auth.who(req.t); fail(u && u.role === 'commish' ? 'Backup Mode is on, so make this change in the league’s spreadsheet (or turn Backup Mode off first).' : 'The league is in Backup Mode, so the commissioner makes all changes for now. Ask them.'); }

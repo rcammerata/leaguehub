@@ -334,9 +334,27 @@ check('trade: league vote can veto', () => {
   assert.throws(() => LH.moves.vote(st, vs, 't1', t.id, true, ctx()), /can.t vote/);
   LH.moves.vote(st, vs, 't3', t.id, true, ctx()); assert.strictEqual(t.status, 'vetoed'); assert.strictEqual(LH.moves.owner(st, 2), 't1');
 });
-check('commissioner can undo a pickup', () => {
-  const st = fresh(); const tx = LH.moves.addFree(st, ws, 't1', 5, null, ctx());
-  LH.moves.undo(st, ws, tx.id, ctx()); assert.strictEqual(LH.moves.owner(st, 5), '');
+check('commissioner can undo a pickup (it stays in the log, marked undone, with the note)', () => {
+  const st = fresh(); st.rosters.t1.push({ id: 2, slot: 'BN' });
+  const tx = LH.moves.addFree(st, ws, 't1', 5, 2, ctx());
+  const u = LH.moves.undo(st, ws, tx.id, ctx(), { note: 'Picked up by mistake' });
+  assert.strictEqual(LH.moves.owner(st, 5), ''); assert.strictEqual(LH.moves.owner(st, 2), 't1', 'the player dropped comes back');
+  assert.ok(tx.undone && !tx.keepCount && tx.undoId); assert.strictEqual(u.type, 'undo'); assert.strictEqual(u.undid, tx.id); assert.strictEqual(u.note, 'Picked up by mistake');
+  assert.throws(() => LH.moves.undo(st, ws, tx.id, ctx()), /can.t be undone/, 'only once');
+});
+check('commissioner can undo a trade (both teams), keeping it in their counts, unless a player has moved on since', () => {
+  const st = fresh(); st.rosters.t1.push({ id: 2, slot: 'RB' }); st.rosters.t2.push({ id: 3, slot: 'WR' });
+  const t = LH.moves.propose(st, ws, 't1', 't2', [2], [3], ctx()); LH.moves.respond(st, ws, 't2', t.id, true, ctx());
+  const side = st.tx.filter(x => x.type === 'trade')[0];
+  LH.moves.undo(st, ws, side.id, ctx(), { keep: true });
+  assert.strictEqual(LH.moves.owner(st, 2), 't1'); assert.strictEqual(LH.moves.owner(st, 3), 't2');
+  assert.ok(st.tx.filter(x => x.type === 'trade').every(x => x.undone && x.keepCount), 'both sides undone, still counting');
+  assert.strictEqual(st.tx.filter(x => x.type === 'undo').length, 2);
+  // another trade, then one of its players is dropped: it can't be undone
+  const st2 = fresh(); st2.rosters.t1.push({ id: 2, slot: 'RB' }); st2.rosters.t2.push({ id: 3, slot: 'WR' });
+  const t2 = LH.moves.propose(st2, ws, 't1', 't2', [2], [3], ctx()); LH.moves.respond(st2, ws, 't2', t2.id, true, ctx());
+  LH.moves.drop(st2, ws, 't2', 2, ctx());
+  assert.throws(() => LH.moves.undo(st2, ws, st2.tx.filter(x => x.type === 'trade')[0].id, ctx()), /isn.t on .* anymore/);
 });
 
 // ---- Draft
@@ -462,6 +480,28 @@ check('money: moves before the first game are free unless the league counts ever
   assert.strictEqual(S.apply(s, {}).money.freeBeforeSeason, true, 'on unless the league turns it off');
   const rules = LH.rulesTables(ms, 12, 2).filter(x => x.id === 'money')[0].rows;
   assert.ok(rules.some(r => r[0] === 'Before the First Game' && r[1] === 'Pickups and trades are free'));
+});
+check('money: the commissioner changes a team’s transaction count, or undoes a move and keeps it in the count', () => {
+  const ms = S.apply(s, { 'money.enabled': true, 'money.freeMoves': 1, 'money.moveFee': 5, 'money.tradeFee': 2 });
+  const two = teams.slice(0, 2), fix = (team, at, delta) => ({ type: 'fix', team, at, fix: { kind: 'count', delta } });
+  // t1: four pickups ($15: the first is free), then 2 fewer (back to 2 and $5), then a pickup (its 3rd: $5 more)
+  const tx = [{ type: 'add', team: 't1', at: 10 }, { type: 'add', team: 't1', at: 20 }, { type: 'claim', team: 't1', at: 30 }, { type: 'add', team: 't1', at: 40 },
+    fix('t1', 50, -2), { type: 'add', team: 't1', at: 60 },
+    // t2: a pickup undone but kept in the count, one undone and not kept, then 3 more from the commissioner, then 10 fewer
+    { type: 'add', team: 't2', at: 10, undone: true, keepCount: true }, { type: 'add', team: 't2', at: 20, undone: true }, fix('t2', 30, 3), fix('t2', 40, -10)];
+  const m = LH.money.summary(ms, two, {}, tx, [], null, []);
+  assert.deepStrictEqual([m.teams[0].moves, m.teams[0].moveFees], [3, 10]);
+  assert.deepStrictEqual([m.teams[1].moves, m.teams[1].moveFees], [0, 0], 'never below zero');
+  assert.deepStrictEqual(LH.money.txCounts(ms, two, tx).t1, { moves: 3, trades: 0, fees: 10 });
+  assert.deepStrictEqual(LH.money.txCounts(ms, two, tx.slice(6, 9)).t2, { moves: 4, trades: 0, fees: 15 }, 'the kept one (free) and 3 more');
+  // pickup limits go by the same count
+  assert.strictEqual(LH.moves.addsCount({ tx }, 't1', 1).season, 3);
+  assert.strictEqual(LH.moves.addsCount({ tx: tx.slice(6, 9) }, 't2', 1).season, 4);
+  // a pickup the commissioner made for a team counts only when the commissioner said so (a drop never does)
+  const cm = [{ type: 'commish', team: 't1', at: 10, adds: [5], drops: [], counts: true }, { type: 'commish', team: 't1', at: 20, adds: [6], drops: [] },
+    { type: 'commish', team: 't1', at: 30, adds: [], drops: [7], counts: true }, { type: 'add', team: 't1', at: 40, adds: [8], drops: [] }];
+  assert.deepStrictEqual(LH.money.txCounts(ms, two, cm).t1, { moves: 2, trades: 0, fees: 5 }, 'the counted one (free: the first) and the pickup after it ($5)');
+  assert.strictEqual(LH.moves.addsCount({ tx: cm }, 't1', 1).season, 2);
 });
 check('money: whole-dollar prizes the way the commissioner picks, and it all still adds up', () => {
   const ms = S.apply(s, { 'money.enabled': true, 'money.entry': 100, 'money.weeklyPrize': 50, 'money.payouts': { champion: [55, 45], points: [] } });

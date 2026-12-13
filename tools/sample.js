@@ -35,8 +35,10 @@ module.exports = async (opts) => {
     league.teams.forEach(t => {
       const ids = st.rosters[t.id].map(e => Number(e.id)), proj = (id) => LH.scoring.points((rows[id] || {}).p, league.settings.scoring.items) || 0;
       const best = LH.lineup.best(LH.settings.starterSlots(league.settings), ids, ctx.info, proj);
-      call('commishLineup', { t: T, team: t.id, roster: ids.map(id => ({ id, slot: best[id] || 'BN' })), note: 'Sample lineup' });
-    }); }
+      st.rosters[t.id] = st.rosters[t.id].map(e => Object.assign({}, e, { slot: best[e.id] || 'BN' }));
+    });
+    // (set the way each manager would have: straight into the league, not as a commissioner's change in Activity)
+    LH.store.locked(() => { const cur = LH.league.state(); league.teams.forEach(t => { cur.rosters[t.id] = st.rosters[t.id]; }); LH.store.put('state', cur); }); }
   // The weeks already played this season, scored with each week's real NFL stats (as if today's lineups had played
   // all season), so standings, points, money and the playoff picture have something to show
   LH.store.locked(() => {

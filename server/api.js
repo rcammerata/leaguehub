@@ -42,21 +42,36 @@
     try { const t = JSON.stringify(d); if (t.length < 95000) c.put(d.final ? fin : cur, t, d.final ? 21600 : 120); } catch (e) {}
     return d;
   };
-  // Activity, newest first, 30 moves a page (page 1 is the newest), with each player's name; a trade counts once and
-  // comes with both teams' sides (fees only when the league shows them)
-  API.activityPage = (page, per) => {
+  // Activity, newest first, 30 a page (page 1 is the newest), with each player's name: every pickup, drop, and trade
+  // (a trade counts once and comes with both teams' sides; an undone move stays, marked undone), and every change the
+  // commissioner made (with the commissioner's note). Fees only when the league shows them. team: just that team's.
+  API.activityPage = (page, per, team) => {
     const league = G.load(), st = G.state(), s = league.settings, uni = LH.data.universe(s.league.season).p, n = per || 30;
-    const all = (st.tx || []).filter(t => !t.undone && ((t.adds || []).length || (t.drops || []).length)), byTrade = {};
-    all.forEach(t => { if (t.type === 'trade' && t.tradeId) (byTrade[t.tradeId] = byTrade[t.tradeId] || []).push(t); });
-    const main = all.filter(t => !(t.type === 'trade' && t.mirror && (byTrade[t.tradeId] || []).length > 1)).reverse();
+    const shows = (t) => (t.adds || []).length || (t.drops || []).length || t.type === 'fix' || t.type === 'commish';
+    const mine = (t) => !team || t.team === team || (t.type === 'trade' && t.other === team) || (t.fix && (t.fix.teams || []).some(x => x[0] === team));
+    const all = (st.tx || []).filter(t => shows(t) && mine(t)), byTrade = {}, byUndo = {};
+    // (a trade's two sides go together, and so do the two sides of undoing one)
+    all.forEach(t => {
+      if (t.type === 'trade' && t.tradeId) (byTrade[t.tradeId] = byTrade[t.tradeId] || []).push(t);
+      if (t.type === 'undo' && t.undoId) (byUndo[t.undoId] = byUndo[t.undoId] || []).push(t);
+    });
+    const group = (t) => t.type === 'trade' && t.tradeId ? byTrade[t.tradeId] : t.type === 'undo' && t.undoId ? byUndo[t.undoId] : null;
+    const main = all.filter(t => { const g = group(t); return !g || g[0] === t; }).reverse();
     const pages = Math.max(1, Math.ceil(main.length / n)), pg = Math.min(Math.max(1, Math.floor(Number(page)) || 1), pages), list = [];
-    main.slice((pg - 1) * n, pg * n).forEach(t => { if (t.type === 'trade' && t.tradeId && byTrade[t.tradeId]) byTrade[t.tradeId].forEach(x => list.push(x)); else list.push(t); });
+    main.slice((pg - 1) * n, pg * n).forEach(t => { const g = group(t); if (g) g.forEach(x => list.push(x)); else list.push(t); });
     const players = {}, fees = s.money.enabled && s.money.showFees ? LH.money.moveFees(s, st.tx || [], G.moneyOpts(league)) : new Map();
-    list.forEach(t => (t.adds || []).concat(t.drops || []).forEach(id => { const u = uni[id] || []; players[id] = { n: u[0] || 'Player ' + id, pos: u[1] || '', tm: u[2] || '' }; }));
+    // (an undone move comes with the commissioner's note from undoing it)
+    const undoNote = {}; (st.tx || []).forEach(t => { if (t.type === 'undo' && t.undid) undoNote[t.undid] = t.note || ''; });
+    const addP = (id) => { if (id && !players[id]) { const u = uni[id] || []; players[id] = { n: u[0] || 'Player ' + id, pos: u[1] || '', tm: u[2] || '' }; } };
+    list.forEach(t => { (t.adds || []).concat(t.drops || []).forEach(addP); if (t.fix) { addP(t.fix.player); (t.fix.moves || []).forEach(m => addP(m[0])); } });
     return { ok: true, page: pg, pages, total: main.length, teams: league.teams.map(t => ({ id: t.id, name: t.name })), players,
-      tx: list.map(t => ({ at: t.at, type: t.type, team: t.team, adds: t.adds || [], drops: t.drops || [], tradeId: t.tradeId || undefined, mirror: t.mirror || undefined,
-        note: t.type === 'commish' || t.type === 'undo' ? t.note : undefined, fee: fees.get(t) || undefined })) };
+      tx: list.map(t => ({ id: t.id, at: t.at, type: t.type, team: t.team, adds: t.adds || [], drops: t.drops || [], tradeId: t.tradeId || undefined, mirror: t.mirror || undefined,
+        note: t.type === 'commish' || t.type === 'undo' || t.type === 'fix' ? t.note || '' : undefined, fee: t.type === 'fix' ? undefined : fees.get(t) || undefined,
+        undone: t.undone || undefined, keep: t.undone ? !!t.keepCount : t.type === 'undo' ? !!t.keep : undefined, undoneAt: t.undoneAt || undefined, undoNote: t.undone ? undoNote[t.id] || '' : undefined, undoId: t.undoId || undefined, undid: t.undid || undefined,
+        fix: t.fix || undefined, counted: t.type === 'commish' && (t.adds || []).length ? !!t.counts : undefined })) };
   };
+  // A finished week that changed (a commissioner's fix): its kept copy for everyone goes, so the change shows
+  API.weekChanged = (league, w) => { try { CacheService.getScriptCache().remove('LH_PW_' + league.settings.league.season + '_' + Number(w)); } catch (e) {} };
   // A picture from the web (ESPN's own pictures need the ESPN codes): { type, bytes }, or an error in plain words
   // A picture's width and height from its first bytes (PNG, GIF, JPEG, WebP; null for anything else, like SVG)
   API.picSize = (bytes) => {
@@ -258,6 +273,34 @@
   };
   // Adds, drops, trades, and lineups are closed in the preseason and once the league's last game is over
   const open = (league, st, sd, clk) => { const why = G.closed(league, st, sd, clk); if (why) fail(why); };
+  // ---- The commissioner's changes: each one goes in the log, so the league sees it in Activity with the note
+  const noteOf = (req) => String(req.note || '').replace(/[\u0000-\u0008\u000b-\u001f\u007f]+/g, ' ').trim().slice(0, 300);
+  const teamOf = (league, id) => { const t = league.teams.filter(x => x.id === String(id || ''))[0]; if (!t) fail('Pick a team.'); return t.id; };
+  const fixLog = (st, clk, u, team, fix, note) => { st.tx = st.tx || []; const t = { id: U.id('x'), at: clk.now, week: clk.current, by: u.id, type: 'fix', team: team || '', adds: [], drops: [], fee: 0, fix, note: note || '' }; st.tx.push(t); return t; };
+  // a week of this season that's been played (a finished one, or this one)
+  const playedWeek = (league, clk, w, sd) => {
+    const s = league.settings, n = Number(w);
+    const begun = n >= s.schedule.startWeek && n <= S.lastWeek(s) && (clk.current == null ? !!((sd.results || {})[n] || (sd.final || {})[n]) : n <= clk.current);
+    if (!n || !begun) fail('Pick a week that’s been played.');
+    return n;
+  };
+  // the clock as it is for a week (a finished one counts as over)
+  const weekClock = (clk, w) => w === clk.current ? clk : Object.assign({}, clk, { current: Math.max(clk.current || w + 1, w + 1) });
+  // a team's score for a week: the final one once the week is over, the live one before that
+  const teamPts = (league, st, sd, clk, w, team) => {
+    if ((sd.final || {})[w]) return U.num(((sd.results || {})[w] || {})[team]);
+    if (G._rows) delete G._rows[w];
+    return U.num((G.scores(league, st, weekClock(clk, w), w, sd)[team] || {}).actual);
+  };
+  // a finished week the commissioner changed: the teams it touched get their new final scores (the rest stay as they were)
+  const rescoreTeams = (league, st, sd, clk, w, teams) => {
+    if (!(sd.final || {})[w] || !teams.length) return;
+    if (G._rows) delete G._rows[w];
+    const sc = G.scores(league, st, weekClock(clk, w), w, sd);
+    sd.results[w] = sd.results[w] || {}; sd.bench = sd.bench || {}; sd.bench[w] = sd.bench[w] || {};
+    teams.forEach(t => { if (sc[t]) { sd.results[w][t] = sc[t].actual; sd.bench[w][t] = sc[t].benchPts; } });
+    API.weekChanged(league, w);
+  };
   // Load, change and save the league state inside the lock
   const change = (fn) => ST.locked(() => {
     const league = G.load(); if (!league) fail('The league isn’t set up yet.');
@@ -414,7 +457,7 @@
     }),
 
     // ---- Players, pickups and waivers
-    activity: (req) => { if (API.isPrivate()) me(req); return API.activityPage(req.page); },
+    activity: (req) => { if (API.isPrivate()) me(req); return API.activityPage(req.page, req.team ? 100 : 30, req.team ? String(req.team) : ''); },
     players: (req) => {
       if (API.isPrivate()) me(req);
       const league = G.load(), st = G.state(), s = league.settings, clk = G.clock(league, Date.now());
@@ -520,17 +563,129 @@
       ST.put('users', doc); API.changed(); return {};
     }),
     tempPassword: (req) => ST.locked(() => { commish(req); const doc = A.doc(); if (!doc.users[req.uid]) fail('That person isn’t in the league.'); const pw = A.temporary(doc, req.uid); ST.put('users', doc); A.signOutEverywhere(req.uid); return { password: pw }; }),
-    commishMove: (req) => change((league, st, sd, clk) => { const u = commish(req); return { tx: M.commishMove(st, league.settings, req.team, req.adds, req.drops, G.ctx(league, st, clk, u.id), req.note || 'Commissioner move') }; }),
+    commishMove: (req) => change((league, st, sd, clk) => { const u = commish(req); teamOf(league, req.team); return { tx: M.commishMove(st, league.settings, req.team, req.adds, req.drops, G.ctx(league, st, clk, u.id), noteOf(req), !!req.count) }; }),
+    // A team's lineup, this week's or a finished week's (that week's score changes with it). Shows in Activity.
     commishLineup: (req) => change((league, st, sd, clk) => {
-      const u = commish(req), s = league.settings, ctx = G.ctx(league, st, clk, u.id);
+      const u = commish(req), s = league.settings, team = teamOf(league, req.team), ctx = G.ctx(league, st, clk, u.id);
+      const w = req.week ? Number(req.week) : clk.current, past = !!req.week && w !== clk.current;
       const next = (req.roster || []).map(e => ({ id: Number(e.id), slot: String(e.slot) }));
-      L.check(s, st.rosters[req.team], next, ctx.info, () => false);
-      st.rosters[req.team] = next;
-      if (req.week && sd.lineups && sd.lineups[req.week]) { sd.lineups[req.week][req.team] = U.clone(next); G.finalize(league, st, sd, clk, Number(req.week), false); }
-      M.init(st, s, league.teams); st.tx.push({ id: U.id('x'), at: Date.now(), week: clk.current, type: 'commish', team: req.team, adds: [], drops: [], fee: 0, by: u.id, note: req.note || 'Commissioner changed the lineup' });
+      if (!past && (s.league.mode === 'espn' || s.data.mirror)) fail('This week’s lineups come from ESPN, so change it there. A finished week’s lineup can be changed here.');
+      if (past) playedWeek(league, clk, w, sd);
+      if (!w) fail('There’s no week going on, so pick a finished week.');
+      if (S.bestBallWeek(s, w)) fail('Lineups set themselves that week (the best possible lineup counts), so there’s nothing to change.');
+      const holder = past ? (sd.lineups || {})[w] : st.rosters;
+      if (!holder || !holder[team]) fail('That week’s lineups weren’t kept, so only its final scores can be changed.');
+      L.check(s, holder[team], next, ctx.info, () => false);
+      const was = U.byKey(holder[team], 'id'), moves = next.filter(e => was[e.id] && was[e.id].slot !== e.slot).map(e => [e.id, was[e.id].slot, e.slot]);
+      if (!moves.length) fail('Nothing changed.');
+      const before = teamPts(league, st, sd, clk, w, team);
+      holder[team] = next.map(e => Object.assign({}, was[e.id], { slot: e.slot }));
+      rescoreTeams(league, st, sd, clk, w, [team]);
+      fixLog(st, clk, u, team, { kind: 'lineup', week: w, moves, from: before, to: teamPts(league, st, sd, clk, w, team) }, noteOf(req));
       return {};
     }),
-    undo: (req) => change((league, st, sd, clk) => { const u = commish(req); return { tx: M.undo(st, league.settings, req.id, G.ctx(league, st, clk, u.id)) }; }),
+    // Undo a pickup, claim, drop, or trade (keep: it still counts toward the team's transactions)
+    undo: (req) => change((league, st, sd, clk) => {
+      const u = commish(req), s = league.settings;
+      if (s.league.mode === 'espn' || s.data.mirror) fail('Your league’s moves come from ESPN, so undo this one on ESPN. To fix a team’s count here, change its transactions.');
+      return { tx: M.undo(st, s, req.id, G.ctx(league, st, clk, u.id), { keep: !!req.keep, note: noteOf(req) }) };
+    }),
+    // Each team's transactions this season (pickups and claims, trades, and what they cost)
+    txCounts: (req) => { commish(req); const league = G.load(), st = G.state() || {}; return { counts: LH.money.txCounts(league.settings, league.teams, st.tx || [], G.moneyOpts(league)) }; },
+    // A team's transaction count, changed by the commissioner (the moves in Activity stay as they are)
+    txCount: (req) => change((league, st, sd, clk) => {
+      const u = commish(req), s = league.settings, team = teamOf(league, req.team), want = Number(req.count);
+      const cnt = () => LH.money.txCounts(s, league.teams, st.tx || [], G.moneyOpts(league))[team], c = cnt(), now = c.moves + c.trades;
+      if (req.count === '' || req.count == null || !isFinite(want) || want !== Math.round(want) || want < 0) fail('Type a whole number, 0 or more.');
+      if (want < c.trades) fail('It can’t be less than ' + U.plural(c.trades, 'trade') + ' (trades count too).');
+      if (want === now) fail('That’s already their count.');
+      const t = fixLog(st, clk, u, team, { kind: 'count', delta: want - now, from: now, to: want }, noteOf(req));
+      const after = cnt(); t.fix.fees = [c.fees, after.fees];
+      return { count: after };
+    }),
+    // A team's score for a week: the commissioner's number (clear: back to its players' points)
+    fixScore: (req) => change((league, st, sd, clk) => {
+      const u = commish(req), team = teamOf(league, req.team), w = playedWeek(league, clk, req.week, sd);
+      const res = (sd.results || {})[w], onlyFinals = !!(sd.final || {})[w] && !!res && !(sd.lineups || {})[w], had = ((sd.manual || {})[w] || {})[team] != null;
+      const before = teamPts(league, st, sd, clk, w, team);
+      if (req.clear) {
+        if (onlyFinals) fail('Only the final scores were kept for that week, so type the score you want.');
+        if (!had) fail('That score already comes from its players’ points.');
+        delete sd.manual[w][team]; if (!Object.keys(sd.manual[w]).length) delete sd.manual[w];
+      } else {
+        const raw = Number(req.score), v = U.round(raw, 2);
+        if (req.score === '' || req.score == null || typeof req.score === 'boolean' || !isFinite(raw) || Math.abs(raw) > 1000) fail('Type a score, like 104.5.');
+        if (onlyFinals) res[team] = v; else { sd.manual = sd.manual || {}; (sd.manual[w] = sd.manual[w] || {})[team] = v; }
+      }
+      if (!onlyFinals) rescoreTeams(league, st, sd, clk, w, [team]); else API.weekChanged(league, w);
+      const after = teamPts(league, st, sd, clk, w, team);
+      if (!req.clear && after === before && (had || onlyFinals)) fail('That’s already the score.');
+      fixLog(st, clk, u, team, { kind: 'score', week: w, from: before, to: after, back: !!req.clear || undefined }, noteOf(req));
+      return {};
+    }),
+    // A player's stats (and so his points), or just his points, for a week; every team that had him that week gets its
+    // new score (clear: back to ESPN's stats)
+    fixStats: (req) => change((league, st, sd, clk) => {
+      const u = commish(req), s = league.settings, w = playedWeek(league, clk, req.week, sd), pid = Number(req.player);
+      const lineups = (sd.lineups || {})[w];
+      if ((sd.final || {})[w] && !lineups) fail('Only the final scores were kept for that week. Change a team’s score instead.');
+      const rosterOf = (t) => (lineups && lineups[t]) || (w === clk.current ? st.rosters[t] : null) || [];
+      const where = league.teams.map(t => t.id).filter(t => rosterOf(t).some(e => Number(e.id) === pid));
+      const rows = G.rows(league, st, clk, w), uni = D.universe(s.league.season).p[pid];
+      if (!pid || (!rows[pid] && !uni)) fail('That player isn’t in this season’s list.');
+      if (!where.length) fail('Nobody had that player in week ' + w + ', so their points don’t count for any team.');
+      const wc = weekClock(clk, w), pts = () => G.row(league, wc, w, pid, G.withFixes(rows, sd, w));
+      sd.fixStats = sd.fixStats || {};
+      const had = (sd.fixStats[w] || {})[pid] || null, raw = (rows[pid] || {}).a || {}, oldStats = (had && had.a) || raw, before = pts().a;
+      const teamsBefore = where.map(t => [t, teamPts(league, st, sd, clk, w, t)]);
+      let newStats;
+      if (req.clear) {
+        if (!had) fail('Their stats are already ESPN’s.');
+        delete sd.fixStats[w][pid]; newStats = raw;
+      } else {
+        // (the whole stat line comes back; without one, his stats stay as they are and only the points change)
+        const src = req.stats && typeof req.stats === 'object' ? req.stats : oldStats;
+        newStats = {};
+        Object.keys(src).slice(0, 80).forEach(k => { const v = Number(src[k]); if (/^\d{1,4}$/.test(k) && isFinite(v) && v) newStats[k] = U.round(v, 2); });
+        const rawPts = req.pts === '' || req.pts == null ? null : Number(req.pts), p = rawPts == null ? null : U.round(rawPts, 2);
+        if (rawPts != null && (typeof req.pts === 'boolean' || !isFinite(rawPts) || Math.abs(rawPts) > 200)) fail('Type their points, like 12.5.');
+        (sd.fixStats[w] = sd.fixStats[w] || {})[pid] = { a: newStats, pts: p, by: u.id, at: clk.now };
+      }
+      if (sd.fixStats[w] && !Object.keys(sd.fixStats[w]).length) delete sd.fixStats[w];
+      const changes = U.uniq(Object.keys(oldStats).concat(Object.keys(newStats))).filter(k => U.num(oldStats[k]) !== U.num(newStats[k])).map(k => [Number(k), U.num(oldStats[k]), U.num(newStats[k])]);
+      const after = pts().a;
+      if (!req.clear && !changes.length && after === before) fail('Nothing changed.');
+      rescoreTeams(league, st, sd, clk, w, where);
+      const teams = teamsBefore.map(x => [x[0], x[1], teamPts(league, st, sd, clk, w, x[0])]);
+      const starter = where.filter(t => LH.lineup.isStarter((rosterOf(t).filter(e => Number(e.id) === pid)[0] || {}).slot))[0];
+      fixLog(st, clk, u, starter || where[0] || '', { kind: 'stats', week: w, player: pid, from: before, to: after, changes, teams, back: !!req.clear || undefined, pts: !req.clear && (sd.fixStats[w] || {})[pid] && sd.fixStats[w][pid].pts != null ? true : undefined }, noteOf(req));
+      return {};
+    }),
+    // The waiver order, set by the commissioner
+    waiverOrder: (req) => change((league, st, sd, clk) => {
+      const u = commish(req), ids = league.teams.map(t => t.id), order = (req.order || []).map(String);
+      if (order.length !== ids.length || ids.some(id => order.indexOf(id) < 0)) fail('The order needs every team once.');
+      const from = (st.order || []).slice();
+      if (from.join() === order.join()) fail('That’s already the order.');
+      st.order = order;
+      fixLog(st, clk, u, '', { kind: 'order', from, to: order }, noteOf(req));
+      return {};
+    }),
+    // Teams' waiver budgets in a league that bids on waivers: { budgets: { team: amount } } (or one team: team, amount)
+    faab: (req) => change((league, st, sd, clk) => {
+      const u = commish(req);
+      if (league.settings.waivers.type !== 'faab') fail('Your league doesn’t bid on waivers.');
+      const list = req.budgets && typeof req.budgets === 'object' ? req.budgets : { [String(req.team || '')]: req.amount };
+      st.faab = st.faab || {};
+      const ch = Object.keys(list).map(id => {
+        const team = teamOf(league, id), raw = list[id], n = Number(raw), v = U.round(n, 2);
+        if (raw === '' || raw == null || typeof raw === 'boolean' || !isFinite(n) || n < 0 || n > 100000) fail('Type an amount, like 40.');
+        return [team, U.num(st.faab[team]), v];
+      }).filter(x => x[1] !== x[2]);
+      if (!ch.length) fail('Nothing changed.');
+      ch.forEach(x => { st.faab[x[0]] = x[2]; fixLog(st, clk, u, x[0], { kind: 'faab', from: x[1], to: x[2] }, noteOf(req)); });
+      return {};
+    }),
     tradeReview: (req) => change((league, st, sd, clk) => { const u = commish(req); const t = M.review(st, league.settings, req.id, !!req.approve, G.ctx(league, st, clk, u.id)); LH.notify.tradeNews(league, t, t.status); return { trade: t }; }),
     waiversNow: (req) => change((league, st, sd, clk) => { const u = commish(req); const res = M.processWaivers(st, league.settings, G.ctx(league, st, clk, u.id)); LH.notify.waiverNews(league, res); return { results: res.length }; }),
     schedule: (req) => change((league, st, sd) => {
@@ -539,7 +694,17 @@
       if (req.week && req.games) { const ids = league.teams.map(t => t.id); req.games.forEach(g => { if (ids.indexOf(g[0]) < 0 || ids.indexOf(g[1]) < 0 || g[0] === g[1]) fail('Each game needs two different teams.'); }); sd.schedule[req.week] = req.games; }
       return { schedule: sd.schedule };
     }),
-    rescore: (req) => change((league, st, sd, clk) => { commish(req); return { results: G.finalize(league, st, sd, clk, Number(req.week), false) }; }),
+    // A finished week scored again from the latest stats (after ESPN corrects one); scores that changed show in Activity
+    rescore: (req) => change((league, st, sd, clk) => {
+      const u = commish(req), w = playedWeek(league, clk, req.week, sd);
+      if (!(sd.final || {})[w]) fail('Week ' + w + ' isn’t over yet: its scores keep up with the games by themselves.');
+      if (!(sd.lineups || {})[w]) fail('Only the final scores were kept for that week, so it can’t be scored again. Change a team’s score instead.');
+      const before = U.clone((sd.results || {})[w] || {}), res = G.finalize(league, st, sd, clk, w, false);
+      const teams = league.teams.filter(t => U.num(before[t.id]) !== U.num(res[t.id])).map(t => [t.id, U.num(before[t.id]), U.num(res[t.id])]);
+      API.weekChanged(league, w);
+      if (teams.length) fixLog(st, clk, u, '', { kind: 'rescore', week: w, teams }, noteOf(req));
+      return { results: res, changed: teams.length };
+    }),
     // a payment in (positive) or out to the team (negative), with how it was paid and a note
     payment: (req) => change((league, st, sd) => {
       const u = commish(req), amount = U.round(Number(req.amount) || 0, 2);

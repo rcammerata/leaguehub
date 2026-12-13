@@ -107,9 +107,13 @@ const forManager = (x) => {
   });
 };
 // the season ends: the league was made during its last week (week 13, before Thursday's game), and now it's over
-// (every week has its final scores, the champion is crowned, and the season is in League History)
-const LAST_WEEK = Date.UTC(2026, 11, 3, 16, 0);
-const finish = (x) => { x.at(REAL_NOW); x.relogin(); tryIt('jobs', () => x.LH.jobs.tick()); x.LH.api.changed(); };
+// (every week has its final scores, the champion is crowned, and the season is in League History). By itself: the
+// morning after the last week rolls over, while This Week still says Season Over; at: a later day (the Offseason).
+const LAST_WEEK = Date.UTC(2026, 11, 3, 16, 0), OFFSEASON = Date.UTC(2027, 1, 16, 17, 0);
+const finish = (x, at) => {
+  const s = x.LH.league.load().settings, c = x.LH.week.calendar(s, x.LH.data.nfl(s.league.season))[x.LH.settings.lastWeek(s)];
+  x.at(at || (c ? c.rollover + 2 * HOUR : REAL_NOW)); x.relogin(); tryIt('jobs', () => x.LH.jobs.tick()); x.LH.api.changed();
+};
 // next season, in late August: last season's rosters until the draft, keepers to pick, the draft set for tonight
 const nextSeason = (x, picked) => {
   x.at(Date.UTC(2027, 7, 26, 22, 35));
@@ -137,6 +141,8 @@ const SCENARIOS = [
     { 'schedule.regularWeeks': 13, 'lineup.bestBall': 'playoffs' }, (x) => { keptLastYear(x); busySeason(x); }],
   ['over', 'Season Over', 'After the league’s last game: the champion, the final standings and money, and nothing left to add, drop, or trade.',
     { 'schedule.regularWeeks': 10 }, (x) => { keptLastYear(x); busySeason(x); finish(x); }, { madeAt: LAST_WEEK }],
+  ['offseason', 'The Offseason', 'Two months after the season: This Week still shows the champion and the Total Points winners, and the final standings, money, and history stay until the next season starts.',
+    { 'schedule.regularWeeks': 10 }, (x) => { keptLastYear(x); busySeason(x); finish(x, OFFSEASON); }, { madeAt: LAST_WEEK }],
   ['preseason', 'The Preseason', 'Next season, half an hour before the draft: the Preseason page, keepers to pick (your team from last season until the draft), the draft order, and the button to join the draft.',
     { 'schedule.regularWeeks': 10 }, (x) => { keptLastYear(x); busySeason(x); finish(x); nextSeason(x, false); }, { madeAt: LAST_WEEK }],
   ['draft', 'Draft Day', 'The draft is on: search and pick when you’re up, queue players, and watch the board. The other teams pick on their own after a few seconds.',
@@ -160,7 +166,9 @@ const SCENARIOS = [
   ['espn-playoffs', 'The Playoffs on ESPN', 'A league that plays on ESPN, in the first round of the playoffs: the bracket and matchups on its home page.',
     { 'schedule.regularWeeks': 13, 'lineup.bestBall': 'playoffs' }, (x) => { keptLastYear(x); busySeason(x); setLeague(x, { 'league.mode': 'espn' }); }, { espn: true, only: 'leaguehub' }],
   ['espn-over', 'Season Over on ESPN', 'A league that plays on ESPN, after its last game: the champion, the final standings, and the money.',
-    { 'schedule.regularWeeks': 10 }, (x) => { keptLastYear(x); busySeason(x); finish(x); setLeague(x, { 'league.mode': 'espn' }); }, { espn: true, only: 'leaguehub', madeAt: LAST_WEEK }]
+    { 'schedule.regularWeeks': 10 }, (x) => { keptLastYear(x); busySeason(x); finish(x); setLeague(x, { 'league.mode': 'espn' }); }, { espn: true, only: 'leaguehub', madeAt: LAST_WEEK }],
+  ['espn-offseason', 'The Offseason on ESPN', 'A league that plays on ESPN, two months after its last game: the champion, the Total Points winners, the final standings, and the money.',
+    { 'schedule.regularWeeks': 10 }, (x) => { keptLastYear(x); busySeason(x); finish(x, OFFSEASON); setLeague(x, { 'league.mode': 'espn' }); }, { espn: true, only: 'leaguehub', madeAt: LAST_WEEK }]
 ];
 
 // Everything the app asks for while someone looks around, asked once here, so any ESPN request it needs is recorded

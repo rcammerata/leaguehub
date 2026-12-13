@@ -26,19 +26,49 @@
     raw.map((v, i) => ({ i, f: v - down[i] })).filter(x => x.f > 1e-9).sort((x, y) => y.f - x.f || x.i - y.i).forEach(x => { if (extra > 0) { down[x.i]++; extra--; } });
     return down;
   };
-  // The pickups and trades that count, each with its fee: a Map of move -> fee, in time order. Undone moves don't count,
-  // and (money.freeBeforeSeason, on unless the league turns it off) neither does anything before the season's first
-  // game. opts: { seasonStart: that game's time, importRule: { freeMoves, moveFee } for moves brought in from ESPN (the
-  // rule the league went by then; without it they keep the fee they came in with) }.
+  // A commissioner's change to a team's transaction count (fix.delta: how many more, or fewer, it has from then on)
+  MO.isCountFix = (t) => !!(t && t.type === 'fix' && t.fix && t.fix.kind === 'count');
+  // Whether a move counts toward its team's transactions: a pickup, claim, or trade that wasn't undone (or that the
+  // commissioner undid but kept in the count), or a pickup the commissioner made for the team and chose to count
+  MO.counts = (t) => !!t && ((t.type === 'add' || t.type === 'claim' || t.type === 'trade') && (!t.undone || !!t.keepCount) || MO.countedCommish(t));
+  MO.countedCommish = (t) => !!t && t.type === 'commish' && !!t.counts && !!(t.adds || []).length;
+  // The pickups and trades that count, each with its fee: a Map of move -> fee, in time order. Undone moves don't count
+  // (unless the commissioner kept them in the count), and (money.freeBeforeSeason, on unless the league turns it off)
+  // neither does anything before the season's first game. A commissioner's count change is in there too: more moves
+  // are charged like new ones; fewer take back the fees of the team's latest ones (the map's .delta has how many it
+  // changed the count by, never below zero). opts: { seasonStart: that game's time, importRule: { freeMoves, moveFee }
+  // for moves brought in from ESPN (the rule the league went by then; without it they keep the fee they came in with) }.
   MO.moveFees = (s, tx, opts) => {
     const m = s.money, o = opts || {}, rule = o.importRule, start = m.freeBeforeSeason !== false ? Number(o.seasonStart) || 0 : 0;
-    const out = new Map(), count = {};
-    (tx || []).filter(t => !t.undone && (t.type === 'add' || t.type === 'claim' || t.type === 'trade') && !(start && t.at < start))
+    const out = new Map(), count = {}, paid = {};
+    out.delta = new Map();
+    (tx || []).filter(t => MO.isCountFix(t) || (MO.counts(t) && !(start && t.at < start)))
       .sort((a, b) => a.at - b.at).forEach(t => {
         if (t.type === 'trade') { out.set(t, U.num(m.tradeFee)); return; }
+        const list = paid[t.team] = paid[t.team] || [];
+        if (MO.isCountFix(t)) {
+          let d = Math.round(U.num(t.fix.delta)), fee = 0, moved = 0;
+          for (; d > 0; d--, moved++) { const n = count[t.team] = (count[t.team] || 0) + 1, f = n > m.freeMoves ? U.num(m.moveFee) : 0; list.push(f); fee += f; }
+          for (; d < 0 && list.length; d++, moved--) { fee -= list.pop(); count[t.team]--; }
+          out.set(t, U.round(fee, 2)); out.delta.set(t, moved);
+          return;
+        }
         const n = count[t.team] = (count[t.team] || 0) + 1;
-        out.set(t, !t.imported ? (n > m.freeMoves ? U.num(m.moveFee) : 0) : rule ? (n > (Number(rule.freeMoves) || 0) ? U.num(rule.moveFee) : 0) : U.num(t.fee));
+        const fee = !t.imported ? (n > m.freeMoves ? U.num(m.moveFee) : 0) : rule ? (n > (Number(rule.freeMoves) || 0) ? U.num(rule.moveFee) : 0) : U.num(t.fee);
+        list.push(fee); out.set(t, fee);
       });
+    return out;
+  };
+  // Each team's transactions this season: { team: { moves, trades, fees } } (pickups and claims, trades, and what
+  // they cost), with the commissioner's count changes
+  MO.txCounts = (s, teams, tx, opts) => {
+    const out = {}, fees = MO.moveFees(s, tx, opts);
+    (teams || []).forEach(t => { out[t.id] = { moves: 0, trades: 0, fees: 0 }; });
+    fees.forEach((fee, t) => {
+      const r = out[t.team]; if (!r) return;
+      if (t.type === 'trade') r.trades++; else r.moves += fees.delta.has(t) ? fees.delta.get(t) : 1;
+      r.fees = U.round(r.fees + fee, 2);
+    });
     return out;
   };
   // results: { week: { teamId: points } } for finished weeks; tx: the transaction log;
@@ -53,9 +83,10 @@
       const last = k.lastRound != null ? k.lastRound : k.round, fee = MO.keeperFee(s, last, k.kept);
       r.keeper += fee; r.keepers.push({ id: k.player, round: MO.keeperRound(s, last, k.kept), fee });
     });
-    MO.moveFees(s, tx, opts).forEach((fee, t) => {
+    const moveFees = MO.moveFees(s, tx, opts);
+    moveFees.forEach((fee, t) => {
       const r = row[t.team]; if (!r) return;
-      if (t.type === 'trade') { r.trades++; r.tradeFees += fee; } else { r.moves++; r.moveFees += fee; }
+      if (t.type === 'trade') { r.trades++; r.tradeFees += fee; } else { r.moves += moveFees.delta.has(t) ? moveFees.delta.get(t) : 1; r.moveFees += fee; }
     });
     // Weekly high score: ties split it
     Object.keys(results || {}).forEach(w => {

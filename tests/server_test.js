@@ -464,6 +464,122 @@ check('Activity: 30 moves a page, newest first, a trade once with both sides', (
     assert.ok(p1.players[900] && p1.players[900].n);
   } finally { LH.league.state = real; }
 });
+// ---- The commissioner's edits: a finished week's scores, stats, and lineups, a team's transaction count, undoing a
+// move, and the waiver order. Each one shows in Activity with the commissioner's note.
+let FW = 0;
+check('commissioner edits: a finished week’s team score (and back to its players’ points), with the note in Activity', () => {
+  const league = LH.league.load(), cur = LH.league.clock(league, Date.now()).current; FW = cur - 1;
+  // (this league began this week, so last week is locked in the way the weekly rollover does it: this week's rosters as its lineups)
+  LH.store.locked(() => { const lg = LH.league.load(), st = LH.league.state(), sd = LH.league.seasonDoc(); LH.league.finalize(lg, st, sd, LH.league.clock(lg, Date.now()), FW, true); LH.store.put('season', sd); });
+  const before = U.num(LH.league.seasonDoc().results[FW].t1), pf = () => U.num(call('boot', {}).standings.filter(r => r.id === 't1')[0].pf), pf0 = pf();
+  assert.match(tryCall('fixScore', { t: M2, team: 't1', week: FW, score: 150 }).error, /Only the commissioner/);
+  assert.match(tryCall('fixScore', { t: T, team: 't1', week: cur + 2, score: 150 }).error, /been played/);
+  assert.match(tryCall('fixScore', { t: T, team: 't1', week: FW, score: 'lots' }).error, /Type a score/);
+  call('fixScore', { t: T, team: 't1', week: FW, score: 150.5, note: 'Scoring mistake' });
+  assert.strictEqual(LH.league.seasonDoc().results[FW].t1, 150.5);
+  const wk = call('week', { week: FW }); assert.strictEqual(wk.scores.t1.actual, 150.5); assert.ok(wk.scores.t1.manual);
+  const f1 = call('activity', { page: 1 }).tx.filter(t => t.type === 'fix' && t.fix.kind === 'score')[0];
+  assert.ok(f1, 'in Activity'); assert.strictEqual(f1.note, 'Scoring mistake'); assert.deepStrictEqual([f1.team, f1.fix.week, f1.fix.from, f1.fix.to], ['t1', FW, before, 150.5]);
+  if ((LH.league.seasonDoc().schedule[FW] || []).length) assert.ok(Math.abs(pf() - pf0 - (150.5 - before)) < 0.011, 'the standings’ points for follow');
+  call('fixScore', { t: T, team: 't1', week: FW, clear: true });
+  assert.strictEqual(LH.league.seasonDoc().results[FW].t1, before, 'back to its players’ points');
+  assert.match(tryCall('fixScore', { t: T, team: 't1', week: FW, clear: true }).error, /already comes from its players/);
+});
+check('commissioner edits: a player’s points, then their stats; their team’s score follows, and back to ESPN’s', () => {
+  const s = LH.league.load().settings, wk = call('week', { week: FW });
+  const p = wk.scores.t3.starters.filter(x => x && x.id && x.sa && x.a > 0 && LH.scoring.breakdown(x.sa, s.scoring).some(r => x.sa[r[0]] != null && !r[3]))[0];
+  assert.ok(p, 'a starter who scored');
+  const team0 = U.num(LH.league.seasonDoc().results[FW].t3), pts = U.round(p.a + 10, 2);
+  call('fixStats', { t: T, week: FW, player: p.id, pts, note: 'Stat correction' });
+  assert.ok(Math.abs(U.num(LH.league.seasonDoc().results[FW].t3) - (team0 + 10)) < 0.011, 'the team’s score is 10 more');
+  const p1 = call('week', { week: FW }).scores.t3.starters.filter(x => x.id === p.id)[0]; assert.strictEqual(p1.a, pts); assert.strictEqual(p1.fx, 'pts');
+  // the stats instead: one that scored, doubled (the points go by the stats again)
+  const r = LH.scoring.breakdown(p.sa, s.scoring).filter(x => p.sa[x[0]] != null && !x[3])[0], stats = Object.assign({}, p.sa, { [r[0]]: p.sa[r[0]] * 2 });
+  const want = LH.scoring.points(stats, s.scoring);
+  call('fixStats', { t: T, week: FW, player: p.id, stats, pts: '' });
+  const p2 = call('week', { week: FW }).scores.t3.starters.filter(x => x.id === p.id)[0]; assert.strictEqual(p2.a, want); assert.strictEqual(p2.fx, 'stats');
+  assert.ok(Math.abs(U.num(LH.league.seasonDoc().results[FW].t3) - (team0 + want - p.a)) < 0.011);
+  const f = call('activity', { team: 't3' }).tx.filter(t => t.type === 'fix' && t.fix.kind === 'stats');
+  assert.strictEqual(f.length, 2); assert.ok(f.some(t => t.note === 'Stat correction')); assert.ok(f[0].fix.changes.some(c => c[0] === Number(r[0])), 'the stat that changed');
+  call('fixStats', { t: T, week: FW, player: p.id, clear: true });
+  assert.strictEqual(call('week', { week: FW }).scores.t3.starters.filter(x => x.id === p.id)[0].a, p.a);
+  assert.ok(Math.abs(U.num(LH.league.seasonDoc().results[FW].t3) - team0) < 0.011, 'back where it was');
+  // (a player nobody had that week counts for no team)
+  const lineups = LH.league.seasonDoc().lineups[FW], had = {}; Object.keys(lineups).forEach(t => lineups[t].forEach(e => { had[e.id] = 1; }));
+  const nobody = call('players', { t: T, show: 'all' }).players.filter(x => !had[x.id])[0];
+  assert.match(tryCall('fixStats', { t: T, week: FW, player: nobody.id, pts: 5 }).error, /so their points don.t count/);
+  assert.match(tryCall('fixStats', { t: T, week: FW, player: p.id, pts: 'many' }).error, /Type their points/);
+});
+check('commissioner edits: a finished week’s lineup (that week’s score changes; this week’s lineup doesn’t)', () => {
+  const bb = LH.league.load().settings.lineup.bestBall; call('settings', { t: T, changes: { 'lineup.bestBall': 'off' } });
+  try {
+    const s = LH.league.load().settings, wk = call('week', { week: FW }), sc = wk.scores.t4, info = (id) => LH.data.universe(s.league.season).p[id] || [];
+    const lw = LH.league.seasonDoc().lineups[FW].t4.map(e => ({ id: e.id, slot: e.slot }));
+    const bn = lw.filter(e => e.slot === 'BN' && lw.some(x => LH.lineup.isStarter(x.slot) && x.slot !== 'FLEX' && info(x.id)[1] === info(e.id)[1]))[0];
+    assert.ok(bn, 'a bench player with a starter at their position');
+    const starter = lw.filter(x => LH.lineup.isStarter(x.slot) && x.slot !== 'FLEX' && info(x.id)[1] === info(bn.id)[1])[0];
+    const ptsOf = (id) => U.num((sc.starters.concat(sc.bench).filter(x => x && x.id === id)[0] || {}).a);
+    const now0 = JSON.stringify(LH.league.state().rosters.t4), team0 = U.num(LH.league.seasonDoc().results[FW].t4);
+    const plan = lw.map(e => ({ id: e.id, slot: e.id === bn.id ? starter.slot : e.id === starter.id ? 'BN' : e.slot }));
+    call('commishLineup', { t: T, team: 't4', week: FW, roster: plan, note: 'Lineup didn’t save' });
+    assert.ok(Math.abs(U.num(LH.league.seasonDoc().results[FW].t4) - (team0 + ptsOf(bn.id) - ptsOf(starter.id))) < 0.011, 'the week’s score changes');
+    assert.strictEqual(JSON.stringify(LH.league.state().rosters.t4), now0, 'this week’s lineup is as it was');
+    const f = call('activity', { team: 't4' }).tx.filter(t => t.type === 'fix' && t.fix.kind === 'lineup')[0];
+    assert.ok(f); assert.strictEqual(f.note, 'Lineup didn’t save'); assert.ok(f.fix.moves.some(m => m[0] === bn.id && m[2] === starter.slot));
+    assert.match(tryCall('commishLineup', { t: T, team: 't4', week: FW, roster: plan }).error, /Nothing changed/);
+  } finally { call('settings', { t: T, changes: { 'lineup.bestBall': bb } }); }
+});
+check('commissioner edits: a team’s transaction count (the moves stay in Activity), undoing a pickup and a trade, the waiver order', () => {
+  const c0 = call('txCounts', { t: T }).counts.t2, n0 = c0.moves + c0.trades, moves0 = call('activity', { team: 't2' }).tx.length;
+  assert.match(tryCall('txCount', { t: T, team: 't2', count: 'x' }).error, /whole number/);
+  assert.match(tryCall('txCount', { t: T, team: 't2', count: n0 }).error, /already their count/);
+  if (c0.trades) assert.match(tryCall('txCount', { t: T, team: 't2', count: c0.trades - 1 }).error, /can.t be less/);
+  call('txCount', { t: T, team: 't2', count: n0 + 2, note: 'Two moves made on paper' });
+  const c1 = call('txCounts', { t: T }).counts.t2; assert.strictEqual(c1.moves + c1.trades, n0 + 2);
+  const a = call('activity', { team: 't2' }).tx; assert.strictEqual(a.length, moves0 + 1, 'the moves stay; the change is added');
+  assert.deepStrictEqual([a[0].fix.kind, a[0].fix.from, a[0].fix.to, a[0].note], ['count', n0, n0 + 2, 'Two moves made on paper']);
+  const b = call('boot', {}); if (b.money) assert.strictEqual(b.money.teams.filter(r => r.team === 't2')[0].moves + b.money.teams.filter(r => r.team === 't2')[0].trades, n0 + 2);
+  // undo t2's pickup: off the count, and the players go back
+  const pick = LH.league.state().tx.filter(t => t.type === 'add' && t.team === 't2' && !t.undone).pop();
+  if (pick) {
+    const r = tryCall('undo', { t: T, id: pick.id, note: 'Wrong player' });
+    assert.ok(r.ok || /picked up since|isn.t on/.test(r.error), r.error);
+    if (r.ok) {
+      assert.strictEqual(LH.moves.owner(LH.league.state(), pick.adds[0]), '');
+      assert.strictEqual(call('txCounts', { t: T }).counts.t2.moves, c1.moves - 1, 'off the count');
+      const u = call('activity', { team: 't2' }).tx.filter(t => t.id === pick.id)[0]; assert.ok(u && u.undone && !u.keep && u.undoNote === 'Wrong player', 'still in Activity, marked undone');
+    }
+  }
+  // undo the trade, keeping it in both teams' counts
+  const tr = LH.league.state().tx.filter(t => t.type === 'trade' && !t.undone)[0];
+  if (tr) {
+    const before = call('txCounts', { t: T }).counts, r2 = tryCall('undo', { t: T, id: tr.id, keep: true });
+    assert.ok(r2.ok || /picked up since|isn.t on/.test(r2.error), r2.error);
+    if (r2.ok) {
+      assert.ok(LH.league.state().tx.filter(t => t.tradeId === tr.tradeId && t.type === 'trade').every(t => t.undone && t.keepCount));
+      assert.strictEqual(call('txCounts', { t: T }).counts[tr.team].trades, before[tr.team].trades, 'still counted');
+      const pg = call('activity', { page: 1 }); assert.strictEqual(pg.tx.filter(t => t.type === 'undo' && t.tradeId === tr.tradeId).length, 2, 'both sides of undoing it');
+    }
+  }
+  // a pickup the commissioner makes for a team counts toward its transactions only if the box is checked
+  const before = call('txCounts', { t: T }).counts.t2.moves, fa = call('players', { t: T, pos: 'WR' }).players.filter(x => x.status === 'free');
+  call('commishMove', { t: T, team: 't2', adds: [fa[0].id], drops: [], count: true, note: 'Made for them by text' });
+  assert.strictEqual(call('txCounts', { t: T }).counts.t2.moves, before + 1, 'counted');
+  call('commishMove', { t: T, team: 't2', adds: [fa[1].id], drops: [] });
+  assert.strictEqual(call('txCounts', { t: T }).counts.t2.moves, before + 1, 'not counted');
+  const cms = call('activity', { team: 't2' }).tx.filter(t => t.type === 'commish');
+  assert.ok(cms.some(t => t.counted === true && t.note === 'Made for them by text') && cms.some(t => t.counted === false), 'Activity says which one counts');
+  // a league whose moves come from ESPN undoes them there
+  LH.store.locked(() => { const lg = LH.league.load(); lg.settings.data.mirror = true; LH.store.put('league', lg); });
+  try { assert.match(tryCall('undo', { t: T, id: 'x' }).error, /come from ESPN/); }
+  finally { LH.store.locked(() => { const lg = LH.league.load(); lg.settings.data.mirror = false; LH.store.put('league', lg); }); }
+  // the waiver order
+  const order = LH.league.state().order.slice().reverse();
+  assert.match(tryCall('waiverOrder', { t: T, order: order.slice(1) }).error, /every team once/);
+  call('waiverOrder', { t: T, order, note: 'Fixed after the waiver mix-up' });
+  assert.deepStrictEqual(LH.league.state().order, order);
+  assert.ok(call('activity', { page: 1 }).tx.some(t => t.type === 'fix' && t.fix.kind === 'order' && t.note === 'Fixed after the waiver mix-up'));
+});
 check('public page: anyone can see this season’s keepers (just the list), and the page stays shut when the public page is off', () => {
   const k = call('keepers', {});
   assert.ok(k.visitor && Array.isArray(k.current) && !Object.keys(k.mine).length && !Object.keys(k.picks).length);

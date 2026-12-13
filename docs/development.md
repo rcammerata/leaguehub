@@ -56,7 +56,8 @@ Commit the rebuilt `dist/` with your change. Every league's Google side picks it
 
 `node tools/live-demos.js <folder> leaguehub` makes demos where everything works: the app with its Google-side code
 running inside the page, a made-up league at different times of year (mid-season, the playoffs, season over, the
-preseason, draft day, and a league that plays on ESPN, mid-season, in the playoffs, and after its last game), and a
+offseason, the preseason, draft day, and a league that plays on ESPN, mid-season, in the playoffs, after its last game,
+and in the offseason), and a
 bar at the top to switch between the commissioner, a manager, and someone not signed in (`?as=commish`, `manager`, or
 `visitor` on a demo's address opens it as that person). ESPN's answers are recorded when a demo is made, so a demo needs nothing else
 and saves nothing (reloading it starts it over). `node tests/live_test.js <folder>` clicks through every demo the

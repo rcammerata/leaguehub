@@ -11,7 +11,7 @@ Want to look around first? Open the **[demo](https://rcammerata.github.io/league
 1. Open **[sheets.new](https://sheets.new)** (it makes a new Google Sheet). Click **Untitled spreadsheet** at the top left and type your league's name.
 2. Click **Extensions**, then **Apps Script**. A new tab opens with a file called `Code.gs`.
 3. Delete everything in `Code.gs`.
-4. Open **[Loader.gs](../dist/Loader.gs)**, click the **Copy raw file** button (two overlapping squares, top right of the file), and paste it into `Code.gs`.
+4. On **[the website](https://rcammerata.github.io/leaguehub/#setup)**, click **Copy Loader.gs**, and paste it into `Code.gs`. (Or open **[Loader.gs](../dist/Loader.gs)**, click the **Copy raw file** button, two overlapping squares at the top right of the file, and paste that.)
 5. Click **Save** (the disk icon).
 
 ## 2. Publish It as a Web App

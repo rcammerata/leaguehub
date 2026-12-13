@@ -5,69 +5,476 @@
 <meta name="viewport" content="width=device-width,initial-scale=1">
 <title>League Hub</title>
 <meta name="robots" content="noindex">
-<meta name="description" content="Run your fantasy football league for free from your own Google account, or add it to your ESPN league.">
+<meta name="description" content="Run your whole fantasy football league from a Google Sheet, or add it to your ESPN league. Free, in your own Google account, with nothing to host.">
 <meta property="og:title" content="League Hub">
-<meta property="og:description" content="Run your fantasy football league, or add it to your ESPN league. Free, in your own Google account.">
+<meta property="og:description" content="Run your whole fantasy football league from a Google Sheet, or add it to your ESPN league. Free, with nothing to host.">
 <meta property="og:image" content="https://rcammerata.github.io/leaguehub/images/social-preview.png">
+<meta name="theme-color" content="#0b1220">
 <link rel="icon" href="images/logo.svg" type="image/svg+xml">
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
 <link href="https://fonts.googleapis.com/css2?family=Archivo:wdth,wght@62..125,400..900&display=swap" rel="stylesheet">
 <style>
-:root{--bg:#161c23;--panel:#1e262f;--line:#33404c;--text:#eef2f5;--muted:#9dabb8;--blue:#2f81f7;--blue-text:#7db1f0;color-scheme:dark}
-@media (prefers-color-scheme: light){:root{--bg:#eef1f4;--panel:#fff;--line:#d7dde3;--text:#141a21;--muted:#56636f;--blue-text:#1f5fbf;color-scheme:light}}
+:root{
+  --bg:#0b1220;--panel:#141f33;--panel2:#1a2740;--line:#263450;--text:#edf2fa;--muted:#a1b0c7;--faint:#76869f;
+  --gold:#ffc53d;--gold-ink:#1b1400;--gold-text:#ffd36e;--link:#8cc0ff;
+  --turf1:#0f2a1f;--turf2:#0b1e17;--chalk:rgba(255,255,255,.07);--chalk2:rgba(255,255,255,.16);
+  --code:#0a111d;--shadow:0 24px 60px rgba(0,0,0,.45);color-scheme:dark
+}
+@media (prefers-color-scheme: light){
+  :root{--bg:#f3f5f9;--panel:#fff;--panel2:#f2f5fa;--line:#d6dee9;--text:#0e1726;--muted:#4f5f78;--faint:#6d7a8f;
+    --gold:#f4b11a;--gold-text:#8a5a00;--link:#1559b0;
+    --turf1:#1f5a3c;--turf2:#17462f;--chalk:rgba(255,255,255,.12);--chalk2:rgba(255,255,255,.28);
+    --shadow:0 22px 50px rgba(15,23,38,.22);color-scheme:light}
+}
 *{box-sizing:border-box}
-body{margin:0;background:var(--bg);color:var(--text);font:16px/1.5 Archivo,"Helvetica Neue",Arial,sans-serif}
-main{max-width:1040px;margin:0 auto;padding:40px 16px 56px}
-.brand{display:flex;align-items:center;gap:16px}
-.brand img{width:64px;height:64px}
-h1{font-stretch:75%;font-weight:900;font-size:56px;line-height:1;margin:0}
-.lede{font-size:20px;color:var(--muted);max-width:40ch;margin:18px 0 0}
-.btns{display:flex;flex-wrap:wrap;gap:10px;margin:26px 0 0}
-.btn{display:inline-block;padding:11px 20px;border-radius:999px;font-weight:700;text-decoration:none;border:1px solid var(--line);background:var(--panel);color:var(--text)}
-.btn.main{background:var(--blue);border-color:var(--blue);color:#fff}
-.shots{display:flex;gap:16px;overflow-x:auto;margin:36px 0 0;padding-bottom:6px}
-.shots img{width:240px;flex:none;border-radius:22px;border:1px solid var(--line)}
-h2{font-size:22px;font-weight:800;margin:40px 0 12px}
-.grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(230px,1fr));gap:12px}
-.card{background:var(--panel);border:1px solid var(--line);border-radius:14px;padding:14px 16px}
-.card b{display:block;margin-bottom:4px}
-.card span{color:var(--muted);font-size:15px}
-ol{padding-left:22px;max-width:70ch}
-li{margin:6px 0}
-a{color:var(--blue-text)}
-footer{color:var(--muted);font-size:14px;margin-top:44px}
-@media (min-width:760px){h1{font-size:72px}.brand img{width:80px;height:80px}}
+html{scroll-behavior:smooth;-webkit-text-size-adjust:100%;scroll-padding-top:72px}
+@media (prefers-reduced-motion: reduce){html{scroll-behavior:auto}*{transition:none!important}}
+body{margin:0;background:var(--bg);color:var(--text);font:17px/1.55 Archivo,"Helvetica Neue",Arial,sans-serif}
+a{color:var(--link)}
+img{max-width:100%}
+.wrap{max-width:1120px;margin:0 auto;padding:0 16px}
+:focus-visible{outline:3px solid var(--gold);outline-offset:3px;border-radius:6px}
+
+/* ---- the top bar */
+.bar{position:sticky;top:0;z-index:10;background:color-mix(in srgb,var(--bg) 84%,transparent);backdrop-filter:blur(12px);-webkit-backdrop-filter:blur(12px);border-bottom:1px solid var(--line)}
+.bar .wrap{display:flex;align-items:center;gap:14px;height:60px}
+.mark{display:flex;align-items:center;gap:10px;text-decoration:none;color:var(--text);font-weight:900;font-stretch:72%;font-size:24px}
+.mark img{width:32px;height:32px}
+.bar nav{margin-left:auto;display:flex;align-items:center;gap:4px}
+.bar nav a{color:var(--muted);text-decoration:none;font-weight:700;font-size:15px;padding:8px 10px;border-radius:8px;display:flex;align-items:center;gap:6px}
+.bar nav a:hover{color:var(--text);background:var(--panel)}
+.bar nav svg{width:18px;height:18px}
+@media (max-width:560px){.bar nav .hide-s{display:none}}
+
+/* ---- the field: yard lines, hash marks, and numbers */
+.field{position:relative;overflow:hidden;background:linear-gradient(180deg,var(--turf1),var(--turf2) 72%,var(--bg));border-bottom:1px solid var(--line)}
+.field:before{content:"";position:absolute;inset:0;pointer-events:none;background:
+  repeating-linear-gradient(90deg,transparent 0 calc(10% - 2px),var(--chalk) calc(10% - 2px) 10%),
+  repeating-linear-gradient(90deg,transparent 0 calc(2% - 1px),var(--chalk) calc(2% - 1px) 2%) 0 0/100% 14px no-repeat,
+  repeating-linear-gradient(90deg,transparent 0 calc(2% - 1px),var(--chalk) calc(2% - 1px) 2%) 0 100%/100% 14px no-repeat}
+.yards{position:absolute;left:0;right:0;bottom:46px;display:flex;justify-content:space-around;pointer-events:none;font-weight:900;font-stretch:62%;font-size:min(7vw,64px);line-height:1;color:var(--chalk2);opacity:.5}
+.hero{position:relative;display:grid;grid-template-columns:minmax(0,1.05fr) minmax(0,.95fr);gap:24px;align-items:center;padding:64px 16px 128px}
+.kicker{display:inline-flex;align-items:center;gap:10px;font-size:13px;font-weight:800;font-stretch:118%;letter-spacing:.16em;text-transform:uppercase;color:var(--gold-text)}
+.kicker:before{content:"";width:28px;height:3px;background:var(--gold);border-radius:2px}
+.hero .kicker{color:#ffd36e}
+h1{font-weight:900;font-stretch:66%;font-size:clamp(46px,7.4vw,92px);line-height:.95;margin:16px 0 0;color:#fff;text-wrap:balance}
+.lede{font-size:clamp(18px,2.1vw,21px);color:#d6e3dc;max-width:36ch;margin:22px 0 0}
+.btns{display:flex;flex-wrap:wrap;gap:10px;margin:28px 0 0}
+.btn{display:inline-flex;align-items:center;justify-content:center;gap:8px;min-height:48px;padding:12px 22px;border-radius:12px;font:800 16px/1.2 Archivo,sans-serif;text-decoration:none;border:1.5px solid var(--line);background:var(--panel);color:var(--text);cursor:pointer;transition:transform .12s ease}
+.btn:hover{transform:translateY(-1px)}
+.btn:disabled{opacity:.6;cursor:default;transform:none}
+.btn.gold{background:var(--gold);border-color:var(--gold);color:var(--gold-ink)}
+.btn.ghost{background:rgba(255,255,255,.08);border-color:rgba(255,255,255,.3);color:#fff}
+.aside{margin:18px 0 0;color:#c4d6cb;font-size:15.5px;max-width:44ch}
+.aside a{color:#fff}
+.phones{position:relative;height:560px}
+.phone{position:absolute;width:250px;border-radius:38px;padding:9px;background:#05080e;border:1px solid #2b3a52;box-shadow:var(--shadow)}
+.phone img{display:block;width:100%;height:auto;border-radius:30px;background:#0d1522}
+.phone.p1{left:2%;top:58px;transform:rotate(-7deg)}
+.phone.p2{left:50%;top:0;margin-left:-125px;z-index:2}
+.phone.p3{right:2%;top:58px;transform:rotate(7deg)}
+@media (max-width:900px){
+  .hero{grid-template-columns:1fr;padding:44px 16px 100px}
+  .phones{height:auto;display:flex;gap:14px;overflow-x:auto;scroll-snap-type:x mandatory;margin:8px -16px 0;padding:8px 16px 18px}
+  .phone{position:static;transform:none!important;flex:none;width:210px;margin:0!important;scroll-snap-align:center;border-radius:32px;padding:7px}
+  .phone img{border-radius:26px}
+}
+
+/* ---- the scoreboard */
+.board{position:relative;z-index:2;margin:-40px auto 0;display:grid;grid-template-columns:repeat(4,1fr);background:#070b12;border:1px solid #273349;border-radius:16px;box-shadow:var(--shadow);overflow:hidden}
+.board div{padding:16px 18px;border-left:1px solid #1d283b}
+.board div:first-child{border-left:0}
+.board b{display:block;font-weight:900;font-stretch:62%;font-size:40px;line-height:1;color:#ffd24d;text-shadow:0 0 18px rgba(255,197,61,.35);font-variant-numeric:tabular-nums}
+.board span{display:block;margin-top:6px;color:#aab8cc;font-size:14px;font-weight:700}
+@media (max-width:760px){.board{grid-template-columns:1fr 1fr}.board div:nth-child(3){border-left:0}.board div:nth-child(n+3){border-top:1px solid #1d283b}.board b{font-size:34px}}
+
+/* ---- sections */
+section.s{padding:84px 0 0}
+.sh{display:flex;flex-direction:column;gap:8px;margin:0 0 26px}
+h2{font-weight:900;font-stretch:68%;font-size:clamp(36px,5vw,58px);line-height:1;margin:0;text-wrap:balance}
+.sh p{margin:6px 0 0;color:var(--muted);font-size:18px;max-width:62ch}
+
+/* the screenshots */
+.gallery{display:flex;gap:18px;overflow-x:auto;scroll-snap-type:x proximity;padding:6px 16px 22px;margin:0 -16px}
+.gallery figure{margin:0;flex:none;width:220px;scroll-snap-align:start}
+.gallery .phone{position:static;width:100%;transform:none;border-radius:32px;padding:7px;box-shadow:0 14px 34px rgba(0,0,0,.35)}
+.gallery .phone img{border-radius:26px}
+.gallery figcaption{margin:12px 4px 0;font-size:15px;color:var(--muted)}
+.gallery figcaption b{display:block;color:var(--text);font-size:16px}
+
+/* what it does, grouped like a playbook */
+.plays{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:18px}
+@media (max-width:980px){.plays{grid-template-columns:repeat(2,minmax(0,1fr))}}
+@media (max-width:640px){.plays{grid-template-columns:1fr}}
+.play{background:var(--panel);border:1px solid var(--line);border-radius:18px;padding:20px 20px 8px}
+.play h3{margin:0 0 12px;font-size:13px;font-weight:800;font-stretch:118%;letter-spacing:.14em;text-transform:uppercase;color:var(--gold-text);display:flex;align-items:center;gap:10px}
+.play h3:after{content:"";flex:1;height:1px;background:var(--line)}
+.play dl{margin:0}
+.play dt{font-weight:800;font-size:17px;margin:0}
+.play dd{margin:2px 0 14px;color:var(--muted);font-size:15.5px;line-height:1.5}
+
+/* two ways */
+.tablewrap{overflow-x:auto;border-radius:18px;border:1px solid var(--line)}
+.ways{width:100%;min-width:560px;border-collapse:collapse;background:var(--panel);font-size:16px}
+.ways th,.ways td{padding:14px 16px;text-align:left;vertical-align:top;border-top:1px solid var(--line)}
+.ways thead th{border-top:0;background:var(--panel2);font-weight:900;font-stretch:72%;font-size:24px;line-height:1.1}
+.ways thead th small{display:block;font-stretch:100%;font-size:14px;font-weight:600;color:var(--muted);margin-top:4px}
+.ways tbody th{font-weight:700;color:var(--muted);width:34%}
+.ways td b{color:var(--text)}
+.note{margin:16px 0 0;color:var(--muted)}
+/* (on a phone each row stands on its own, with both answers under it) */
+@media (max-width:640px){
+  .ways{min-width:0}
+  .ways thead{display:none}
+  .ways tr{display:block;padding:12px 16px;border-top:1px solid var(--line)}
+  .ways tbody tr:first-child{border-top:0}
+  .ways th,.ways td{display:block;border:0;padding:0;width:auto}
+  .ways tbody th{color:var(--text);font-weight:800;margin:0 0 6px;width:auto}
+  .ways td{display:flex;gap:10px;font-size:15.5px;padding:2px 0}
+  .ways td:before{content:attr(data-l);flex:none;width:104px;color:var(--muted);font-weight:700}
+}
+
+/* setup: the steps */
+.need{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:14px;margin:0 0 34px}
+.need div{background:var(--panel);border:1px solid var(--line);border-radius:14px;padding:14px 16px;font-size:15.5px;color:var(--muted)}
+.need b{display:block;color:var(--text);font-size:16.5px}
+@media (max-width:760px){.need{grid-template-columns:1fr}}
+.steps{list-style:none;margin:0;padding:0;counter-reset:step}
+.step{position:relative;display:grid;grid-template-columns:86px minmax(0,1fr);gap:8px 22px;padding:0 0 34px}
+.step:before{counter-increment:step;content:counter(step);font-weight:900;font-stretch:62%;font-size:86px;line-height:.82;color:transparent;-webkit-text-stroke:2px var(--gold);text-align:center}
+.step:after{content:"";position:absolute;left:42px;top:84px;bottom:8px;width:2px;background:linear-gradient(var(--line),transparent)}
+.step:last-child:after{display:none}
+.step h3{margin:6px 0 8px;font-size:26px;font-weight:900;font-stretch:72%;line-height:1.1}
+.step ol{margin:0;padding-left:22px}
+.step li{margin:7px 0}
+.step li::marker{color:var(--faint);font-weight:700}
+@media (max-width:640px){.step{grid-template-columns:48px minmax(0,1fr);gap:4px 14px}.step:before{font-size:54px}.step:after{left:23px;top:56px}.step h3{font-size:23px;margin-top:2px}}
+.k{font:700 14px/1 Archivo,sans-serif;background:var(--panel2);border:1px solid var(--line);border-bottom-width:2px;border-radius:6px;padding:3px 7px;white-space:nowrap;color:var(--text)}
+code{font:14px/1.5 ui-monospace,SFMono-Regular,Menlo,Consolas,monospace;background:var(--panel2);border:1px solid var(--line);border-radius:6px;padding:1px 5px}
+.loader{margin:16px 0 6px;border:1px solid #22314c;border-radius:16px;overflow:hidden;background:var(--code)}
+.loader-top{display:flex;align-items:center;gap:10px;flex-wrap:wrap;padding:12px 14px;background:#111c2f;border-bottom:1px solid #22314c}
+.loader-top .fn{font:700 15px/1.2 ui-monospace,SFMono-Regular,Menlo,Consolas,monospace;color:#e8eef8}
+.loader-top .sz{color:#8b9ab3;font-size:14px}
+.loader-top .acts{margin-left:auto;display:flex;flex-wrap:wrap;gap:8px}
+.loader-top .btn{min-height:40px;padding:8px 14px;font-size:15px}
+.loader-top .btn:not(.gold){background:#16233a;border-color:#2c3d5c;color:#e8eef8}
+.loader pre{margin:0;padding:14px 16px;max-height:250px;overflow:hidden;position:relative;font:13px/1.6 ui-monospace,SFMono-Regular,Menlo,Consolas,monospace;color:#c9d6ea;white-space:pre-wrap;overflow-wrap:anywhere}
+.loader pre:after{content:"";position:absolute;left:0;right:0;bottom:0;height:90px;background:linear-gradient(transparent,var(--code))}
+.loader pre .c{color:#7f93b0}
+.btn.copied{background:#3fbf7f;border-color:#3fbf7f;color:#062012}
+@media (max-width:560px){.loader-top .acts{margin-left:0;width:100%}.loader-top .acts .btn{flex:1 1 auto}}
+.tip{margin:14px 0 0;padding:14px 16px;border-radius:14px;background:var(--panel);border:1px solid var(--line);border-left:4px solid var(--gold);font-size:15.5px}
+.tip b:first-child{display:block;margin-bottom:2px}
+details.more{margin:18px 0 0;background:var(--panel);border:1px solid var(--line);border-radius:16px;padding:0 18px}
+details.more summary{cursor:pointer;list-style:none;padding:16px 0;font-weight:800;font-size:17px;display:flex;align-items:center;gap:10px}
+details.more summary::-webkit-details-marker{display:none}
+details.more summary:before{content:"+";display:grid;place-items:center;width:24px;height:24px;border-radius:7px;background:var(--panel2);border:1px solid var(--line);font-weight:900;flex:none}
+details.more[open] summary:before{content:"−"}
+details.more table{width:100%;border-collapse:collapse;margin:0 0 16px;font-size:15.5px}
+details.more td{padding:10px 8px;border-top:1px solid var(--line);vertical-align:top}
+details.more td:first-child{width:36%;font-weight:700}
+details.more p{margin:0 0 16px;color:var(--muted)}
+
+/* privacy, good to know, guides */
+.two{display:grid;grid-template-columns:1fr 1fr;gap:18px}
+@media (max-width:760px){.two{grid-template-columns:1fr}}
+.panel{background:var(--panel);border:1px solid var(--line);border-radius:18px;padding:20px 22px}
+.panel h3{margin:0 0 10px;font-size:26px;font-weight:900;font-stretch:72%}
+.panel ul{margin:0;padding-left:20px}
+.panel li{margin:9px 0;color:var(--muted);font-size:15.5px}
+.panel li b{color:var(--text)}
+.guides{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:12px}
+@media (max-width:900px){.guides{grid-template-columns:repeat(2,minmax(0,1fr))}}
+@media (max-width:560px){.guides{grid-template-columns:1fr}}
+.guides a{display:block;text-decoration:none;color:var(--text);background:var(--panel);border:1px solid var(--line);border-radius:14px;padding:14px 16px;transition:border-color .12s ease,transform .12s ease}
+.guides a:hover{border-color:var(--gold);transform:translateY(-1px)}
+.guides b{display:block;font-size:17px}
+.guides span{color:var(--muted);font-size:15px}
+
+/* the end zone */
+.endzone{margin:90px 0 0;background:linear-gradient(135deg,#ffc53d,#ffae1f);color:#1b1400;position:relative;overflow:hidden}
+.endzone:before{content:"LEAGUE HUB";position:absolute;right:-10px;bottom:-26px;font-weight:900;font-stretch:62%;font-size:150px;line-height:1;color:rgba(27,20,0,.07);pointer-events:none;white-space:nowrap}
+.endzone .wrap{position:relative;padding:54px 16px;display:flex;flex-wrap:wrap;align-items:center;gap:18px 14px}
+.endzone h2{color:#1b1400;flex:1 1 360px}
+.endzone .btn{background:#1b1400;border-color:#1b1400;color:#fff}
+.endzone .btn.light{background:rgba(255,255,255,.55);border-color:rgba(27,20,0,.25);color:#1b1400}
+footer{padding:28px 0 46px;color:var(--faint);font-size:14.5px}
+footer .wrap{display:flex;flex-wrap:wrap;gap:8px 22px;align-items:center}
+footer a{color:var(--muted)}
+footer p{margin:0;flex:1 1 360px}
 </style>
 </head>
 <body>
-<main>
-  <div class="brand"><img src="images/logo.svg" alt=""><h1>League Hub</h1></div>
-  <p class="lede">Run your whole fantasy football league, or add it to your ESPN league. Free, in your own Google account, with nothing to host.</p>
-  <div class="btns"><a class="btn main" href="demo/">Try the Demo</a><a class="btn" href="https://github.com/rcammerata/leaguehub/blob/main/docs/setup.md">Set It Up</a><a class="btn" href="https://github.com/rcammerata/leaguehub">See the Code</a></div>
-  <div class="shots">
-    <img src="images/phone-week.png" alt="This Week: every matchup with live scores">
-    <img src="images/phone-matchup.png" alt="A matchup: both lineups side by side">
-    <img src="images/phone-team.png" alt="My Team: set your lineup">
-    <img src="images/phone-standings.png" alt="Standings">
+<header class="bar"><div class="wrap">
+  <a class="mark" href="#top"><img src="images/logo.svg" alt="">League Hub</a>
+  <nav aria-label="On this page">
+    <a class="hide-s" href="#features">Features</a>
+    <a class="hide-s" href="#setup">Set It Up</a>
+    <a href="demo/">Demo</a>
+    <a href="https://github.com/rcammerata/leaguehub" aria-label="League Hub on GitHub"><svg viewBox="0 0 16 16" fill="currentColor" aria-hidden="true"><path d="M8 0C3.58 0 0 3.58 0 8a8 8 0 0 0 5.47 7.59c.4.07.55-.17.55-.38v-1.33c-2.23.48-2.7-1.07-2.7-1.07-.36-.92-.89-1.17-.89-1.17-.73-.5.05-.49.05-.49.8.06 1.23.83 1.23.83.71 1.22 1.87.87 2.33.66.07-.52.28-.87.5-1.07-1.78-.2-3.65-.89-3.65-3.95 0-.87.31-1.59.82-2.15-.08-.2-.36-1.02.08-2.12 0 0 .67-.21 2.2.82a7.6 7.6 0 0 1 4 0c1.53-1.04 2.2-.82 2.2-.82.44 1.1.16 1.92.08 2.12.51.56.82 1.27.82 2.15 0 3.07-1.87 3.75-3.65 3.95.29.25.54.73.54 1.48v2.2c0 .21.15.46.55.38A8 8 0 0 0 16 8c0-4.42-3.58-8-8-8z"/></svg><span class="hide-s">GitHub</span></a>
+  </nav>
+</div></header>
+
+<main id="top">
+  <div class="field">
+    <div class="yards" aria-hidden="true"><span>10</span><span>20</span><span>30</span><span>40</span><span>50</span></div>
+    <div class="wrap hero">
+      <div>
+        <span class="kicker">Free, in your own Google account</span>
+        <h1>Run Your Whole Fantasy League from a Google Sheet</h1>
+        <p class="lede">The draft, lineups, waivers, trades, live scores, a message board, and league money, in an app your league opens on their phones. There’s no website to host and no code to write.</p>
+        <div class="btns">
+          <a class="btn gold" href="#setup">Set It Up</a>
+          <a class="btn ghost" href="demo/">Try the Demo</a>
+        </div>
+        <p class="aside">Playing on ESPN? Keep playing there and add League Hub alongside for live win chances, money, league history, and more. <a href="#ways">See the two ways to use it.</a></p>
+      </div>
+      <div class="phones">
+        <div class="phone p1"><img src="images/phone-team.png" alt="My Team: tap a spot to change the lineup" width="390" height="844"></div>
+        <div class="phone p2"><img src="images/phone-week.png" alt="This Week: every matchup with live scores and win chances" width="390" height="844"></div>
+        <div class="phone p3"><img src="images/phone-matchup.png" alt="A matchup: both lineups side by side" width="390" height="844"></div>
+      </div>
+    </div>
   </div>
-  <h2>What Your League Gets</h2>
-  <div class="grid">
-    <div class="card"><b>Live Scores</b><span>Every matchup with projected points that follow the game clock, and win chances.</span></div>
-    <div class="card"><b>Lineups, Waivers, and Trades</b><span>Tap a spot to change your lineup. Claims, bids, offers, and votes.</span></div>
-    <div class="card"><b>The Draft and Keepers</b><span>Snake or auction, live on everyone's phones or in person, with a TV board for the room.</span></div>
-    <div class="card"><b>Messages</b><span>A league message board with replies, and direct messages to any team.</span></div>
-    <div class="card"><b>History and Rules</b><span>Every champion and points race, and the rules with what every stat is worth.</span></div>
-    <div class="card"><b>Money</b><span>Dues, fees, weekly prizes, payouts, and who has paid.</span></div>
-  </div>
-  <h2>Set It Up in About 10 Minutes</h2>
-  <ol>
-    <li>Make a Google Sheet, open <b>Extensions</b>, then <b>Apps Script</b>, and paste one file.</li>
-    <li>Publish it as a web app. Its address is your league's app (and you get a short link to share).</li>
-    <li>Click <b>League</b>, then <b>Set up</b>, in the sheet, and invite your managers.</li>
-  </ol>
-  <p><a href="https://github.com/rcammerata/leaguehub/blob/main/docs/setup.md">Every step, with pictures of what you'll see</a></p>
-  <footer>League Hub isn't affiliated with, endorsed by, or connected to ESPN. ESPN is a trademark of ESPN, Inc.</footer>
+
+  <div class="wrap"><div class="board" role="list" aria-label="League Hub at a glance">
+    <div role="listitem"><b>$0</b><span>Free to run</span></div>
+    <div role="listitem"><b>10 Min</b><span>To set up, on a computer</span></div>
+    <div role="listitem"><b>80+</b><span>Settings for your rules</span></div>
+    <div role="listitem"><b>Any Phone</b><span>No app store needed</span></div>
+  </div></div>
+
+  <section class="s" id="look">
+    <div class="wrap">
+      <div class="sh"><span class="kicker">The App</span><h2>Everything Your League Opens on Game Day</h2><p>Light and dark mode, three text sizes, and plain words everywhere</p></div>
+      <div class="gallery">
+        <figure><div class="phone"><img src="images/phone-week.png" alt="" loading="lazy" width="390" height="844"></div><figcaption><b>This Week</b>Live scores, projections, and win chances</figcaption></figure>
+        <figure><div class="phone"><img src="images/phone-matchup.png" alt="" loading="lazy" width="390" height="844"></div><figcaption><b>Matchups</b>Both lineups side by side, with every stat line</figcaption></figure>
+        <figure><div class="phone"><img src="images/phone-team.png" alt="" loading="lazy" width="390" height="844"></div><figcaption><b>My Team</b>Tap a spot, then the player to put there</figcaption></figure>
+        <figure><div class="phone"><img src="images/phone-players.png" alt="" loading="lazy" width="390" height="844"></div><figcaption><b>Players</b>Free agents, waiver claims, and bids</figcaption></figure>
+        <figure><div class="phone"><img src="images/phone-standings.png" alt="" loading="lazy" width="390" height="844"></div><figcaption><b>Standings</b>Divisions, tiebreakers, and the Playoff Line</figcaption></figure>
+        <figure><div class="phone"><img src="images/phone-activity.png" alt="" loading="lazy" width="390" height="844"></div><figcaption><b>Activity</b>Every move, and every commissioner change</figcaption></figure>
+        <figure><div class="phone"><img src="images/phone-draft.png" alt="" loading="lazy" width="390" height="844"></div><figcaption><b>The Draft</b>Live on every phone, with a TV board</figcaption></figure>
+        <figure><div class="phone"><img src="images/phone-commish.png" alt="" loading="lazy" width="390" height="844"></div><figcaption><b>Commissioner Tools</b>Every rule, and a fix for anything</figcaption></figure>
+      </div>
+    </div>
+  </section>
+
+  <section class="s" id="features">
+    <div class="wrap">
+      <div class="sh"><span class="kicker">Features</span><h2>What Your League Gets</h2><p>Everything a league needs from the draft to the last game, plus the things ESPN doesn’t do</p></div>
+      <div class="plays">
+        <div class="play"><h3>Game Day</h3><dl>
+          <dt>This Week</dt><dd>Every matchup with live scores, projected points that follow the game clock, a win probability, and a Top Scores strip. Past Weeks shows any finished week the same way.</dd>
+          <dt>Matchups</dt><dd>Both lineups side by side with each player’s game, stat line, injury tag, points, and projection. Tap a player for their card, with an injury report and score details.</dd>
+          <dt>Activity</dt><dd>Every pickup, drop, and trade, and every change the commissioner makes, with the commissioner’s note.</dd>
+        </dl></div>
+        <div class="play"><h3>Your Team</h3><dl>
+          <dt>My Team</dt><dd>Tap a spot to change your lineup, set your best lineup in one tap, or let it set itself every week. Look back at a past week, or set a later week ahead.</dd>
+          <dt>Players</dt><dd>Search, filter by position, add free agents, and put in waiver claims, with a drop and a bid when needed, in the order you want them tried.</dd>
+          <dt>Trades</dt><dd>Offers and counteroffers by tapping players, commissioner approval or league votes, and a deadline if you want one.</dd>
+        </dl></div>
+        <div class="play"><h3>The Draft</h3><dl>
+          <dt>Live or in Person</dt><dd>Snake, same order every round, third-round reversal, or auction. A pick clock and queues on everyone’s phone, or the commissioner types picks in the room.</dd>
+          <dt>A TV Board</dt><dd>Every pick with the player’s picture, each team’s draft grade, and a pop-up for each new pick.</dd>
+          <dt>Keepers and the Preseason</dt><dd>Keepers picked from last season’s team with what each one costs, a Join the Draft button, and the draft order.</dd>
+        </dl></div>
+        <div class="play"><h3>The League</h3><dl>
+          <dt>Standings and Playoffs</dt><dd>Divisions, tiebreakers, byes, re-seeding, a third-place game, playoffs by division, and an optional game against the league median. Swipe through the bracket on a phone.</dd>
+          <dt>Messages</dt><dd>A league message board with replies, and direct messages to any team, with phone or email alerts for whoever wants them.</dd>
+          <dt>History and Rules</dt><dd>Every champion and points race, and the rules written from your settings, with what every stat is worth.</dd>
+        </dl></div>
+        <div class="play"><h3>The Money</h3><dl>
+          <dt>Dues and Prizes</dt><dd>Entry and keeper fees, pickup and trade fees, weekly high scores, and payouts for the champion and the points winner.</dd>
+          <dt>Who Has Paid</dt><dd>Record each payment, see who owes and who is owed, and list how your league pays, like Venmo or a check.</dd>
+          <dt>Only if You Want It</dt><dd>Leave it off and League Hub never mentions money.</dd>
+        </dl></div>
+        <div class="play"><h3>The Commissioner</h3><dl>
+          <dt>Your Rules</dt><dd>About 80 settings, from lineup spots and every scoring stat to waiver type, a free stand-in for a kicker or defense on a bye, and playoff weeks where the bench counts.</dd>
+          <dt>Fix Anything</dt><dd>Add or drop for any team, undo a move, or change a lineup, a score, a player’s stats, or a team’s transaction count, for any week. Each change shows in Activity with your note.</dd>
+          <dt>Logins That Run Themselves</dt><dd>Invite links, password reset codes by email, temporary passwords, and “Keep me signed in.”</dd>
+        </dl></div>
+      </div>
+    </div>
+  </section>
+
+  <section class="s" id="ways">
+    <div class="wrap">
+      <div class="sh"><span class="kicker">Two Ways</span><h2>Run It Here, or Keep Playing on ESPN</h2><p>Either way, one import brings your ESPN league in: settings, scoring, teams, schedule, rosters, results so far, the draft and keepers, and past seasons</p></div>
+      <div class="tablewrap"><table class="ways">
+        <thead><tr><th><span class="kicker" style="font-size:11px">Who Does What</span></th><th>Run Your League Here<small>League Hub is your league</small></th><th>Keep Playing on ESPN<small>League Hub is its home page</small></th></tr></thead>
+        <tbody>
+          <tr><th>Draft, lineups, pickups, waivers, trades</th><td data-l="Run It Here"><b>In League Hub</b></td><td data-l="On ESPN">On ESPN</td></tr>
+          <tr><th>Live scores, win chances, standings, playoffs</th><td data-l="Run It Here"><b>Yes</b></td><td data-l="On ESPN"><b>Yes</b></td></tr>
+          <tr><th>Money, history, keepers, your own rules</th><td data-l="Run It Here"><b>Yes</b></td><td data-l="On ESPN"><b>Yes</b></td></tr>
+          <tr><th>Message board</th><td data-l="Run It Here"><b>Yes</b></td><td data-l="On ESPN">On ESPN</td></tr>
+          <tr><th>Who signs in to League Hub</th><td data-l="Run It Here">Everyone, with invite links</td><td data-l="On ESPN">Only the commissioner: everyone else just opens the link</td></tr>
+          <tr><th>Who needs an ESPN account</th><td data-l="Run It Here">Nobody</td><td data-l="On ESPN">Everyone, as now</td></tr>
+        </tbody>
+      </table></div>
+      <p class="note">See <a href="https://github.com/rcammerata/leaguehub/blob/main/docs/espn.md">Leagues on ESPN</a> for bringing your league in, keeping play on ESPN, and private league codes.</p>
+    </div>
+  </section>
+
+  <section class="s" id="setup">
+    <div class="wrap">
+      <div class="sh"><span class="kicker">Set It Up</span><h2>Your League’s App in About 10 Minutes</h2><p>Every click, right here, with nothing to install</p></div>
+      <div class="need">
+        <div><b>A Google Account</b>A free Gmail account is fine. Only the commissioner needs one.</div>
+        <div><b>A Computer, Once</b>About 10 minutes to set up. After that, everything is done in the app, on a phone or a computer.</div>
+        <div><b>Nothing Else</b>A spreadsheet holds your league, and a small script inside it is the app. Want to look around first? <a href="demo/">Try the demo</a>.</div>
+      </div>
+      <ol class="steps">
+        <li class="step"><div>
+          <h3>Make the League’s Spreadsheet</h3>
+          <ol>
+            <li>Open <a href="https://sheets.new" target="_blank" rel="noopener"><b>sheets.new</b></a> (it makes a new Google Sheet). Click <b>Untitled spreadsheet</b> at the top left and type your league’s name.</li>
+            <li>Click <span class="k">Extensions</span>, then <span class="k">Apps Script</span>. A new tab opens with a file called <code>Code.gs</code>.</li>
+            <li>Delete everything in <code>Code.gs</code>. Then click <b>Copy Loader.gs</b> below and paste it in.</li>
+            <li>Click <b>Save</b> (the disk icon).</li>
+          </ol>
+          <div class="loader">
+            <div class="loader-top"><span class="fn">Loader.gs</span><span class="sz" id="ldSize">The one file you paste</span>
+              <span class="acts"><button class="btn gold" type="button" id="ldCopy" disabled>Copy Loader.gs</button><a class="btn" href="Loader.gs" download>Download</a><a class="btn" href="https://github.com/rcammerata/leaguehub/blob/main/dist/Loader.gs">View on GitHub</a></span></div>
+            <pre id="ldText" aria-label="The start of Loader.gs">Loading Loader.gs…</pre>
+          </div>
+          <p class="note" style="margin-top:8px;font-size:15px">It loads the rest of the app from GitHub and keeps it up to date by itself, so you never paste code again. Nothing in it needs editing.</p>
+        </div></li>
+        <li class="step"><div>
+          <h3>Publish It as a Web App</h3>
+          <ol>
+            <li>Click the blue <span class="k">Deploy</span> button (top right), then <b>New deployment</b>.</li>
+            <li>Click the gear next to <b>Select type</b>, then <b>Web app</b>.</li>
+            <li>Set <b>Execute as</b> to <b>Me</b> and <b>Who has access</b> to <b>Anyone</b>.</li>
+            <li>Click <b>Deploy</b>, then <b>Authorize access</b>, and pick your Google account.</li>
+            <li>Copy the <b>Web app</b> address (it ends in <code>/exec</code>). This is your league’s app. Click <b>Done</b>.</li>
+          </ol>
+          <div class="tip"><b>“Google hasn’t verified this app”</b>That’s normal for a script you add yourself. Click <b>Advanced</b>, then <b>Go to (your project) (unsafe)</b>, then <b>Allow</b>. What it can do is listed below, under What It Can Do in Your Google Account.</div>
+        </div></li>
+        <li class="step"><div>
+          <h3>Create the League</h3>
+          <ol>
+            <li>Go back to the spreadsheet’s tab and <b>reload the page</b>. After a few seconds a <span class="k">League</span> menu appears next to <b>Help</b>.</li>
+            <li>Click <span class="k">League</span>, then <span class="k">Set Up</span>. If Google asks for permission again, allow it. If it asks for the web app address, paste the one you copied.</li>
+            <li>Click <b>Create the league</b>, then fill in your league’s name and number of teams, where it plays (<b>right here, in this app</b>, or <b>on ESPN, with this app alongside</b>), and your name, a username, and a password.</li>
+            <li>Click <b>Create the league</b>. You’re the commissioner.</li>
+          </ol>
+          <div class="tip"><b>No League menu?</b>Google sometimes doesn’t show a new script’s menu until it has run once. In the Apps Script tab, pick <b>lhSetup</b> in the list next to <b>Debug</b>, click <b>Run</b>, and allow it if Google asks. When the log says <b>Done</b>, reload the spreadsheet and click <span class="k">League</span>, then <span class="k">Set Up</span>.</div>
+        </div></li>
+        <li class="step"><div>
+          <h3>Invite Your League</h3>
+          <ol>
+            <li>In the spreadsheet, <span class="k">League</span>, then <span class="k">Get the App Link</span> shows your league’s app, with a short link (like <code>tinyurl.com/abc123</code>) that’s easier to send.</li>
+            <li>In the app, tap <b>More</b>, then <b>Commissioner Tools</b>, then <b>Managers</b>, and send each manager their team’s <b>Invite Link</b> (they pick their own login), or tap <b>Make a Login</b> and give them the temporary password. Playing on ESPN? Skip this: only you sign in.</li>
+            <li>Everyone can put the app on their phone’s home screen: <b>More</b>, then <b>Put the App on Your Phone</b>.</li>
+          </ol>
+        </div></li>
+        <li class="step"><div>
+          <h3>Pick Your Rules</h3>
+          <ol>
+            <li><b>More</b>, then <b>Commissioner Tools</b>, then any section under <b>League Settings</b>: rosters and lineups, scoring, schedule and playoffs, waivers, trades, the draft and keepers, money, and notifications. Every change takes effect right away. See <a href="https://github.com/rcammerata/leaguehub/blob/main/docs/settings.md">every setting</a>.</li>
+            <li>Past seasons go in <b>More</b>, then <b>League History</b> (<b>Add a Season</b>). Each new season is added there by itself when it’s over.</li>
+          </ol>
+        </div></li>
+      </ol>
+      <details class="more"><summary>What It Can Do in Your Google Account</summary>
+        <table>
+          <tr><td>See and edit this spreadsheet</td><td>Your league is kept in hidden tabs. It can’t open anything else in your Google Drive.</td></tr>
+          <tr><td>Connect to an external service</td><td>To read NFL stats and schedules from ESPN, to get League Hub’s newest version from GitHub, to make a short link (TinyURL), and to send phone notifications (if people turn them on).</td></tr>
+          <tr><td>Send email as you</td><td>Password reset codes and the emails each person picks (weekly summary, trade offers, and so on). Google allows about 100 a day. You can turn emails off.</td></tr>
+          <tr><td>Run when you’re not around</td><td>Every 10 minutes it checks for waivers to process, trades to settle, lineups to set, and the new week.</td></tr>
+          <tr><td>Display content in prompts and sidebars</td><td>The small windows the League menu opens, with your league’s links.</td></tr>
+        </table>
+        <p>League Hub updates itself: about every 10 minutes it checks GitHub for a newer version, and a copy is kept in the spreadsheet in case GitHub is down. To update right away, click League, then Update Now.</p>
+      </details>
+      <details class="more"><summary>If Something Goes Wrong</summary>
+        <p><b>No League menu:</b> see No League Menu, in step 3. <b>“Publish this script as a web app first”:</b> do step 2, then use League, then Set Up again. For anything else, see <a href="https://github.com/rcammerata/leaguehub/blob/main/docs/troubleshooting.md">Troubleshooting</a>.</p>
+      </details>
+    </div>
+  </section>
+
+  <section class="s" id="privacy">
+    <div class="wrap two">
+      <div class="panel"><h3>Privacy</h3><ul>
+        <li><b>It runs in your Google account.</b> There’s no League Hub server, website, or account. Your league’s data stays in your Google Sheet.</li>
+        <li><b>Passwords are never stored</b>, only a salted fingerprint. ESPN codes stay in the script’s private storage and only ever go to ESPN.</li>
+        <li><b>Anyone with your league’s link</b> can see scores, standings, and rosters. Making changes needs a login, and messages are only for people signed in. Manager names can be shortened (“Jordan B.”) or hidden.</li>
+        <li><b>It can only open the spreadsheet it’s in</b>, and it never sees your ESPN password.</li>
+      </ul></div>
+      <div class="panel"><h3>Good to Know</h3><ul>
+        <li><b>NFL stats and schedules come from ESPN’s public data</b>, read the same way ESPN’s own website does. If ESPN changes something, League Hub may need an update, and it updates itself.</li>
+        <li><b>Google limits</b> what a free account’s scripts can do each day. League Hub stays far below those limits.</li>
+        <li><b>It’s open source</b> under the MIT license, so anyone can read every line on GitHub.</li>
+        <li><b>League Hub isn’t affiliated with ESPN</b>, and isn’t endorsed by or connected to it.</li>
+      </ul></div>
+    </div>
+  </section>
+
+  <section class="s" id="guides">
+    <div class="wrap">
+      <div class="sh"><span class="kicker">Guides</span><h2>Everything Else, in Detail</h2></div>
+      <div class="guides">
+        <a href="https://github.com/rcammerata/leaguehub/blob/main/docs/season.md"><b>A Season, Start to Finish</b><span>The draft, the season, the playoffs, and the next season</span></a>
+        <a href="https://github.com/rcammerata/leaguehub/blob/main/docs/settings.md"><b>Every Setting</b><span>Every rule and option the commissioner can change</span></a>
+        <a href="https://github.com/rcammerata/leaguehub/blob/main/docs/espn.md"><b>Leagues on ESPN</b><span>Bringing your league in, or keeping play on ESPN</span></a>
+        <a href="https://github.com/rcammerata/leaguehub/blob/main/docs/your-link.md"><b>Your League’s Link</b><span>The app’s address, a short link, and phones</span></a>
+        <a href="https://github.com/rcammerata/leaguehub/blob/main/docs/phones.md"><b>Phones and Notifications</b><span>The home-screen app, email, and phone alerts</span></a>
+        <a href="https://github.com/rcammerata/leaguehub/blob/main/docs/troubleshooting.md"><b>Troubleshooting</b><span>What to do when something doesn’t look right</span></a>
+        <a href="https://github.com/rcammerata/leaguehub/blob/main/docs/how-it-works.md"><b>How It Works</b><span>The parts, the 10-minute timer, and Google’s limits</span></a>
+        <a href="https://github.com/rcammerata/leaguehub/blob/main/docs/setup.md"><b>Setup, Written Out</b><span>The same steps as above, on one page</span></a>
+        <a href="https://github.com/rcammerata/leaguehub/blob/main/docs/development.md"><b>Development</b><span>The code, the tests, and the demo</span></a>
+      </div>
+    </div>
+  </section>
+
+  <div class="endzone"><div class="wrap">
+    <h2>Ready for Kickoff?</h2>
+    <a class="btn" href="#setup">Set It Up</a>
+    <a class="btn light" href="demo/">Try the Demo</a>
+  </div></div>
 </main>
+
+<footer><div class="wrap">
+  <p>League Hub isn’t affiliated with, endorsed by, or connected to ESPN. ESPN is a trademark of ESPN, Inc.</p>
+  <a href="https://github.com/rcammerata/leaguehub">GitHub</a>
+  <a href="https://github.com/rcammerata/leaguehub/blob/main/LICENSE">MIT License</a>
+</div></footer>
+
+<script>
+// Loader.gs: shown here and copied with one click (this site's copy, or straight from GitHub if that's missing)
+(function () {
+  var pre = document.getElementById('ldText'), btn = document.getElementById('ldCopy'), size = document.getElementById('ldSize'), text = '';
+  var show = function (t) {
+    text = t;
+    var lines = t.replace(/\s+$/, '').split('\n');
+    size.textContent = lines.length + ' lines, the one file you paste';
+    pre.textContent = '';
+    lines.slice(0, 16).forEach(function (l, i) {
+      var s = document.createElement('span');
+      if (/^\s*(\/\*\*?|\*|\/\/)/.test(l)) s.className = 'c';
+      s.textContent = l + (i < 15 ? '\n' : '');
+      pre.appendChild(s);
+    });
+    btn.disabled = false;
+  };
+  var fail = function () { pre.textContent = 'Loader.gs couldn’t be loaded here. Use View on GitHub, then the Copy raw file button (two squares, at the top right of the file).'; };
+  var get = function (url) { return fetch(url, { cache: 'no-cache' }).then(function (r) { if (!r.ok) throw new Error(String(r.status)); return r.text(); }).then(function (t) { if (!/LH_SOURCE/.test(t)) throw new Error('not Loader.gs'); return t; }); };
+  get('Loader.gs').catch(function () { return get('https://raw.githubusercontent.com/rcammerata/leaguehub/main/dist/Loader.gs'); }).then(show, fail);
+  var done = function (ok) {
+    btn.textContent = ok ? 'Copied! Now Paste It' : 'Couldn’t Copy: Try Download';
+    btn.classList.toggle('copied', !!ok);
+    setTimeout(function () { btn.textContent = 'Copy Loader.gs'; btn.classList.remove('copied'); }, 2600);
+  };
+  btn.addEventListener('click', function () {
+    if (!text) return;
+    var old = function () {
+      var t = document.createElement('textarea'); t.value = text; t.setAttribute('readonly', ''); t.style.position = 'fixed'; t.style.opacity = '0';
+      document.body.appendChild(t); t.select(); var ok = false; try { ok = document.execCommand('copy'); } catch (e) {} t.remove(); done(ok);
+    };
+    if (navigator.clipboard && navigator.clipboard.writeText) navigator.clipboard.writeText(text).then(function () { done(true); }, old); else old();
+  });
+})();
+</script>
 </body>
 </html>

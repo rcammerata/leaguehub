@@ -35,6 +35,7 @@ Logo, colors, and how names and scores show.
 | Keep showing last week until | After the week ends, This Week keeps showing the finished week for a while so everyone can see the results. | off |
 | Day | Choices: Sunday; Monday; Tuesday; Wednesday; Thursday; Friday; Saturday. | Tuesday |
 | Time |  | 5:00 PM |
+| Days before the Offseason | After the championship game, This Week says Season Over for this many days, then Offseason until the next season starts. Both show the season’s results. | 1 |
 
 ## Rosters & Lineups
 

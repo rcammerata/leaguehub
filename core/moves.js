@@ -61,9 +61,12 @@
     const count = U.groupBy(active, e => (ctx.info(e.id) || {}).pos);
     S.POSITIONS.forEach(p => { const lim = s.roster.limits[p]; if (lim && (count[p] || []).length > lim) fail('You can have at most ' + lim + ' ' + S.posLabel(s, p) + (lim === 1 ? '' : 's') + '.'); });
   };
+  // A team's pickups (this week, and the season): undone ones don't count unless the commissioner kept them in the
+  // count, and the commissioner's changes to the team's transaction count change the season's number
   M.addsCount = (st, team, week) => {
-    const mine = st.tx.filter(t => t.team === team && (t.type === 'add' || t.type === 'claim') && !t.undone);
-    return { week: mine.filter(t => t.week === week).length, season: mine.length };
+    const mine = st.tx.filter(t => t.team === team && ((t.type === 'add' || t.type === 'claim') && (!t.undone || t.keepCount) || LH.money.countedCommish(t)));
+    const fixed = U.sum(st.tx.filter(t => t.team === team && LH.money.isCountFix(t)), t => Math.round(U.num(t.fix.delta)));
+    return { week: mine.filter(t => t.week === week).length, season: Math.max(0, mine.length + fixed) };
   };
   const checkLimits = (st, s, team, ctx) => {
     const c = M.addsCount(st, team, ctx.week);
@@ -425,25 +428,39 @@
     return out.filter(t => t.status !== 'waiting' && t.status !== 'review');
   };
 
-  // ---- Commissioner moves: no waivers, limits or fees. Every one is logged with a note.
-  M.commishMove = (st, s, team, adds, drops, ctx, note) => {
+  // ---- Commissioner moves: no waivers or limits. Every one is logged with a note; one that adds a player counts toward
+  // the team's transactions (and fees) only if the commissioner says so (count)
+  M.commishMove = (st, s, team, adds, drops, ctx, note, count) => {
     (drops || []).forEach(p => { if (M.owner(st, p) !== team) fail(name(ctx, p) + ' isn’t on that team.'); });
     (adds || []).forEach(p => { const o = M.owner(st, p); if (o) st.rosters[o] = st.rosters[o].filter(e => Number(e.id) !== Number(p)); });
     (drops || []).forEach(p => { st.rosters[team] = st.rosters[team].filter(e => Number(e.id) !== Number(p)); delete st.waivers[p]; });
     (adds || []).forEach(p => take(st, team, p, 'commish', ctx));
-    return log(st, ctx, { type: 'commish', team, adds: (adds || []).map(Number), drops: (drops || []).map(Number), fee: 0, note: note || '' });
+    return log(st, ctx, { type: 'commish', team, adds: (adds || []).map(Number), drops: (drops || []).map(Number), fee: 0, note: note || '', counts: count && (adds || []).length ? true : undefined });
   };
-  // Undoes a pickup or claim if the players are still where the move left them
-  M.undo = (st, s, txId, ctx) => {
-    const t = st.tx.filter(x => x.id === txId)[0];
-    if (!t || t.undone) fail('That move can’t be undone.');
-    if (t.type === 'trade') fail('To undo a trade, make the reverse trade as the commissioner.');
-    t.adds.forEach(p => { if (M.owner(st, p) !== t.team) fail(name(ctx, p) + ' isn’t on that team anymore, so this can’t be undone.'); });
-    t.drops.forEach(p => { if (M.owner(st, p)) fail(name(ctx, p) + ' has been picked up since, so this can’t be undone.'); });
-    t.adds.forEach(p => { st.rosters[t.team] = st.rosters[t.team].filter(e => Number(e.id) !== Number(p)); });
-    t.drops.forEach(p => take(st, t.team, p, 'commish', ctx));
-    if (t.type === 'claim' && s.waivers.type === 'faab') st.faab[t.team] = U.round(U.num(st.faab[t.team]) + U.num(t.bid), 2);
-    t.undone = true; t.undoneAt = ctx.now;
-    return log(st, ctx, { type: 'undo', team: t.team, adds: t.drops, drops: t.adds, fee: 0, note: 'Undid a move from ' + U.when(t.at, { date: true }) });
+  // ---- Undo: a pickup, claim, drop, or trade goes back the way it was, if the players are still where it left them
+  // (a trade: both teams). opts.keep: it still counts toward the team's transactions (and fees); opts.note: the
+  // commissioner's reason, which everyone sees in Activity. The move stays in Activity, marked undone.
+  M.UNDOABLE = ['add', 'claim', 'drop', 'trade'];
+  M.undo = (st, s, txId, ctx, opts) => {
+    const o = opts || {}, t = st.tx.filter(x => x.id === txId)[0];
+    if (!t || t.undone || M.UNDOABLE.indexOf(t.type) < 0) fail('That move can’t be undone.');
+    // a trade is both teams' sides; anything else is one team's
+    const sides = t.type === 'trade' && t.tradeId ? st.tx.filter(x => x.type === 'trade' && x.tradeId === t.tradeId && !x.undone) : [t];
+    const got = {}; sides.forEach(x => (x.adds || []).forEach(p => { got[Number(p)] = x.team; }));
+    sides.forEach(x => {
+      (x.adds || []).forEach(p => { if (M.owner(st, p) !== x.team) fail(name(ctx, p) + ' isn’t on ' + (ctx.teamName ? ctx.teamName(x.team) : 'that team') + ' anymore, so this can’t be undone.'); });
+      // (a player the move let go comes back only if nobody has picked him up since)
+      (x.drops || []).forEach(p => { if (got[Number(p)] == null && M.owner(st, p)) fail(name(ctx, p) + ' has been picked up since, so this can’t be undone.'); });
+    });
+    const undoId = U.id('u'), out = [];
+    sides.forEach(x => (x.adds || []).forEach(p => { st.rosters[x.team] = st.rosters[x.team].filter(e => Number(e.id) !== Number(p)); }));
+    sides.forEach(x => (x.drops || []).forEach(p => take(st, x.team, p, 'commish', ctx)));
+    sides.forEach(x => {
+      if (x.type === 'claim' && s.waivers.type === 'faab') st.faab[x.team] = U.round(U.num(st.faab[x.team]) + U.num(x.bid), 2);
+      x.undone = true; x.undoneAt = ctx.now; x.keepCount = !!o.keep; x.undoId = undoId;
+      out.push(log(st, ctx, { type: 'undo', team: x.team, adds: x.drops || [], drops: x.adds || [], fee: 0, undid: x.id, undoId, keep: !!o.keep, tradeId: x.tradeId || undefined,
+        note: String(o.note || '').trim().slice(0, 300) }));
+    });
+    return out[0];
   };
 })(typeof globalThis !== 'undefined' ? globalThis : this);

@@ -64,7 +64,7 @@ const check = async (label, fn) => { try { await fn(); console.log('ok  ' + labe
   });
 
   const routes = ['#home', '#team', '#players', '#standings', '#standings/division', '#points', '#playoffs', '#more', '#trades', '#trades/new/t2', '#draft', '#draft/board', '#league', '#activity', '#money', '#settings', '#install', '#teamview/t2', '#history', '#rules', '#keepers', '#messages', '#messages/dm', '#messages/dm/t2', '#commish/season',
-    '#commish', ...LH.settings.SECTIONS.map(x => '#commish/' + x.id), '#commish/teams', '#commish/managers', '#commish/moves', '#commish/process', '#commish/games', '#commish/payments', '#commish/backup', '#commish/announce', '#commish/espn', '#commish/status'];
+    '#commish', ...LH.settings.SECTIONS.map(x => '#commish/' + x.id), '#commish/teams', '#commish/managers', '#commish/moves', '#commish/lineups', '#commish/scores', '#commish/process', '#commish/games', '#commish/payments', '#commish/backup', '#commish/announce', '#commish/espn', '#commish/status'];
   await page.reload(); await settle(page);
   await check('standings: every team has the same size row, and the Playoff Line is the line between two rows (it adds no space)', async () => {
     await visit(page, '#standings', '09-standings');

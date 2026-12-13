@@ -103,6 +103,8 @@
     if (team && !over && d.type !== 'auction') top += away
       ? '<div class="dnote away">You’re on autopick: your picks are made for you a few seconds into your turn. <button class="btn sm gold" data-act="dAway" data-v="0">I’m Back</button></div>'
       : '<label class="check dauto"><input type="checkbox" data-change="dAwayBox"><span>Autopick for me (if I have to leave)</span></label>';
+    // (someone not signed in watches: the picks and the board, nothing to pick)
+    if (!team && !commish && !over) top += '<p class="muted small" style="margin:10px 0 0">You’re watching. <a class="link" href="#login">Sign in</a> to pick for your team.</p>';
     top += '</div>';
     const ctl = commish && !over ? '<div class="card dctl"><div class="kind">Commissioner</div><div class="btns">' +
       (d.status === 'setup' || d.status === 'paused' ? '<button class="btn gold" data-act="dCtl" data-v="' + (d.status === 'setup' ? 'start' : 'resume') + '">' + (d.status === 'setup' ? 'Start the Draft' : 'Resume') + '</button>' : '') +
@@ -112,7 +114,7 @@
       '<button class="btn" data-act="dAwayPick">Autopick a Team</button>' +
       (d.status !== 'live' ? '<button class="btn" data-act="draftSetup">Change the Setup</button>' : '') +
       '<button class="btn" data-act="dTv">TV Board Link</button></div></div>' : '';
-    const seg = '<div class="segs"><div class="seg">' + (over ? [['picks', 'Picks'], ['board', 'Board']] : [['', 'Players'], ['queue', 'My Queue'], ['picks', 'Picks'], ['board', 'Board']]).map(t => '<button data-go="#draft' + (t[0] ? '/' + t[0] : '') + '" aria-pressed="' + ((tab || '') === t[0]) + '">' + t[1] + '</button>').join('') + '</div></div>';
+    const seg = '<div class="segs"><div class="seg">' + (over ? [['picks', 'Picks'], ['board', 'Board']] : [['', 'Players']].concat(team ? [['queue', 'My Queue']] : [], [['picks', 'Picks'], ['board', 'Board']])).map(t => '<button data-go="#draft' + (t[0] ? '/' + t[0] : '') + '" aria-pressed="' + ((tab || '') === t[0]) + '">' + t[1] + '</button>').join('') + '</div></div>';
     let body = '';
     if (!tab) {
       const f = st.dfilter || (st.dfilter = { q: '', pos: '' });

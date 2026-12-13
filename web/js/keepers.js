@@ -39,7 +39,7 @@
     // over, everyone's picks for next season come before this season's list)
     const nextTab = everyone ? ['next', 'Everyone’s ' + k.next + ' Keepers'] : null, seasonTab = ['season', k.season + ' Keepers'];
     const tabs = k.espn ? [seasonTab] : k.pre ? [my ? ['mine', k.next + ' Keeper'] : null, !k.hidden || !my ? seasonTab : null].filter(Boolean)
-      : [my ? ['mine', k.next + ' Keeper'] : null].concat(APP.seasonOver() ? [nextTab, seasonTab] : [seasonTab, nextTab]).filter(Boolean);
+      : [my ? ['mine', k.next + ' Keeper'] : null].concat(APP.seasonDone() ? [nextTab, seasonTab] : [seasonTab, nextTab]).filter(Boolean);
     let tab = tabArg || st.keepTab || (my && (k.open || k.pre) ? 'mine' : 'season');
     if (!tabs.some(x => x[0] === tab)) tab = tabs[0][0];
     st.keepTab = tab;

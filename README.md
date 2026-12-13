@@ -4,7 +4,7 @@
 
 Or keep playing on ESPN and add League Hub alongside for live win chances, money, history, and more.
 
-**[Try the Demo](https://rcammerata.github.io/leaguehub/demo/)** | **[Set It Up](docs/setup.md)** | [A Season, Start to Finish](docs/season.md) | [Every Setting](docs/settings.md) | [All Guides](#guides)
+**[The Website](https://rcammerata.github.io/leaguehub/)** | **[Try the Demo](https://rcammerata.github.io/leaguehub/demo/)** | **[Set It Up](https://rcammerata.github.io/leaguehub/#setup)** | [A Season, Start to Finish](docs/season.md) | [Every Setting](docs/settings.md) | [All Guides](#guides)
 
 <p>
   <img src="docs/images/phone-week.png" width="240" alt="This Week: every matchup with live scores, projected points, and win chances">
@@ -37,7 +37,8 @@ Either way, one import brings your ESPN league in: settings, scoring, teams, sch
 - **Keepers**: picked in the preseason from last season's team (or once the season is over), with what each player costs to keep (by the round they were drafted, or one set keeper round for everyone). Everyone's picks show once picking closes, and keeper fees go into Money.
 - **Messages**: a league-wide message board with replies, and direct messages to any team, with phone or email alerts for whoever wants them.
 - **Standings, Points, and Playoffs**: divisions, tiebreakers, byes, re-seeding, a third-place game, playoffs by division, and an optional extra game against the league median. The playoff bracket shows every round on a computer and one round at a time on a phone (swipe between them), and each game opens its matchup. Tap a team on Total Points for its score every week.
-- **Activity**: every pickup, drop, and trade, with a + for each player added and a − for each one dropped.
+- **Activity**: every pickup, drop, and trade, with a + for each player added and a − for each one dropped, and every change the commissioner makes, with the commissioner's note. Tap any of them for the details.
+- **Commissioner fixes**: add or drop for any team (counting toward its transactions or not), undo a move, or change a lineup, a team's score, a player's stats, or a team's transaction count, for any week played. Standings, Total Points, and Money follow. See [Fixing Things](docs/season.md#fixing-things).
 - **League History and League Rules**: champions and the points race for every season (add past seasons yourself), and the rules written from your settings, with what every stat is worth.
 - **Money** (optional): entry and keeper fees, pickup and trade fees, weekly prizes, payouts, and who has paid.
 - **Your rules**: about 80 settings, from lineup spots and every scoring stat to waiver type, bye-week drop protection or a free stand-in for a kicker or defense on a bye, and playoff weeks where the bench counts. [Every setting](docs/settings.md).
@@ -52,7 +53,7 @@ Either way, one import brings your ESPN league in: settings, scoring, teams, sch
 
 ## Set It Up
 
-Every click is in **[the setup guide](docs/setup.md)**. In short:
+Every click is on **[the website](https://rcammerata.github.io/leaguehub/#setup)**, with a button that copies Loader.gs for you (and in **[the setup guide](docs/setup.md)**). In short:
 
 1. Make a Google Sheet ([sheets.new](https://sheets.new)), open **Extensions**, then **Apps Script**, and paste [Loader.gs](dist/Loader.gs).
 2. **Deploy** it as a web app (Execute as: Me, Who has access: Anyone).

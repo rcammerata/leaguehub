@@ -52,6 +52,24 @@ picking. Everyone's keepers show once picking closes or the draft starts.
   are free and don't use up anyone's free pickups. To count every move after the draft instead, turn off **Moves
   before the season's first game are free** in League Settings, then Money.
 
+## Fixing Things
+
+Every change the commissioner makes shows in **Activity**, with the commissioner's note (tap an entry to see it), and
+standings, Total Points, the playoffs, and Money all follow it. **Commissioner Tools**, under **Edits**:
+
+- **Rosters & Transactions**: add or drop a player for any team. A pickup counts toward the team's transactions (and
+  fees) only if you check **Count it toward their transactions**. Undo a pickup, claim, drop, or trade: the players go
+  back where they were, and **Keep it in their transaction count** decides whether it still counts. Or change a team's
+  transaction count: the moves stay in Activity as they are, and the fees follow the new count.
+- **Lineups**: change any week's lineup. A finished week's score changes with it.
+- **Scores & Stats**: set a team's score for a week (or go back to its players' points), change a player's stats or
+  set their points for a week (every team that had them that week gets its new score), or score a finished week again
+  from the latest stats.
+- **Waivers & Trades**: process claims now, set the waiver order, and, in a league that bids, each team's budget.
+
+The commissioner can also undo a move from **Activity**: tap it, then **Undo This Move**. A league that plays on ESPN
+undoes moves and changes this week's lineups on ESPN; everything else here works the same.
+
 ## The Playoffs
 
 - This Week shows the round under the week number (Quarterfinals, Semifinals, and your league's own name for the
@@ -66,7 +84,9 @@ picking. Everyone's keepers show once picking closes or the draft starts.
 - Once the league's last game is over (even when the NFL plays another week), nobody adds, drops, or trades until
   next season's draft. Claims and trades still waiting don't go through.
 - **This Week becomes Season Over** (the tab and the page): the champion with the runner-up and third place, the top
-  three in total points, and buttons for the bracket, the final standings, and League History.
+  three in total points, and buttons for the bracket, the final standings, and League History. A day later it's the
+  **Offseason**, with the same results, until **Start the Next Season**. (To keep Season Over up longer, change **Days
+  before the Offseason** in League Settings, then Look & Branding.)
 - The season goes into **League History** by itself: the champion, the runner-up, third place, and the points race.
 - In a league with keepers, managers can pick next season's keeper now or wait for the preseason. On **Keepers**,
   everyone's picks for next season (once anyone can see them) come before this season's list.

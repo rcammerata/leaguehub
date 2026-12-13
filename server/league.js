@@ -60,7 +60,7 @@
       if (!r && !u) return null;
       return { n: (r && r.n) || (u && u[0]), pos: (r && r.pos) || (u && u[1]), tm: (r && r.tm) || (u && u[2]), inj: (r && r.inj) || '', j: (r && r.j) || '', out: r && (r.inj === 'O' || r.inj === 'IR' || r.inj === 'SSPD') };
     };
-    return { info, now: clk.now, week: wk, by: by || '',
+    return { info, now: clk.now, week: wk, by: by || '', teamName: (id) => (league.teams.filter(t => t.id === id)[0] || {}).name || 'that team',
       locked: (id) => { const p = info(id); return !!p && W.locked(s, clk.nfl, clk.cal, wk, p.tm, clk.now); },
       // why a locked player can't move: 'week' (lineups lock for the whole week), 'over' (his game is over), or 'started'
       lockWhy: (id) => { const p = info(id); if (!p) return ''; if (s.lineup.lock === 'week') return 'week'; const l = (D.live.cached || {})[p.tm]; return l && l.s === 'post' ? 'over' : 'started'; },
@@ -110,21 +110,31 @@
     G._rows[week] = { t: Date.now(), rows };
     return rows;
   };
-  // One player's numbers for a week, ready for the engine and the app
+  // The commissioner's changes to players' stats or points in a week (sd.fixStats[week][player] = { a: his stats,
+  // pts: his points, or null to go by the stats }), laid over the stats from ESPN (or Sleeper), which keep coming in
+  G.withFixes = (rows, sd, week) => {
+    const fx = ((sd && sd.fixStats) || {})[week];
+    if (!fx || !Object.keys(fx).length) return rows;
+    const out = Object.assign({}, rows);
+    Object.keys(fx).forEach(id => { const f = fx[id] || {}; out[id] = Object.assign({}, rows[id] || {}, f.a ? { a: f.a } : {}, { fx: f }); });
+    return out;
+  };
+  // One player's numbers for a week, ready for the engine and the app (fx: the commissioner changed them)
   G.row = (league, clk, week, id, rows) => {
     const s = league.settings, r = rows[id] || {}, uni = D.universe(s.league.season).p[id] || [];
     const tm = r.tm || uni[2] || '';
     const g = W.game(clk.nfl, week, tm), live = (D.live.cached || {})[tm];
     const left = week < clk.current ? 0 : W.gameLeft(Object.assign({}, clk.nfl, { live: D.live.cached }), week, tm, clk.now);
+    const fx = r.fx || null, pts = fx && fx.pts != null ? U.round(U.num(fx.pts), 2) : LH.scoring.points(r.a, s.scoring);
     return { id: Number(id), n: r.n || uni[0] || 'Player ' + id, pos: r.pos || uni[1] || '', tm, inj: r.inj || '', j: r.j || '',
-      a: LH.scoring.points(r.a, s.scoring), p: LH.scoring.points(r.p, s.scoring, true), r: left,
-      started: !!g && clk.now >= g.at, out: r.inj === 'O' || r.inj === 'IR' || r.inj === 'SSPD', bye: !g, sa: r.a || null, sp: r.p || null };
+      a: pts, p: LH.scoring.points(r.p, s.scoring, true), r: fx ? 0 : left, fx: fx ? (fx.pts != null ? 'pts' : 'stats') : undefined,
+      started: !!g && clk.now >= g.at || !!fx, out: r.inj === 'O' || r.inj === 'IR' || r.inj === 'SSPD', bye: !g, sa: r.a || null, sp: r.p || null };
   };
 
   // ---- Team scores for a week. Before the week rolls over the lineup is the live roster; after, the saved one.
   // (raw: the app's own numbers, without the scores the commissioner typed in Backup Mode)
   G.scores = (league, st, clk, week, sd, raw) => {
-    const s = league.settings, rows = G.rows(league, st, clk, week);
+    const s = league.settings, rows = raw ? G.rows(league, st, clk, week) : G.withFixes(G.rows(league, st, clk, week), sd, week);
     if (week === clk.current || week === clk.shown) D.live.cached = D.live(s.league.season, week, (clk.nfl.weeks || {})[week]);
     const lineups = (sd.lineups || {})[week];
     const out = {};

@@ -78,7 +78,10 @@ const server = http.createServer((req, res) => {
       const mgr = await moreItems(p), ask = feedback ? ['Questions, Problems, & Feature Requests'] : [];
       assert.deepStrictEqual(mgr, ['Past Weeks', 'Messages', 'Activity', 'Trades', 'Keepers', 'Money', 'Draft', 'League Rules', 'League History', 'My Settings', 'Put the App on Your Phone'].concat(ask));
       await as(p, 'visitor'); await visit(p, '#league');
-      assert.deepStrictEqual(await moreItems(p), ['Past Weeks', 'Activity', 'Keepers', 'League Rules', 'League History', 'Add the App to Your Phone']);
+      assert.deepStrictEqual(await moreItems(p), ['Past Weeks', 'Activity', 'Keepers', 'Draft', 'League Rules', 'League History', 'Add the App to Your Phone']);
+      // (the Draft page, to watch: no queue, and a way to sign in)
+      await visit(p, '#draft');
+      assert.ok(!(await p.$('#main [data-go="#draft/queue"]')), 'no My Queue for someone not signed in');
       await as(p, 'commish');
     });
     await check('season: a lineup change (tap a spot, then the player to put there)', async () => {
@@ -164,6 +167,95 @@ const server = http.createServer((req, res) => {
       await btn.click();
       await p.waitForFunction((want) => [].some.call(document.querySelectorAll('.toast'), t => new RegExp(want).test(t.textContent)), due ? 'processed' : 'No claims were due', { timeout: 10000 });
     });
+    // ---- The commissioner's edits, each one in Activity with the note
+    const toast = (re) => p.waitForFunction((src) => [].some.call(document.querySelectorAll('.toast'), t => new RegExp(src).test(t.textContent)), re.source, { timeout: 10000 });
+    const lastWeek = () => league(p, (LH) => { const lg = LH.league.load(); return LH.league.clock(lg, Date.now()).current - 1; });
+    const result = (w, team) => league(p, (LH, a) => LH.league.seasonDoc().results[a.w][a.team], { w, team });
+    const count = (team) => league(p, (LH, team) => { const lg = LH.league.load(), c = LH.money.txCounts(lg.settings, lg.teams, LH.league.state().tx, LH.league.moneyOpts(lg))[team]; return c.moves + c.trades; }, team);
+    await check('season: the commissioner changes a finished week’s score with a note; Activity shows it, and tapping it shows the note', async () => {
+      await as(p, 'commish');
+      const w = await lastWeek();
+      await visit(p, '#commish/scores');
+      await p.selectOption('#main select[data-change=csWeek]', String(w)); await p.waitForTimeout(300); await settle(p);
+      const team = await p.getAttribute('#main [data-act=csTeam]', 'data-team');
+      await p.click('#main [data-act=csTeam]');
+      await p.fill('#dlg [name=score]', '123.4'); await p.fill('#dlg [name=note]', 'Typed in from the stat sheet');
+      await p.click('#dlg button[type=submit]'); await toast(/Score saved/);
+      assert.strictEqual(await result(w, team), 123.4);
+      await visit(p, '#activity');
+      const first = await p.textContent('#main .acts .act');
+      assert.match(first, /Changed a Score/i); assert.match(first, /123\.4/); assert.match(first, /Typed in from the stat sheet/);
+      await p.click('#main .acts .act'); await p.waitForSelector('#dlg .act-note');
+      assert.match(await p.textContent('#dlg .act-note'), /Note from the commissioner\s*Typed in from the stat sheet/);
+      await shot(p, 'season-fix-note'); await p.click('#dlg .pc-x');
+    });
+    await check('season: the commissioner undoes a pickup from Activity, keeping it in the count; it stays there, marked Undone', async () => {
+      await visit(p, '#activity');
+      const i = await p.evaluate(() => (APP.state.actList || []).findIndex(t => (t.type === 'add' || t.type === 'claim') && !t.undone));
+      assert.ok(i > -1, 'a pickup to undo');
+      const t = await p.evaluate((i) => APP.state.actList[i], i), n0 = await count(t.team);
+      await p.click('#main .acts .act[data-i="' + i + '"]'); await p.click('#dlg [data-act=undoAsk]');
+      await p.check('#dlg [name=keep]'); await p.fill('#dlg [name=note]', 'Added the wrong player');
+      await p.click('#dlg button[type=submit]'); await toast(/Undone/); await settle(p);
+      const tx = await league(p, (LH, id) => LH.league.state().tx.filter(x => x.id === id)[0], t.id);
+      assert.ok(tx.undone && tx.keepCount, 'undone, still counting'); assert.strictEqual(await count(t.team), n0, 'the count stays');
+      assert.ok(await league(p, (LH, a) => !LH.league.state().rosters[a.team].some(e => e.id === a.p), { team: t.team, p: t.adds[0] }), 'the player is gone from the team');
+      // (the list comes again once the league has the change)
+      await p.waitForFunction(() => /Undid a Move/i.test((document.querySelector('#main .acts .act') || {}).textContent || ''), null, { timeout: 15000 });
+      assert.match(await p.textContent('#main .acts'), /Undone \(still counts\)/i);
+    });
+    await check('season: the commissioner changes a team’s transaction count; the moves stay, and Activity says so', async () => {
+      await visit(p, '#commish/moves');
+      await p.waitForSelector('#main [data-act=cCount]:not([disabled])', { timeout: 10000 });
+      const team = await p.$eval('#main select[data-change=cTeam]', x => x.value), n0 = await count(team);
+      await p.click('#main [data-act=cCount]');
+      await p.fill('#dlg [name=count]', String(n0 + 2)); await p.fill('#dlg [name=note]', 'Two moves made by text');
+      await p.click('#dlg button[type=submit]'); await toast(/Saved/);
+      assert.strictEqual(await count(team), n0 + 2);
+      await visit(p, '#activity');
+      assert.match(await p.textContent('#main .acts .act'), new RegExp('Transactions: ' + n0 + ' to ' + (n0 + 2)));
+    });
+    await check('season: the commissioner swaps a starter and a bench player in a finished week; its score and Activity follow', async () => {
+      const w = await lastWeek();
+      await visit(p, '#commish/lineups');
+      await p.selectOption('#main select[data-change=clWeek]', String(w)); await p.waitForTimeout(300); await settle(p);
+      const team = await p.$eval('#main select[data-change=cTeam]', x => x.value), before = await result(w, team);
+      // (a bench player into a starter's spot, one that fits them, and that starter to the bench)
+      const swap = await p.evaluate(() => {
+        const sels = [...document.querySelectorAll('#main select.cm-slot')];
+        for (const b of sels.filter(x => x.value === 'BN')) for (const o of [...b.options].map(y => y.value).filter(v => v !== 'BN' && v !== 'IR' && v !== 'FLEX')) {
+          const st = sels.filter(x => x !== b && x.value === o && [...x.options].some(y => y.value === 'BN'))[0];
+          if (st) { b.value = o; st.value = 'BN'; [b, st].forEach(x => x.dispatchEvent(new Event('change', { bubbles: true }))); return { bench: Number(b.name.slice(5)), starter: Number(st.name.slice(5)), slot: o, total: document.getElementById('clTotal').textContent }; }
+        }
+        return null;
+      });
+      assert.ok(swap, 'a bench player and a starter to swap');
+      await p.fill('#main form[data-form=cLineup] [name=note]', 'Their lineup didn’t save');
+      await p.click('#main form[data-form=cLineup] button[type=submit]'); await toast(/Lineup saved/);
+      const lw = await league(p, (LH, a) => LH.league.seasonDoc().lineups[a.w][a.team], { w, team });
+      assert.strictEqual(lw.filter(e => e.id === swap.bench)[0].slot, swap.slot); assert.strictEqual(lw.filter(e => e.id === swap.starter)[0].slot, 'BN');
+      const after = await result(w, team);
+      assert.ok(Math.abs(after - parseFloat(swap.total)) < 0.11, 'the score the page showed: ' + swap.total + ', saved: ' + after + ' (was ' + before + ')');
+      await visit(p, '#activity');
+      assert.match(await p.textContent('#main .acts .act'), /Changed a Lineup/i);
+    });
+    await check('season: the commissioner sets a player’s points for a finished week; their team’s score follows', async () => {
+      const w = await lastWeek();
+      await visit(p, '#commish/scores');
+      await p.selectOption('#main select[data-change=csWeek]', String(w)); await p.waitForTimeout(300); await settle(p);
+      const pl = await league(p, (LH, w) => { const sd = LH.league.seasonDoc(), t = Object.keys(sd.lineups[w])[2], e = sd.lineups[w][t].filter(x => LH.lineup.isStarter(x.slot))[0]; return { team: t, id: e.id, n: LH.data.universe(LH.league.load().settings.league.season).p[e.id][0] }; }, w);
+      await p.fill('#csQ', pl.n.slice(0, 5));
+      await p.waitForSelector('#csList [data-act=csPlayer][data-id="' + pl.id + '"]', { timeout: 10000 });
+      await p.click('#csList [data-act=csPlayer][data-id="' + pl.id + '"]');
+      const before = await result(w, pl.team), pts0 = parseFloat(await p.textContent('#csPts'));
+      await p.fill('#dlg [name=pts]', String(pts0 + 7)); await p.fill('#dlg [name=note]', 'Stat correction');
+      assert.strictEqual(parseFloat(await p.textContent('#csPts')), pts0 + 7, 'the points as they’re typed');
+      await p.click('#dlg button[type=submit]'); await toast(/Saved/);
+      assert.ok(Math.abs((await result(w, pl.team)) - before - 7) < 0.11, 'the team’s score is 7 more');
+      await visit(p, '#activity');
+      assert.match(await p.textContent('#main .acts .act'), /Changed a Player.s Stats/i);
+      await shot(p, 'season-fix-activity');
+    });
     await p.context().close();
   }
   if (demos.indexOf('playoffs') > -1) await check('playoffs: the round, the Playoff Bracket button, the bracket, and a matchup that goes back to it', async () => {
@@ -180,6 +272,14 @@ const server = http.createServer((req, res) => {
     await visit(p, '#team'); assert.ok(!(await p.$('#main [data-act="moveStart"]:not(.ro)')) || !(await p.$('#main .tgrid')), 'no lineup buttons');
     assert.ok(!/Tap a spot/.test(await p.textContent('#main')), 'no "Tap a spot"');
     await visit(p, '#players'); assert.ok(!(await p.$('[data-act=addStart]')), 'no Add buttons');
+    await p.context().close();
+  });
+  if (demos.indexOf('offseason') > -1) await check('offseason: Offseason in the header, with the champion and the Total Points winners still on This Week', async () => {
+    const p = await open('offseason');
+    assert.match(await p.textContent('#status b'), /Offseason/);
+    assert.strictEqual((await p.textContent('#main h1')).trim(), 'Offseason');
+    assert.ok(await p.$('#main .so-champ'), 'the champion card'); assert.match(await p.textContent('#main'), /Total Points/);
+    assert.match(await p.textContent('#main .ph'), /season starts in September/);
     await p.context().close();
   });
   if (demos.indexOf('preseason') > -1) await check('preseason: Preseason page, Join the Draft on, a keeper picked by the manager, last season’s team', async () => {

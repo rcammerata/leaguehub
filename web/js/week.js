@@ -123,11 +123,12 @@
     APP.onScreen(APP.tickerStart);
     return APP.section('Top Scores', all ? 'Sorted by score' : 'Sorted by projection') + '<div class="card ticker" id="ticker"><div class="tk-track">' + copy(false) + copy(true) + '</div></div>';
   };
-  // After the league's last game: this season's champion (with second and third), the top three in total points, and
-  // the way to the bracket, the final standings, and League History. Before a season starts: last season's champion.
+  // After the league's last game (Season Over, then the Offseason): this season's champion (with second and third), the
+  // top three in total points, and the way to the bracket, the final standings, and League History. Before a season
+  // starts: last season's champion.
   const offseason = () => {
     const b = APP.state.boot, s = APP.settings(), br = b.bracket, h = (b.history || [])[0], d = b.draft || {};
-    const parts = [], over = APP.seasonOver();
+    const parts = [], over = APP.seasonDone();
     if (over && br && br.champion) {
       const label = s.league.champLabel || 'Championship', team = APP.team(br.champion);
       const total = (id) => U.sum(Object.keys(b.results || {}), w => U.num((b.results[w] || {})[id]));
@@ -136,7 +137,7 @@
         '<div class="so-team">' + APP.logo(br.champion) + '<div><b>' + esc(team.name) + '</b>' + (team.manager ? '<span class="sub">' + esc(team.manager) + '</span>' : '') + '</div></div>' +
         place(2, br.runnerUp, '<span class="so-l">Runner-Up</span>') + place(3, br.third, '<span class="so-l">Third Place</span>') + '</div>' +
         '<div class="card"><h3>Total Points</h3>' + b.teams.map(t => ({ id: t.id, v: total(t.id) })).sort((x, y) => y.v - x.v).slice(0, 3).map((x, i) => place(i + 1, x.id, APP.pts(x.v))).join('') + '</div></div>' +
-        '<div class="btns so-go"><a class="btn" href="#playoffs" data-go="#playoffs" data-from="#home|Season Over">Playoff Bracket</a><a class="btn" href="#standings">Final Standings</a><a class="btn" href="#history">League History</a></div>');
+        '<div class="btns so-go"><a class="btn" href="#playoffs" data-go="#playoffs" data-from="#home|' + esc((APP.homeTab() || ['Season Over'])[0]) + '">Playoff Bracket</a><a class="btn" href="#standings">Final Standings</a><a class="btn" href="#history">League History</a></div>');
     }
     else if (br && br.champion) parts.push('<div class="card empty"><p><b>' + esc(b.league.season) + ' Champion: ' + esc(APP.team(br.champion).name) + '</b></p>' + (APP.team(br.champion).manager ? '<p class="sub">' + esc(APP.team(br.champion).manager) + '</p>' : '') + '</div>');
     else if (h && (h.champion || [])[0]) parts.push('<div class="card empty"><p><b>' + esc(h.season) + ' Champion: ' + esc(h.champion[0].manager || h.champion[0].team) + '</b></p>' + (h.champion[0].manager ? '<p class="sub">' + esc(h.champion[0].team) + '</p>' : '') + '</div>');
@@ -149,7 +150,7 @@
     const b = APP.state.boot, wk = b.week, s = APP.settings();
     // (from Start the Next Season until the draft is done, This Week is the Preseason: the draft, keepers, draft order)
     if (b.preseason && APP.views.preseason) return APP.views.preseason();
-    if (!wk.shown) return APP.title(APP.seasonOver() ? 'Season Over' : 'Offseason', b.league.season + ' Season') + offseason();
+    if (!wk.shown) return APP.title(APP.seasonOver() ? 'Season Over' : 'Offseason', APP.seasonDone() && !APP.seasonOver() ? 'The ' + (Number(b.league.season) + 1) + ' season starts in September' : b.league.season + ' Season') + offseason();
     const held = wk.current && wk.shown !== wk.current;
     let html = APP.title('Week ' + wk.shown, wk.playoff ? APP.roundName(wk.shown) || 'Playoffs' : 'Regular Season');
     // before the draft (nobody has players yet): when it is, and the way in
@@ -388,6 +389,8 @@
       '<td class="num' + (r[2] < 0 ? ' neg' : '') + '">' + (r[2] < 0 ? '−' + APP.pts(-r[2]) : APP.pts(r[2])) + '</td></tr>').join('');
     const details = trs ? '<table class="pc-tbl"><thead><tr><th>Scoring Category</th><th class="num">Points Per</th><th class="num">#</th><th class="num">Score</th></tr></thead><tbody>' + trs +
       '</tbody><tfoot><tr><td>Total</td><td></td><td></td><td class="num">' + APP.pts(p.a) + '</td></tr></tfoot></table>' : '<p class="sub">' + (p.started ? 'No scoring plays yet' : g === 'BYE' ? 'On a bye this week' : 'Hasn’t played yet this week') + '</p>';
+    // (the commissioner changed this player's stats, or set the points, for this week)
+    const fixed = p.fx ? '<p class="sub pc-fix">' + (p.fx === 'pts' ? 'The commissioner set this player’s points for week ' + esc(wk) + '.' : 'The commissioner changed this player’s stats for week ' + esc(wk) + '.') + '</p>' : '';
     const my = APP.myTeam(), free = !p.team, onEspn = APP.onEspn();
     const acts = !onEspn && my && wk ? (free ? '<div class="btns"><button class="btn gold" data-act="addPlayer" data-id="' + p.id + '">' + ((b.waivers || {})[p.id] ? 'Claim' : 'Add') + '</button></div>'
       : p.team !== my ? '<div class="btns"><button class="btn" data-go="#trades/new/' + esc(p.team) + '/' + p.id + '">Propose a Trade</button></div>' : '') : '';
@@ -398,7 +401,7 @@
       '</div></div>' +
       '<div class="pc-tiles" style="--n:' + tiles.length + '">' + tiles.map(t => '<div class="pc-tile"><b>' + t[1] + '</b><small>' + t[0] + '</small></div>').join('') + '</div>' + (p.inj && !def ? injReport(p) : '') +
       (game ? '<div class="pc-game"><span class="k">Week ' + esc(wk) + '</span>' + game + (stats ? '<div class="ps2">' + stats + '</div>' : '') + '</div>' : '') + acts +
-      '<h3>Score Details</h3>' + details + '</div>';
+      '<h3>Score Details</h3>' + details + fixed + '</div>';
   };
   // The card's name line: the name, then his NFL team's logo and any injury tag, which stay with the last word
   const cardName = (n, p) => {
