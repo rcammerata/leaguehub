@@ -1,6 +1,6 @@
-/* League Hub app, built 2026-12-13 09:02 */
+/* League Hub app, built 2026-12-13 09:19 */
 ;
-window.LH_CONFIG = {"api":"","product":{"id":"leaguehub","name":"League Hub","shortName":"League Hub","color":"#2f81f7","logo":{"type":"preset","value":"football","color":"#2f81f7"},"marks":{},"defaults":{"brand.color":"#2f81f7","brand.logo":{"type":"preset","value":"football","color":"#2f81f7"}},"appUrl":"","docsUrl":"https://github.com/rcammerata/leaguehub/blob/main/docs/setup.md","history":[],"publicTabs":null,"espnTrial":false,"txRule":null,"feedback":false,"iconUrl":"https://raw.githubusercontent.com/rcammerata/leaguehub/main/docs/images/icon-192.png","oneTime":[],"selfHost":true},"version":"2026-12-13 09:02","demo":true};
+window.LH_CONFIG = {"api":"","product":{"id":"leaguehub","name":"League Hub","shortName":"League Hub","color":"#2f81f7","logo":{"type":"preset","value":"football","color":"#2f81f7"},"marks":{},"defaults":{"brand.color":"#2f81f7","brand.logo":{"type":"preset","value":"football","color":"#2f81f7"}},"appUrl":"","docsUrl":"https://github.com/rcammerata/leaguehub/blob/main/docs/setup.md","history":[],"publicTabs":null,"espnTrial":false,"txRule":null,"feedback":false,"iconUrl":"https://raw.githubusercontent.com/rcammerata/leaguehub/main/docs/images/icon-192.png","oneTime":[],"selfHost":true},"version":"2026-12-13 09:19","demo":true};
 ;
 /*
  * League engine, part 1: shared helpers.
@@ -4284,13 +4284,15 @@ window.LH_CONFIG = {"api":"","product":{"id":"leaguehub","name":"League Hub","sh
     const who = (x) => '<b>' + esc(APP.team(x.team).name) + '</b>';
     const plist = (ids) => APP.and((ids || []).map(id => esc(APP.player(id).n)));
     const moveLines = (x) => [(x.adds || []).length ? (x.type === 'undo' ? 'Got back ' : 'Added ') + plist(x.adds) : '', (x.drops || []).length ? (x.type === 'undo' ? 'Lost ' : 'Dropped ') + plist(x.drops) : ''].filter(Boolean);
+    // (each one a sentence: "Added A. Dropped B.")
+    const said = (x) => moveLines(x).map(l => l + '.').join(' ');
     let title = 'Move', body = '';
     if (t.type === 'fix') { title = fixTitle[(t.fix || {}).kind] || 'Commissioner Change'; body = (t.team ? '<p>' + who(t) + '</p>' : '') + APP.fixLines(t).map(l => '<p>' + l + '</p>').join(''); }
-    else if (t.type === 'trade') { title = 'Trade'; body = pair.map(x => '<p>' + who(x) + ': ' + moveLines(x).join('. ') + '</p>').join(''); }
-    else if (t.type === 'undo') { title = pair.length > 1 || t.tradeId ? 'Undid a Trade' : 'Undid a Move'; body = pair.map(x => '<p>' + who(x) + ': ' + moveLines(x).join('. ') + '</p>').join('') + '<p>' + (keptOf(t) ? 'It still counts toward their transactions.' : 'It doesn’t count toward their transactions.') + '</p>'; }
+    else if (t.type === 'trade') { title = 'Trade'; body = pair.map(x => '<p>' + who(x) + ': ' + said(x) + '</p>').join(''); }
+    else if (t.type === 'undo') { title = pair.length > 1 || t.tradeId ? 'Undid a Trade' : 'Undid a Move'; body = pair.map(x => '<p>' + who(x) + ': ' + said(x) + '</p>').join('') + '<p>' + (keptOf(t) ? 'It still counts toward their transactions.' : 'It doesn’t count toward their transactions.') + '</p>'; }
     else {
       title = { add: 'Free Agent Pickup', claim: 'Waiver Claim', drop: 'Drop', swap: 'Bye-Week Swap', commish: 'Commissioner Move' }[t.type] || 'Move';
-      body = '<p>' + who(t) + ': ' + (moveLines(t).join('. ') || 'Changed the lineup') + '</p>' + (t.type === 'commish' && t.counted != null ? '<p>' + (t.counted ? 'It counts toward their transactions.' : 'It doesn’t count toward their transactions.') + '</p>' : '');
+      body = '<p>' + who(t) + ': ' + (said(t) || 'Changed the lineup.') + '</p>' + (t.type === 'commish' && t.counted != null ? '<p>' + (t.counted ? 'It counts toward their transactions.' : 'It doesn’t count toward their transactions.') + '</p>' : '');
     }
     if (t.fee && s.money.enabled && s.money.showFees) body += '<p class="sub">Fee: ' + APP.money(t.fee) + '</p>';
     body += '<p class="sub">' + esc(U.when(t.at, { date: true })) + '</p>';
