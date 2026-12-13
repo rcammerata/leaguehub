@@ -42,7 +42,7 @@ Either way, one import brings your ESPN league in: settings, scoring, teams, sch
 - **League History and League Rules**: champions and the points race for every season (add past seasons yourself), and the rules written from your settings, with what every stat is worth.
 - **Money** (optional): entry and keeper fees, pickup and trade fees, weekly prizes, payouts, and who has paid.
 - **Your rules**: about 80 settings, from lineup spots and every scoring stat to waiver type, bye-week drop protection or a free stand-in for a kicker or defense on a bye, and playoff weeks where the bench counts. [Every setting](docs/settings.md).
-- **Your look**: your league's colors and logo. Managers pick their own team logos: one of 36 [team logos](docs/logos) with see-through backgrounds, letters, an emoji, an icon, or their own picture.
+- **Your look**: your league's colors and logo. Managers pick their own team logos (a team logo, letters, an emoji, an icon, or their own picture).
 - **Logins people manage themselves**: invite links, forgotten-password codes by email, temporary passwords from the commissioner, and "Keep me signed in." (A league that keeps playing on ESPN needs none: only the commissioner signs in.)
 - **Easy to read**: three text sizes, light and dark mode, and plain words everywhere. On a computer the pages are across the top; on a phone, at the bottom.
 
