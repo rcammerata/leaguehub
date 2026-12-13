@@ -27,6 +27,9 @@
   // ---- A settings section, drawn from the settings list
   const input = (f, v, s) => {
     const id = 'f_' + f.key.replace(/\./g, '_');
+    // (the league's own name for a team defense, like DEF, in place of D/ST)
+    const nm = (t) => String(t || '').replace(/D\/ST/g, APP.settings().display.dstLabel || 'D/ST');
+    f = Object.assign({}, f, { label: nm(f.label), help: f.help ? nm(f.help) : f.help });
     const label = '<span>' + U.esc(f.label) + '</span>', help = f.help ? '<small>' + U.esc(f.help) + '</small>' : '';
     switch (f.type) {
       case 'text': return '<label class="field">' + label + '<input class="input" name="' + f.key + '" value="' + U.esc(v) + '"' + (f.max ? ' maxlength="' + f.max + '"' : '') + '>' + help + '</label>';

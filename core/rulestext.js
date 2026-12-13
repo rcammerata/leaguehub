@@ -91,15 +91,16 @@
     // Scoring: the page draws the stat tables under "Points for Each Stat", with what a catch is worth under that
     // heading (lede) and the league's other scoring rules in a few sentences (extras), not a table
     const P = s.scoring.partial || {}, yards = ['passing', 'rushing', 'receiving'].filter(k => P[k]), allowed = [P.yardsAllowed ? 'yards' : '', P.pointsAllowed ? 'points' : ''].filter(Boolean);
-    const rec = Number((s.scoring.items || {})[53]) || 0, preset = s.scoring.preset !== 'custom' ? opt('scoring.preset') + ': ' : '';
-    const catches = !rec ? 'no points for catches' : rec === 1 ? 'a point per catch' : rec === 0.5 ? 'half a point per catch' : U.plural(rec, 'point') + ' per catch';
+    // (named the way managers say it: points per reception or not)
+    const rec = Number((s.scoring.items || {})[53]) || 0;
+    const lede = !rec ? 'Standard Scoring, No PPR' : rec === 1 ? 'PPR Scoring' : rec === 0.5 ? 'Half PPR Scoring' : rec + ' Points Per Catch';
     const extras = [];
     if (yards.length) extras.push('Partial points: every ' + and(yards) + ' yard counts.');
     if (P.kicking) extras.push('Field goals are worth the distance ÷ 10 (a 45-yarder is 4.5).');
     if (allowed.length) extras.push('Defense points for ' + and(allowed) + ' allowed slide between the tiers.');
     if (P.returns) extras.push('Every return yard and tackle counts.');
     if (LH.scoring.rounds(s.scoring)) extras.push('Scores keep ' + (s.scoring.decimals === 2 ? 'two decimal places' : 'one decimal place') + ' and are never rounded up.');
-    tabs.push({ id: 'scoring', title: 'Scoring', rows: [], lede: preset ? preset + catches : catches[0].toUpperCase() + catches.slice(1), extras });
+    tabs.push({ id: 'scoring', title: 'Scoring', rows: [], lede, extras });
     // Moves
     const moves = [['Waiver Order', { rolling: 'Reverse draft order; whoever gets a player goes to the back', reverse: 'Reverse standings, reset weekly', reverseTotal: 'Reverse total points, reset weekly', faab: 'Blind bidding, ' + U.money(s.waivers.budget) + ' for the season' }[s.waivers.type]],
       ['Waivers Run', 'Every day at ' + hour(s.waivers.hour) + ' Eastern']];

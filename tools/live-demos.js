@@ -155,7 +155,12 @@ const SCENARIOS = [
       }
     }, { quickDraft: true, madeAt: LAST_WEEK }],
   ['espn', 'Playing on ESPN', 'The league keeps playing on ESPN, and this is its home page: money, keepers, league history, and everything ESPN doesn’t do. Nobody else signs in here.',
-    { 'schedule.regularWeeks': 15 }, (x) => { keptLastYear(x); busySeason(x); setLeague(x, { 'league.mode': 'espn' }); }, { espn: true, only: 'leaguehub' }]
+    { 'schedule.regularWeeks': 15 }, (x) => { keptLastYear(x); busySeason(x); setLeague(x, { 'league.mode': 'espn' }); }, { espn: true, only: 'leaguehub' }],
+  // (the same league on ESPN in the playoffs, and after its last game)
+  ['espn-playoffs', 'The Playoffs on ESPN', 'A league that plays on ESPN, in the first round of the playoffs: the bracket and matchups on its home page.',
+    { 'schedule.regularWeeks': 13, 'lineup.bestBall': 'playoffs' }, (x) => { keptLastYear(x); busySeason(x); setLeague(x, { 'league.mode': 'espn' }); }, { espn: true, only: 'leaguehub' }],
+  ['espn-over', 'Season Over on ESPN', 'A league that plays on ESPN, after its last game: the champion, the final standings, and the money.',
+    { 'schedule.regularWeeks': 10 }, (x) => { keptLastYear(x); busySeason(x); finish(x); setLeague(x, { 'league.mode': 'espn' }); }, { espn: true, only: 'leaguehub', madeAt: LAST_WEEK }]
 ];
 
 // Everything the app asks for while someone looks around, asked once here, so any ESPN request it needs is recorded

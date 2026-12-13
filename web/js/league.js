@@ -439,7 +439,8 @@
       .map(x => '<button type="button" class="chip" data-go="#rules/' + x.id + '" aria-pressed="' + (x.id === tid) + '">' + esc(x.title) + '</button>').join('') + '</div><div class="rules-page">' + body + '</div>';
   };
   // League (anyone not signed in) and More (signed in): the league's other pages, in the same order. In the playoffs
-  // the Playoff Bracket comes first; from the preseason through draft day, the Draft and Keepers do.
+  // the Playoff Bracket comes first; from the preseason through draft day, the Draft and Keepers do (and Past Weeks and
+  // Activity wait for the new season's first week and first move).
   const draftTime = (b) => !!b.preseason || !!(b.draft && b.draft.status === 'live');
   const menu = (items) => '<div class="card list">' + items.map(i => '<a class="item two" href="' + i[0] + '"' + (i[3] ? ' data-go="' + i[0] + '" data-from="' + esc(i[3]) + '"' : '') + '><div class="tn">' + esc(i[1]) + (i[2] ? '<span class="dot">' + i[2] + '</span>' : '') + '</div>' + APP.icon('chev', 'go') + '</a>').join('') + '</div>';
   APP.views.league = () => {
@@ -447,7 +448,7 @@
     const b = APP.state.boot, s = APP.settings(), tabs = APP.visitorTabs().map(t => t[0]), pre = draftTime(b), live = b.draft && b.draft.status === 'live';
     const keep = s.keepers.max ? ['#keepers', 'Keepers'] : null, board = live ? ['#board', 'Draft Board'] : null;
     const items = [b.bracket && !pre ? ['#playoffs', 'Playoff Bracket', 0, '#league|League'] : null].concat(pre ? [board, keep] : [],
-      [['#week', 'Past Weeks'], ['#activity', 'Activity'], pre ? null : keep, ['#rules', 'League Rules'], ['#history', 'League History'],
+      [pre ? null : ['#week', 'Past Weeks'], pre ? null : ['#activity', 'Activity'], pre ? null : keep, ['#rules', 'League Rules'], ['#history', 'League History'],
         b.money && tabs.indexOf('money') < 0 ? ['#money', 'Money'] : null, pre ? null : board, ['#install', 'Add the App to Your Phone']]).filter(Boolean);
     return APP.title('League', s.league.name) + menu(items) +
       // (a league on ESPN has no Sign In prompts: the commissioner signs in here)
@@ -462,8 +463,8 @@
     // (an edition can give managers a way to send the commissioner a question, a problem, or an idea)
     const ask = (APP.C.product || {}).feedback && !APP.isCommish() && !espn ? ['#feedback', 'Questions, Problems, & Feature Requests'] : null;
     const items = [b.bracket && !pre ? ['#playoffs', 'Playoff Bracket', 0, '#more|More'] : null].concat(pre ? [draft, keep] : [],
-      [['#week', 'Past Weeks'], espn ? null : ['#messages', 'Messages', n], ['#activity', 'Activity'], espn ? null : ['#trades', 'Trades'], pre ? null : keep, b.money ? ['#money', 'Money'] : null,
-        ['#rules', 'League Rules'], ['#history', 'League History'], pre ? null : draft, ['#settings', 'My Settings'], ['#install', 'Put the App on Your Phone'], ask,
+      [pre ? null : ['#week', 'Past Weeks'], espn ? null : ['#messages', 'Messages', n], pre ? null : ['#activity', 'Activity'], espn ? null : ['#trades', 'Trades'], pre ? null : keep, b.money ? ['#money', 'Money'] : null,
+        pre ? null : draft, ['#rules', 'League Rules'], ['#history', 'League History'], ['#settings', 'My Settings'], ['#install', 'Put the App on Your Phone'], ask,
         APP.isCommish() ? ['#commish', 'Commissioner Tools'] : null]).filter(Boolean);
     return APP.title('More') + menu(items) +
       '<p class="sub" style="margin-top:12px">Signed in as ' + esc(me.name || '') + '. <button class="link" data-act="signOut">Sign Out</button></p>';

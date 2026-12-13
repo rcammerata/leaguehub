@@ -1,6 +1,6 @@
-/* League Hub app, built 2026-12-13 04:50 */
+/* League Hub app, built 2026-12-13 06:28 */
 ;
-window.LH_CONFIG = {"api":"","product":{"id":"leaguehub","name":"League Hub","shortName":"League Hub","color":"#2f81f7","logo":{"type":"preset","value":"football","color":"#2f81f7"},"marks":{},"defaults":{"brand.color":"#2f81f7","brand.logo":{"type":"preset","value":"football","color":"#2f81f7"}},"appUrl":"","docsUrl":"https://github.com/rcammerata/leaguehub/blob/main/docs/setup.md","history":[],"publicTabs":null,"espnTrial":false,"txRule":null,"feedback":false,"iconUrl":"https://raw.githubusercontent.com/rcammerata/leaguehub/main/docs/images/icon-192.png","oneTime":[],"selfHost":true},"version":"2026-12-13 04:50","demo":true};
+window.LH_CONFIG = {"api":"","product":{"id":"leaguehub","name":"League Hub","shortName":"League Hub","color":"#2f81f7","logo":{"type":"preset","value":"football","color":"#2f81f7"},"marks":{},"defaults":{"brand.color":"#2f81f7","brand.logo":{"type":"preset","value":"football","color":"#2f81f7"}},"appUrl":"","docsUrl":"https://github.com/rcammerata/leaguehub/blob/main/docs/setup.md","history":[],"publicTabs":null,"espnTrial":false,"txRule":null,"feedback":false,"iconUrl":"https://raw.githubusercontent.com/rcammerata/leaguehub/main/docs/images/icon-192.png","oneTime":[],"selfHost":true},"version":"2026-12-13 06:28","demo":true};
 ;
 /*
  * League engine, part 1: shared helpers.
@@ -2086,15 +2086,16 @@ window.LH_CONFIG = {"api":"","product":{"id":"leaguehub","name":"League Hub","sh
     // Scoring: the page draws the stat tables under "Points for Each Stat", with what a catch is worth under that
     // heading (lede) and the league's other scoring rules in a few sentences (extras), not a table
     const P = s.scoring.partial || {}, yards = ['passing', 'rushing', 'receiving'].filter(k => P[k]), allowed = [P.yardsAllowed ? 'yards' : '', P.pointsAllowed ? 'points' : ''].filter(Boolean);
-    const rec = Number((s.scoring.items || {})[53]) || 0, preset = s.scoring.preset !== 'custom' ? opt('scoring.preset') + ': ' : '';
-    const catches = !rec ? 'no points for catches' : rec === 1 ? 'a point per catch' : rec === 0.5 ? 'half a point per catch' : U.plural(rec, 'point') + ' per catch';
+    // (named the way managers say it: points per reception or not)
+    const rec = Number((s.scoring.items || {})[53]) || 0;
+    const lede = !rec ? 'Standard Scoring, No PPR' : rec === 1 ? 'PPR Scoring' : rec === 0.5 ? 'Half PPR Scoring' : rec + ' Points Per Catch';
     const extras = [];
     if (yards.length) extras.push('Partial points: every ' + and(yards) + ' yard counts.');
     if (P.kicking) extras.push('Field goals are worth the distance ÷ 10 (a 45-yarder is 4.5).');
     if (allowed.length) extras.push('Defense points for ' + and(allowed) + ' allowed slide between the tiers.');
     if (P.returns) extras.push('Every return yard and tackle counts.');
     if (LH.scoring.rounds(s.scoring)) extras.push('Scores keep ' + (s.scoring.decimals === 2 ? 'two decimal places' : 'one decimal place') + ' and are never rounded up.');
-    tabs.push({ id: 'scoring', title: 'Scoring', rows: [], lede: preset ? preset + catches : catches[0].toUpperCase() + catches.slice(1), extras });
+    tabs.push({ id: 'scoring', title: 'Scoring', rows: [], lede, extras });
     // Moves
     const moves = [['Waiver Order', { rolling: 'Reverse draft order; whoever gets a player goes to the back', reverse: 'Reverse standings, reset weekly', reverseTotal: 'Reverse total points, reset weekly', faab: 'Blind bidding, ' + U.money(s.waivers.budget) + ' for the season' }[s.waivers.type]],
       ['Waivers Run', 'Every day at ' + hour(s.waivers.hour) + ' Eastern']];
@@ -4356,7 +4357,8 @@ window.LH_CONFIG = {"api":"","product":{"id":"leaguehub","name":"League Hub","sh
       .map(x => '<button type="button" class="chip" data-go="#rules/' + x.id + '" aria-pressed="' + (x.id === tid) + '">' + esc(x.title) + '</button>').join('') + '</div><div class="rules-page">' + body + '</div>';
   };
   // League (anyone not signed in) and More (signed in): the league's other pages, in the same order. In the playoffs
-  // the Playoff Bracket comes first; from the preseason through draft day, the Draft and Keepers do.
+  // the Playoff Bracket comes first; from the preseason through draft day, the Draft and Keepers do (and Past Weeks and
+  // Activity wait for the new season's first week and first move).
   const draftTime = (b) => !!b.preseason || !!(b.draft && b.draft.status === 'live');
   const menu = (items) => '<div class="card list">' + items.map(i => '<a class="item two" href="' + i[0] + '"' + (i[3] ? ' data-go="' + i[0] + '" data-from="' + esc(i[3]) + '"' : '') + '><div class="tn">' + esc(i[1]) + (i[2] ? '<span class="dot">' + i[2] + '</span>' : '') + '</div>' + APP.icon('chev', 'go') + '</a>').join('') + '</div>';
   APP.views.league = () => {
@@ -4364,7 +4366,7 @@ window.LH_CONFIG = {"api":"","product":{"id":"leaguehub","name":"League Hub","sh
     const b = APP.state.boot, s = APP.settings(), tabs = APP.visitorTabs().map(t => t[0]), pre = draftTime(b), live = b.draft && b.draft.status === 'live';
     const keep = s.keepers.max ? ['#keepers', 'Keepers'] : null, board = live ? ['#board', 'Draft Board'] : null;
     const items = [b.bracket && !pre ? ['#playoffs', 'Playoff Bracket', 0, '#league|League'] : null].concat(pre ? [board, keep] : [],
-      [['#week', 'Past Weeks'], ['#activity', 'Activity'], pre ? null : keep, ['#rules', 'League Rules'], ['#history', 'League History'],
+      [pre ? null : ['#week', 'Past Weeks'], pre ? null : ['#activity', 'Activity'], pre ? null : keep, ['#rules', 'League Rules'], ['#history', 'League History'],
         b.money && tabs.indexOf('money') < 0 ? ['#money', 'Money'] : null, pre ? null : board, ['#install', 'Add the App to Your Phone']]).filter(Boolean);
     return APP.title('League', s.league.name) + menu(items) +
       // (a league on ESPN has no Sign In prompts: the commissioner signs in here)
@@ -4379,8 +4381,8 @@ window.LH_CONFIG = {"api":"","product":{"id":"leaguehub","name":"League Hub","sh
     // (an edition can give managers a way to send the commissioner a question, a problem, or an idea)
     const ask = (APP.C.product || {}).feedback && !APP.isCommish() && !espn ? ['#feedback', 'Questions, Problems, & Feature Requests'] : null;
     const items = [b.bracket && !pre ? ['#playoffs', 'Playoff Bracket', 0, '#more|More'] : null].concat(pre ? [draft, keep] : [],
-      [['#week', 'Past Weeks'], espn ? null : ['#messages', 'Messages', n], ['#activity', 'Activity'], espn ? null : ['#trades', 'Trades'], pre ? null : keep, b.money ? ['#money', 'Money'] : null,
-        ['#rules', 'League Rules'], ['#history', 'League History'], pre ? null : draft, ['#settings', 'My Settings'], ['#install', 'Put the App on Your Phone'], ask,
+      [pre ? null : ['#week', 'Past Weeks'], espn ? null : ['#messages', 'Messages', n], pre ? null : ['#activity', 'Activity'], espn ? null : ['#trades', 'Trades'], pre ? null : keep, b.money ? ['#money', 'Money'] : null,
+        pre ? null : draft, ['#rules', 'League Rules'], ['#history', 'League History'], ['#settings', 'My Settings'], ['#install', 'Put the App on Your Phone'], ask,
         APP.isCommish() ? ['#commish', 'Commissioner Tools'] : null]).filter(Boolean);
     return APP.title('More') + menu(items) +
       '<p class="sub" style="margin-top:12px">Signed in as ' + esc(me.name || '') + '. <button class="link" data-act="signOut">Sign Out</button></p>';
@@ -5137,6 +5139,9 @@ window.LH_CONFIG = {"api":"","product":{"id":"leaguehub","name":"League Hub","sh
   // ---- A settings section, drawn from the settings list
   const input = (f, v, s) => {
     const id = 'f_' + f.key.replace(/\./g, '_');
+    // (the league's own name for a team defense, like DEF, in place of D/ST)
+    const nm = (t) => String(t || '').replace(/D\/ST/g, APP.settings().display.dstLabel || 'D/ST');
+    f = Object.assign({}, f, { label: nm(f.label), help: f.help ? nm(f.help) : f.help });
     const label = '<span>' + U.esc(f.label) + '</span>', help = f.help ? '<small>' + U.esc(f.help) + '</small>' : '';
     switch (f.type) {
       case 'text': return '<label class="field">' + label + '<input class="input" name="' + f.key + '" value="' + U.esc(v) + '"' + (f.max ? ' maxlength="' + f.max + '"' : '') + '>' + help + '</label>';

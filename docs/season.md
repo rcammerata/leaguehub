@@ -18,7 +18,8 @@ From the moment a league is created, or the commissioner taps **Start the Next S
     setting makes (reverse of last season's standings, reverse of total points, random, or set by the commissioner).
 - **My Team shows last season's team** until the draft is done. Nobody adds, drops, trades, or changes a lineup until
   then. (Last season's teams are also what keepers are picked from.)
-- **More** puts **Draft** and **Keepers** at the top.
+- **More** puts **Draft** and **Keepers** at the top (the rest of the year, Draft sits just above League Rules), and
+  Past Weeks and Activity wait for the new season.
 
 The commissioner sets the draft's day and time in **League Settings**, then **Draft & Keepers**, and sets up the draft
 (order and rounds) from the draft room's **Set Up the Draft**. Keepers can still change after that, until the draft

@@ -73,10 +73,10 @@ const server = http.createServer((req, res) => {
     const feedback = await p.evaluate(() => !!(APP.C.product || {}).feedback);
     await check('season: More menu order for the commissioner, a manager, and a visitor', async () => {
       await visit(p, '#more');
-      assert.deepStrictEqual((await moreItems(p)).filter(x => !/^Playoff/.test(x)), ['Past Weeks', 'Messages', 'Activity', 'Trades', 'Keepers', 'Money', 'League Rules', 'League History', 'Draft', 'My Settings', 'Put the App on Your Phone', 'Commissioner Tools']);
+      assert.deepStrictEqual((await moreItems(p)).filter(x => !/^Playoff/.test(x)), ['Past Weeks', 'Messages', 'Activity', 'Trades', 'Keepers', 'Money', 'Draft', 'League Rules', 'League History', 'My Settings', 'Put the App on Your Phone', 'Commissioner Tools']);
       await as(p, 'manager'); await visit(p, '#more');
       const mgr = await moreItems(p), ask = feedback ? ['Questions, Problems, & Feature Requests'] : [];
-      assert.deepStrictEqual(mgr, ['Past Weeks', 'Messages', 'Activity', 'Trades', 'Keepers', 'Money', 'League Rules', 'League History', 'Draft', 'My Settings', 'Put the App on Your Phone'].concat(ask));
+      assert.deepStrictEqual(mgr, ['Past Weeks', 'Messages', 'Activity', 'Trades', 'Keepers', 'Money', 'Draft', 'League Rules', 'League History', 'My Settings', 'Put the App on Your Phone'].concat(ask));
       await as(p, 'visitor'); await visit(p, '#league');
       assert.deepStrictEqual(await moreItems(p), ['Past Weeks', 'Activity', 'Keepers', 'League Rules', 'League History', 'Add the App to Your Phone']);
       await as(p, 'commish');
@@ -192,6 +192,8 @@ const server = http.createServer((req, res) => {
     assert.ok(await league(p, (LH) => { const sd = LH.league.seasonDoc(); return JSON.stringify(sd).indexOf('"t10"') > -1; }), 'the keeper was saved');
     await visit(p, '#team'); assert.ok((await p.$$('#main .rrow.pre')).length > 5, 'last season’s team');
     await visit(p, '#more'); assert.deepStrictEqual((await moreItems(p)).slice(0, 2), ['Draft', 'Keepers']);
+    // (nothing from the new season yet: no Past Weeks or Activity until it starts)
+    assert.ok(!(await moreItems(p)).some(x => x === 'Past Weeks' || x === 'Activity'), 'no Past Weeks or Activity in the preseason');
     await p.context().close();
   });
   if (demos.indexOf('draft') > -1) await check('draft: the other teams pick on their own; you search by typing and draft when you’re up', async () => {

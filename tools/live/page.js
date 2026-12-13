@@ -64,7 +64,9 @@
     who = r.id; mine = ok ? r.team || '' : '';
     if (L.quickDraft) { backInDraft(); others(); }
   };
-  signIn(L.startAs || L.roles[0].id);
+  // (the demos page can open a demo as someone in particular: ?as=commish, manager, or visitor)
+  const asked = (location.search.match(/[?&]as=([a-z]+)/) || [])[1];
+  signIn(asked && L.roles.some(r => r.id === asked) ? asked : L.startAs || L.roles[0].id);
 
   APP.actions.demoAs = (el) => {
     const id = el.getAttribute('data-who');
