@@ -5,15 +5,15 @@
 // sent anywhere, nothing is saved, and reloading the page starts it over.
 //   node tools/live-demos.js <outDir> [edition] [only,these] [--public]     ("shared" alone: just the code the demos share)
 // Each demo is in its own folder, and the code they share is in <outDir>/shared/. The pictures (players and NFL logos)
-// are in <outDir>/../pics.js, shared by both editions' demos: made once, kept. With --public (a demo on a website, like
-// League Hub's on GitHub Pages) there's no pics.js (the app shows ESPN's pictures, as it always does), and
-// <outDir>/index.html is a page to pick a demo from. The set of team logos, for editions that have one, goes in
-// <outDir>/../logos/ (the logo picker's Logos tab).
+// are in <outDir>/../pics.js, shared by both editions' demos: made once, kept. With --public (the demo on a website,
+// like League Hub's on GitHub Pages) there's one demo, the first one named (Mid-Season by default), at <outDir> itself,
+// as the commissioner with no switching, and no pics.js (the app shows ESPN's pictures, as it always does). The set of
+// team logos, for editions that have one, goes in <outDir>/../logos/ (the logo picker's Logos tab).
 const fs = require('fs'), path = require('path'), os = require('os'), { execFileSync } = require('child_process');
 const sample = require('./sample'), { fakeDate } = require('./dev');
 const PUBLIC = process.argv.indexOf('--public') > -1, ARGS = process.argv.slice(2).filter(a => a !== '--public');
 const out = path.resolve(ARGS[0] || 'live-demos'), product = ARGS[1] || require('../tests/product').id;
-const only = (ARGS[2] || '').split(',').filter(Boolean);
+const only = PUBLIC ? [(ARGS[2] || 'season').split(',')[0]] : (ARGS[2] || '').split(',').filter(Boolean);
 const ROOT = path.join(__dirname, '..'), HOUR = 36e5, DAY = 864e5, REAL_NOW = Date.now();
 const P = require('../products/' + product + '.js');
 
@@ -254,33 +254,6 @@ const SCENARIOS = [
     { 'schedule.regularWeeks': 10 }, (x) => { keptLastYear(x); busySeason(x); finish(x, OFFSEASON); setLeague(x, { 'league.mode': 'espn' }); }, { espn: true, only: 'leaguehub', madeAt: LAST_WEEK }]
 ];
 
-// The page to pick a demo from, on a website (--public): who you are, then the time of year
-const chooser = (list) => {
-  const esc = (t) => String(t).replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/"/g, '&quot;');
-  const espn = (id) => !!((SCENARIOS.filter(x => x[0] === id)[0] || [])[5] || {}).espn;
-  return '<!doctype html>\n<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><meta name="robots" content="noindex">\n' +
-    '<title>' + esc(P.name) + ' Demo</title><link rel="icon" href="shared/favicon.svg">\n<style>\n' +
-    ':root{--bg:#0f1419;--panel:#18202a;--line:#2a3542;--text:#eef2f5;--muted:#9fb0c0;--accent:' + P.color + ';color-scheme:dark}\n' +
-    '@media (prefers-color-scheme:light){:root{--bg:#f4f6f9;--panel:#fff;--line:#dde3ea;--text:#17202a;--muted:#5b6b7b;color-scheme:light}}\n' +
-    '*{box-sizing:border-box}body{margin:0;background:var(--bg);color:var(--text);font:16px/1.5 system-ui,-apple-system,"Segoe UI",Roboto,Arial,sans-serif}\n' +
-    'main{max-width:760px;margin:0 auto;padding:28px 16px 48px}a{color:var(--accent)}.top{display:flex;justify-content:space-between;align-items:center;gap:12px;margin-bottom:28px;font-weight:600}\n' +
-    '.top a{text-decoration:none}h1{font-size:2.1rem;line-height:1.15;margin:0 0 10px}h2{font-size:1.05rem;margin:30px 0 10px}p{margin:0 0 12px;color:var(--muted)}\n' +
-    '.roles{display:grid;grid-template-columns:repeat(3,1fr);gap:8px}.role{border:2px solid var(--line);background:var(--panel);color:var(--text);border-radius:14px;padding:12px;text-align:left;font:inherit;cursor:pointer}\n' +
-    '.role b{display:block;margin-bottom:2px}.role span{font-size:13px;color:var(--muted)}.role[aria-pressed="true"]{border-color:var(--accent)}\n' +
-    '.cards{display:grid;gap:10px}.card{display:block;border:1px solid var(--line);background:var(--panel);border-radius:14px;padding:14px 16px;text-decoration:none;color:var(--text)}\n' +
-    '.card:hover{border-color:var(--accent)}.card b{display:block;font-size:1.05rem;margin-bottom:2px}.card span{color:var(--muted);font-size:14px}.card em{display:block;font-style:normal;font-size:13px;color:var(--muted);margin-top:4px}\n' +
-    'footer{margin-top:34px;font-size:14px;color:var(--muted)}@media (max-width:560px){.roles{grid-template-columns:1fr}h1{font-size:1.7rem}}\n' +
-    '</style></head><body><main>\n<div class="top"><a href="../">&larr; ' + esc(P.name) + '</a><a href="https://github.com/' + esc(((P.source || {}).repo) || '') + '">GitHub</a></div>\n' +
-    '<h1>Try ' + esc(P.name) + '</h1>\n<p>A made-up league with real NFL players and real games, part way through a season of pickups, trades, messages, and money. ' +
-    'Everything works: set lineups, add and drop, put in waiver claims, trade, draft, and use Commissioner Tools. Nothing is saved, and Start Over puts the league back.</p>\n' +
-    '<h2>Who Are You?</h2>\n<div class="roles">' + [['commish', 'Commissioner', 'Runs the league: settings, money, and every fix'], ['manager', 'Manager', 'Has a team: lineups, pickups, trades, and messages'], ['visitor', 'Not Signed In', 'What anyone with the league’s link sees']]
-      .map((r, i) => '<button type="button" class="role" data-as="' + r[0] + '" aria-pressed="' + (i === 0) + '"><b>' + r[1] + '</b><span>' + r[2] + '</span></button>').join('') + '</div>\n' +
-    '<h2>Pick a Time of Year</h2>\n<div class="cards">' + list.map(x => '<a class="card" data-id="' + esc(x[0]) + '"' + (espn(x[0]) ? ' data-espn="1"' : '') + ' href="' + esc(x[0]) + '/?as=commish"><b>' + esc(x[1]) + '</b><span>' + esc(x[2]) + '</span>' +
-      (espn(x[0]) ? '<em>On ESPN, managers use ESPN, so this one opens as the commissioner or not signed in</em>' : '') + '</a>').join('') + '</div>\n' +
-    '<footer>Each demo starts over when it’s opened again. ' + esc(P.name) + ' is free: <a href="../#setup">set up your own league</a>.</footer>\n</main>\n' +
-    '<script>(function(){var as="commish";function links(){document.querySelectorAll(".card").forEach(function(a){var r=as;if(a.getAttribute("data-espn")&&r==="manager")r="commish";a.href=a.getAttribute("data-id")+"/?as="+r;});}\n' +
-    'document.querySelectorAll(".role").forEach(function(b){b.onclick=function(){as=b.getAttribute("data-as");document.querySelectorAll(".role").forEach(function(x){x.setAttribute("aria-pressed",String(x===b));});links();};});links();})();</script>\n</body></html>\n';
-};
 // Everything the app asks for while someone looks around, asked once here, so any ESPN request it needs is recorded
 const warm = (x, tokens) => {
   const ask = (a, body) => { try { return x.call(a, body); } catch (e) { return null; } };
@@ -396,10 +369,10 @@ const shared = () => {
     // the league, as it is now: its spreadsheet and properties (the cache keeps only what isn't a copy of them)
     const cache = {}; Object.keys(g.__.cache).forEach(k => { if (!/^LHD_/.test(k)) cache[k] = g.__.cache[k]; });
     const live = { key: id, title, start: g.Date.now(), roles: opts.espn ? [ROLES[0], ROLES[2]] : ROLES, quickDraft: !!opts.quickDraft, awayMs: 3000,
-      home: PUBLIC ? '../' : '', logoBase: P.logoBase ? '../../logos/' : '',
+      fixed: PUBLIC, home: PUBLIC ? '../' : '', logoBase: P.logoBase ? (PUBLIC ? '../logos/' : '../../logos/') : '',
       state: { props: g.__.props, sheets: g.__.sheets, cache, net: { exact: rec.exact, kona: rec.kona } }, lines: ex.lines, inj: ex.inj };
     s.server.close();
-    const dir = path.join(out, id);
+    const dir = PUBLIC ? out : path.join(out, id), up = PUBLIC ? '' : '../';
     fs.mkdirSync(dir, { recursive: true });
     // (the page's clock starts at the moment the demo was made, then runs: before anything else on the page)
     const clock = '(function () { var Real = Date, off = ' + live.start + ' - Real.now();\n' +
@@ -407,26 +380,27 @@ const shared = () => {
       '  D.now = function () { return Real.now() + off; }; D.UTC = Real.UTC; D.parse = Real.parse; D.prototype = Real.prototype; Object.setPrototypeOf(D, Real); window.Date = D; })();\n';
     fs.writeFileSync(path.join(dir, 'state.js'), '// ' + title + ': a made-up league (built ' + new Date().toISOString().slice(0, 10) + ')\n' + clock +
       'window.LH_DEMO = { key: ' + JSON.stringify(id) + ' };\nwindow.LH_LIVE = ' + JSON.stringify(live) + ';\n');
-    let html = shell.replace(/\s*<link rel="manifest"[^>]*>/, '').replace(/<title>[^<]*<\/title>/, '<title>Demo: ' + title + '</title>')
-      .replace('href="favicon.svg"', 'href="../shared/favicon.svg"').replace('href="apple-touch-icon.png"', 'href="../shared/apple-touch-icon.png"')
-      .replace(/href="app\.css[^"]*"/, 'href="../shared/app.css"')
-      .replace(/<script src="app\.js[^"]*"><\/script>/, '<script src="../shared/gas.js"></script>\n' + (PUBLIC ? '' : '<script src="../../pics.js"></script>\n') + '<script src="state.js"></script>\n<script src="../shared/engine.js"></script>\n<script src="../shared/app.js"></script>\n<script src="../shared/live.js"></script>');
+    let html = shell.replace(/\s*<link rel="manifest"[^>]*>/, '').replace(/<title>[^<]*<\/title>/, '<title>' + (PUBLIC ? P.name + ' Demo' : 'Demo: ' + title) + '</title>')
+      .replace('href="favicon.svg"', 'href="' + up + 'shared/favicon.svg"').replace('href="apple-touch-icon.png"', 'href="' + up + 'shared/apple-touch-icon.png"')
+      .replace(/href="app\.css[^"]*"/, 'href="' + up + 'shared/app.css"')
+      .replace(/<script src="app\.js[^"]*"><\/script>/, '<script src="' + up + 'shared/gas.js"></script>\n' + (PUBLIC ? '' : '<script src="../../pics.js"></script>\n') + '<script src="state.js"></script>\n<script src="' + up + 'shared/engine.js"></script>\n<script src="' + up + 'shared/app.js"></script>\n<script src="' + up + 'shared/live.js"></script>');
     if (!/<meta name="robots"/.test(html)) html = html.replace('<meta name="description"', '<meta name="robots" content="noindex">\n<meta name="description"');
     fs.writeFileSync(path.join(dir, 'index.html'), html);
     made.push([id, title, note]);
     console.log('made ' + id + ' in ' + Math.round((Date.now() - t0) / 1000) + 's (' + Math.round(fs.statSync(path.join(dir, 'state.js')).size / 1024) + ' KB)');
   }
-  // (with the players from demos made earlier, when only some are made again)
-  const had = fs.existsSync(path.join(out, 'players.json')) ? JSON.parse(fs.readFileSync(path.join(out, 'players.json'), 'utf8')) : [];
-  had.forEach(id => { everyone[id] = 1; });
-  fs.writeFileSync(path.join(out, 'players.json'), JSON.stringify(Object.keys(everyone).map(Number)));
-  // the list of this edition's demos
-  const list = []; SCENARIOS.forEach(x => { if (fs.existsSync(path.join(out, x[0], 'index.html')) && (!x[5] || !x[5].only || x[5].only === product)) list.push(x); });
-  fs.writeFileSync(path.join(out, 'demos.json'), JSON.stringify(list.map(x => ({ id: x[0], title: x[1], note: x[2] }))));
+  // (with the players from demos made earlier, when only some are made again; the website's one demo needs neither list)
+  if (!PUBLIC) {
+    const had = fs.existsSync(path.join(out, 'players.json')) ? JSON.parse(fs.readFileSync(path.join(out, 'players.json'), 'utf8')) : [];
+    had.forEach(id => { everyone[id] = 1; });
+    fs.writeFileSync(path.join(out, 'players.json'), JSON.stringify(Object.keys(everyone).map(Number)));
+    // the list of this edition's demos
+    const list = []; SCENARIOS.forEach(x => { if (fs.existsSync(path.join(out, x[0], 'index.html')) && (!x[5] || !x[5].only || x[5].only === product)) list.push(x); });
+    fs.writeFileSync(path.join(out, 'demos.json'), JSON.stringify(list.map(x => ({ id: x[0], title: x[1], note: x[2] }))));
+  }
   // the set of team logos next to the demos (what the Logos tab needs: the list and the small ones)
   const logos = [path.join(ROOT, 'logos'), path.join(ROOT, 'docs', 'logos')].filter(d => fs.existsSync(path.join(d, 'logos.json')))[0];
   if (P.logoBase && logos && path.resolve(logos) !== path.resolve(out, '..', 'logos')) { const to = path.join(out, '..', 'logos'); fs.mkdirSync(to, { recursive: true }); fs.copyFileSync(path.join(logos, 'logos.json'), path.join(to, 'logos.json')); fs.cpSync(path.join(logos, 'small'), path.join(to, 'small'), { recursive: true }); }
-  if (PUBLIC) fs.writeFileSync(path.join(out, 'index.html'), chooser(list));
   console.log('demos saved to ' + out);
   process.exit(0);
 })().catch(e => { console.error(e); process.exit(1); });

@@ -64,8 +64,9 @@
     who = r.id; mine = ok ? r.team || '' : '';
     if (L.quickDraft) { backInDraft(); others(); }
   };
-  // (the demos page can open a demo as someone in particular: ?as=commish, manager, or visitor)
-  const asked = (location.search.match(/[?&]as=([a-z]+)/) || [])[1];
+  // (the demos page can open a demo as someone in particular: ?as=commish, manager, or visitor; a demo on a website is
+  // always the commissioner's)
+  const asked = L.fixed ? '' : (location.search.match(/[?&]as=([a-z]+)/) || [])[1];
   signIn(asked && L.roles.some(r => r.id === asked) ? asked : L.startAs || L.roles[0].id);
 
   APP.actions.demoAs = (el) => {
@@ -82,7 +83,10 @@
     window.scrollTo(0, 0);
   };
   APP.actions.demoReset = () => { clear(); location.reload(); };
-  APP.demoBar = () => '<div class="banner demo"><p><span class="dm-who"><span class="dm-l">Viewing as</span><span class="seg dm-seg" role="group" aria-label="Viewing as">' +
+  // (a demo on a website is just the app, with a small Demo tag next to the week; reloading starts it over)
+  if (L.fixed) APP.demoTag = 'Demo';
+  APP.demoBar = () => L.fixed ? '' :
+    '<div class="banner demo"><p><span class="dm-who"><span class="dm-l">Viewing as</span><span class="seg dm-seg" role="group" aria-label="Viewing as">' +
     L.roles.map(r => '<button type="button" data-act="demoAs" data-who="' + esc(r.id) + '" aria-pressed="' + (r.id === who) + '">' + esc(r.label) + '</button>').join('') + '</span></span>' +
     '<span class="dm-r"><a href="' + esc(L.home || '../../index.html') + '">All Demos</a><button type="button" data-act="demoReset">Start Over</button></span></p></div>';
   const css = document.createElement('style');

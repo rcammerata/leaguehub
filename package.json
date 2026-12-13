@@ -7,7 +7,7 @@
     "build": "node build.js leaguehub dist",
     "test": "node tests/engine_test.js && node tests/server_test.js && node tests/espn_test.js && node tests/loader_test.js",
     "test:browser": "node tests/web_test.js",
-    "demo": "node tools/live-demos.js docs/demo leaguehub season,playoffs,draft,espn --public",
+    "demo": "node tools/live-demos.js docs/demo leaguehub season --public",
     "logos": "node tools/logos.js docs/logos",
     "screenshots": "node tools/screenshots.js docs/images leaguehub",
     "dev": "node tools/dev.js leaguehub"

@@ -1,6 +1,6 @@
-/* League Hub app, built 2026-12-13 10:14 */
+/* League Hub app, built 2026-12-13 10:36 */
 ;
-window.LH_CONFIG = {"api":"","product":{"id":"leaguehub","name":"League Hub","shortName":"League Hub","color":"#2f81f7","logo":{"type":"preset","value":"football","color":"#2f81f7"},"marks":{},"defaults":{"brand.color":"#2f81f7","brand.logo":{"type":"preset","value":"football","color":"#2f81f7"}},"appUrl":"","docsUrl":"https://github.com/rcammerata/leaguehub/blob/main/docs/setup.md","history":[],"publicTabs":null,"espnTrial":false,"txRule":null,"feedback":false,"iconUrl":"https://raw.githubusercontent.com/rcammerata/leaguehub/main/docs/images/icon-192.png","logoBase":"https://rcammerata.github.io/leaguehub/logos/","oneTime":[],"selfHost":true},"version":"2026-12-13 10:14","demo":true};
+window.LH_CONFIG = {"api":"","product":{"id":"leaguehub","name":"League Hub","shortName":"League Hub","color":"#2f81f7","logo":{"type":"preset","value":"football","color":"#2f81f7"},"marks":{},"defaults":{"brand.color":"#2f81f7","brand.logo":{"type":"preset","value":"football","color":"#2f81f7"}},"appUrl":"","docsUrl":"https://github.com/rcammerata/leaguehub/blob/main/docs/setup.md","history":[],"publicTabs":null,"espnTrial":false,"txRule":null,"feedback":false,"iconUrl":"https://raw.githubusercontent.com/rcammerata/leaguehub/main/docs/images/icon-192.png","logoBase":"https://rcammerata.github.io/leaguehub/logos/","oneTime":[],"selfHost":true},"version":"2026-12-13 10:36","demo":true};
 ;
 /*
  * League engine, part 1: shared helpers.
@@ -2621,7 +2621,8 @@ window.LH_CONFIG = {"api":"","product":{"id":"leaguehub","name":"League Hub","sh
     APP.onScreen(APP.fitBrand);
     return '<header class="top"><div class="top-in"><a class="brand" href="#home" aria-label="' + U.esc(name) + ' home"><img class="lg" alt="" src="' + U.esc(LH.brand.dataUrl(logo, color)) + '">' +
       '<div class="wordmark" data-full="' + U.esc(name) + '" data-short="' + U.esc(short) + '">' + U.esc(name) + '<span>Fantasy Football' + (s && s.league.season ? ' ’' + String(s.league.season).slice(-2) : '') + '</span></div></a>' + desk +
-      (title ? '<div class="status" id="status" aria-live="polite"><b>' + U.esc(title) + '</b><small>' + U.esc(updated) + '</small></div>' : '<div class="status"></div>') +
+      // (a demo on a website says so with a small tag on the week's line)
+      (title ? '<div class="status" id="status" aria-live="polite">' + (APP.demoTag ? '<span class="st-row"><span class="demo-tag">' + U.esc(APP.demoTag) + '</span><b>' + U.esc(title) + '</b></span>' : '<b>' + U.esc(title) + '</b>') + '<small>' + U.esc(updated) + '</small></div>' : '<div class="status"></div>') +
       (b && !b.setup ? '<button class="refresh' + (APP.state.busy ? ' busy' : '') + '" type="button" data-act="reload" aria-label="Refresh">' + APP.icon('refresh') + '</button>' : '') + '</div></header>' +
       banner + '<main id="main">' + inner + '</main>' + bar;
   };

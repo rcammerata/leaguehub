@@ -50,10 +50,9 @@ Commit the rebuilt `dist/` with your change. Every league's Google side picks it
 
 ## The Demo
 
-`docs/demo/` is the demo on the website: live demos (below) of the made-up Sunday Funday League mid-season, in the
-playoffs, on draft day, and playing on ESPN, with a page to pick who you are and the time of year. Everything works
-in the page and nothing is saved. `npm run demo` makes it again (the publish does too), and GitHub Pages serves it at
-[rcammerata.github.io/leaguehub/demo](https://rcammerata.github.io/leaguehub/demo/).
+`docs/demo/` is the demo on the website: a live demo (below) of the made-up Sunday Funday League mid-season, used as its
+commissioner. Everything works in the page and nothing is saved. `npm run demo` makes it again (the publish does too),
+and GitHub Pages serves it at [rcammerata.github.io/leaguehub/demo](https://rcammerata.github.io/leaguehub/demo/).
 
 ## Team Logos
 
@@ -69,7 +68,8 @@ offseason, the preseason, draft day, and a league that plays on ESPN, mid-season
 and in the offseason), and a
 bar at the top to switch between the commissioner, a manager, and someone not signed in (`?as=commish`, `manager`, or
 `visitor` on a demo's address opens it as that person). ESPN's answers are recorded when a demo is made, so a demo needs nothing else
-and saves nothing (reloading it starts it over). With `--public` (for a website) the demos show ESPN's pictures the way
-the app does, and the folder gets a page to pick a demo from. `node tests/live_test.js <folder>` clicks through every demo the
+and saves nothing (reloading it starts it over). With `--public` (for a website) there's one demo (the first one named)
+right in the folder, as the commissioner with no switching, showing ESPN's pictures the way the app does.
+`node tests/live_test.js <folder>` clicks through every demo the
 way a person would. `node tools/live-pics.js` adds player pictures and NFL logos for a private copy; they're ESPN's,
 so keep them off public sites.
