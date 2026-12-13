@@ -313,7 +313,7 @@
       // (whole-dollar prizes with the extra going to next season: what this season's rounding left)
       let carryIn = 0;
       if (s.money.enabled && s.money.rounding === 'carry') {
-        try { carryIn = LH.money.summary(s, league.teams, sd.results || {}, st.tx || [], sd.keepers || [], G.places(league, sd, standings, G.bracket(league, sd, standings)), sd.payments || [], sd.carryIn).leftover || 0; } catch (err) { carryIn = 0; }
+        try { carryIn = LH.money.summary(s, league.teams, sd.results || {}, st.tx || [], sd.keepers || [], G.places(league, sd, standings, G.bracket(league, sd, standings)), sd.payments || [], sd.carryIn, G.moneyOpts(league)).leftover || 0; } catch (err) { carryIn = 0; }
       }
       league.settings = LH.settings.apply(s, { 'league.season': year + 1, 'draft.when': null });
       const ns = league.settings;

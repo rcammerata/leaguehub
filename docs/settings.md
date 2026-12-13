@@ -140,6 +140,7 @@ Fees, prizes, and payment options.
 | Keeper fee by last year’s round | A player kept last year counts as round 1. | none |
 | Free pickups per team |  | 0 |
 | Fee per pickup after that |  | $0 |
+| Moves before the season’s first game are free | They don’t count toward free pickups or fees. Turn this off to count every move after the draft. | on |
 | Show each pickup’s fee on Activity | In parentheses after the team’s name. | off |
 | Fee per trade (each team) |  | $0 |
 | Weekly high score prize | Ties split it. | $0 |

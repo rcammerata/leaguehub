@@ -1,6 +1,6 @@
-/* League Hub app, built 2026-12-12 23:45 */
+/* League Hub app, built 2026-12-13 03:09 */
 ;
-window.LH_CONFIG = {"api":"","product":{"id":"leaguehub","name":"League Hub","shortName":"League Hub","color":"#2f81f7","logo":{"type":"preset","value":"football","color":"#2f81f7"},"marks":{},"defaults":{"brand.color":"#2f81f7","brand.logo":{"type":"preset","value":"football","color":"#2f81f7"}},"appUrl":"","docsUrl":"https://github.com/rcammerata/leaguehub/blob/main/docs/setup.md","history":[],"publicTabs":null,"espnTrial":false,"txRule":null,"feedback":false,"iconUrl":"https://raw.githubusercontent.com/rcammerata/leaguehub/main/docs/images/icon-192.png","oneTime":[],"selfHost":true},"version":"2026-12-12 23:45","demo":true};
+window.LH_CONFIG = {"api":"","product":{"id":"leaguehub","name":"League Hub","shortName":"League Hub","color":"#2f81f7","logo":{"type":"preset","value":"football","color":"#2f81f7"},"marks":{},"defaults":{"brand.color":"#2f81f7","brand.logo":{"type":"preset","value":"football","color":"#2f81f7"}},"appUrl":"","docsUrl":"https://github.com/rcammerata/leaguehub/blob/main/docs/setup.md","history":[],"publicTabs":null,"espnTrial":false,"txRule":null,"feedback":false,"iconUrl":"https://raw.githubusercontent.com/rcammerata/leaguehub/main/docs/images/icon-192.png","oneTime":[],"selfHost":true},"version":"2026-12-13 03:09","demo":true};
 ;
 /*
  * League engine, part 1: shared helpers.
@@ -493,6 +493,8 @@ window.LH_CONFIG = {"api":"","product":{"id":"leaguehub","name":"League Hub","sh
       { key: 'money.keeperFees', label: 'Keeper fee by last year’s round', type: 'fees', dflt: [], when: 'money.enabled=true', help: 'A player kept last year counts as round 1.' },
       { key: 'money.freeMoves', label: 'Free pickups per team', type: 'number', min: 0, max: 100, dflt: 0, when: 'money.enabled=true' },
       { key: 'money.moveFee', label: 'Fee per pickup after that', type: 'money', dflt: 0, when: 'money.enabled=true' },
+      { key: 'money.freeBeforeSeason', label: 'Moves before the season’s first game are free', type: 'toggle', dflt: true, when: 'money.enabled=true',
+        help: 'They don’t count toward free pickups or fees. Turn this off to count every move after the draft.' },
       { key: 'money.showFees', label: 'Show each pickup’s fee on Activity', type: 'toggle', dflt: false, when: 'money.enabled=true', help: 'In parentheses after the team’s name.' },
       { key: 'money.tradeFee', label: 'Fee per trade (each team)', type: 'money', dflt: 0, when: 'money.enabled=true' },
       { key: 'money.weeklyPrize', label: 'Weekly high score prize', type: 'money', dflt: 0, when: 'money.enabled=true', help: 'Ties split it.' },
@@ -1887,11 +1889,26 @@ window.LH_CONFIG = {"api":"","product":{"id":"leaguehub","name":"League Hub","sh
     raw.map((v, i) => ({ i, f: v - down[i] })).filter(x => x.f > 1e-9).sort((x, y) => y.f - x.f || x.i - y.i).forEach(x => { if (extra > 0) { down[x.i]++; extra--; } });
     return down;
   };
+  // The pickups and trades that count, each with its fee: a Map of move -> fee, in time order. Undone moves don't count,
+  // and (money.freeBeforeSeason, on unless the league turns it off) neither does anything before the season's first
+  // game. opts: { seasonStart: that game's time, importRule: { freeMoves, moveFee } for moves brought in from ESPN (the
+  // rule the league went by then; without it they keep the fee they came in with) }.
+  MO.moveFees = (s, tx, opts) => {
+    const m = s.money, o = opts || {}, rule = o.importRule, start = m.freeBeforeSeason !== false ? Number(o.seasonStart) || 0 : 0;
+    const out = new Map(), count = {};
+    (tx || []).filter(t => !t.undone && (t.type === 'add' || t.type === 'claim' || t.type === 'trade') && !(start && t.at < start))
+      .sort((a, b) => a.at - b.at).forEach(t => {
+        if (t.type === 'trade') { out.set(t, U.num(m.tradeFee)); return; }
+        const n = count[t.team] = (count[t.team] || 0) + 1;
+        out.set(t, !t.imported ? (n > m.freeMoves ? U.num(m.moveFee) : 0) : rule ? (n > (Number(rule.freeMoves) || 0) ? U.num(rule.moveFee) : 0) : U.num(t.fee));
+      });
+    return out;
+  };
   // results: { week: { teamId: points } } for finished weeks; tx: the transaction log;
   // keepers: [{ team, player, lastRound, kept }] (this season's keepers: last year's round, and whether he was kept then)
   // places: { champion: [ids], points: [ids] } (1st, 2nd, 3rd…) once the season is over; payments: [{ team, amount }]
-  // carryIn: what last season's rounding left for this season's pot (money.rounding 'carry')
-  MO.summary = (s, teams, results, tx, keepers, places, payments, carryIn) => {
+  // carryIn: what last season's rounding left for this season's pot (money.rounding 'carry'); opts: see MO.moveFees
+  MO.summary = (s, teams, results, tx, keepers, places, payments, carryIn, opts) => {
     const m = s.money, row = {};
     teams.forEach(t => { row[t.id] = { team: t.id, entry: m.entry, keeper: 0, keepers: [], moves: 0, moveFees: 0, trades: 0, tradeFees: 0, weekly: 0, weeklyWins: [], prizes: 0, paid: 0 }; });
     (keepers || []).forEach(k => {
@@ -1899,12 +1916,9 @@ window.LH_CONFIG = {"api":"","product":{"id":"leaguehub","name":"League Hub","sh
       const last = k.lastRound != null ? k.lastRound : k.round, fee = MO.keeperFee(s, last, k.kept);
       r.keeper += fee; r.keepers.push({ id: k.player, round: MO.keeperRound(s, last, k.kept), fee });
     });
-    const counted = {};
-    (tx || []).filter(t => !t.undone).sort((a, b) => a.at - b.at).forEach(t => {
+    MO.moveFees(s, tx, opts).forEach((fee, t) => {
       const r = row[t.team]; if (!r) return;
-      // (moves brought in from ESPN keep the fee they had then)
-      if (t.type === 'add' || t.type === 'claim') { r.moves++; counted[t.team] = (counted[t.team] || 0) + 1; r.moveFees += t.imported ? U.num(t.fee) : counted[t.team] > m.freeMoves ? m.moveFee : 0; }
-      if (t.type === 'trade') { r.trades++; r.tradeFees += m.tradeFee; }
+      if (t.type === 'trade') { r.trades++; r.tradeFees += fee; } else { r.moves++; r.moveFees += fee; }
     });
     // Weekly high score: ties split it
     Object.keys(results || {}).forEach(w => {
@@ -2030,6 +2044,7 @@ window.LH_CONFIG = {"api":"","product":{"id":"leaguehub","name":"League Hub","sh
       if (m.entry) out.push('Entry is ' + U.money(m.entry) + fees + '.');
       if (m.moveFee) out.push('Pickups are ' + U.money(m.moveFee) + ' each' + (m.freeMoves ? ' after your first ' + m.freeMoves : '') + '.');
       if (m.tradeFee) out.push('Trades cost ' + U.money(m.tradeFee) + ' per team.');
+      if ((m.moveFee || m.tradeFee) && m.freeBeforeSeason !== false) out.push((m.moveFee && m.tradeFee ? 'Pickups and trades' : m.moveFee ? 'Pickups' : 'Trades') + ' before the season’s first game are free.');
       if (m.weeklyPrize) out.push('The top scorer each week wins ' + U.money(m.weeklyPrize) + '. Ties split it.');
     }
     out.push('Total points count every week, playoffs included.');
@@ -2068,15 +2083,18 @@ window.LH_CONFIG = {"api":"","product":{"id":"leaguehub","name":"League Hub","sh
     const lim = Object.keys(s.roster.limits || {}).filter(k => s.roster.limits[k] > 0);
     if (lim.length) lineup.push(['Position Limits', lim.map(k => (k === 'DST' ? s.display.dstLabel : k) + ' ' + s.roster.limits[k]).join(', ')]);
     tabs.push({ id: 'lineup', title: 'Lineup', rows: lineup });
-    // Scoring (the stat tables are drawn by the page; these are the extra rules)
+    // Scoring: the page draws the stat tables under "Points for Each Stat", with what a catch is worth under that
+    // heading (lede) and the league's other scoring rules in a few sentences (extras), not a table
     const P = s.scoring.partial || {}, yards = ['passing', 'rushing', 'receiving'].filter(k => P[k]), allowed = [P.yardsAllowed ? 'yards' : '', P.pointsAllowed ? 'points' : ''].filter(Boolean);
-    const scoring = [['Scoring', opt('scoring.preset')]];
-    if (yards.length) scoring.push(['Partial Yards', 'Every ' + and(yards) + ' yard counts']);
-    if (P.kicking) scoring.push(['Field Goals', 'Distance ÷ 10 (a 45-yarder is 4.5)']);
-    if (allowed.length) scoring.push(['Defense Allowed', 'Slides between tiers (' + and(allowed) + ')']);
-    if (P.returns) scoring.push(['Returns', 'Every return yard and tackle counts']);
-    if (LH.scoring.rounds(s.scoring)) scoring.push(['Decimals', (s.scoring.decimals === 2 ? 'Two' : 'One') + ', never rounded up']);
-    tabs.push({ id: 'scoring', title: 'Scoring', rows: scoring });
+    const rec = Number((s.scoring.items || {})[53]) || 0, preset = s.scoring.preset !== 'custom' ? opt('scoring.preset') + ': ' : '';
+    const catches = !rec ? 'no points for catches' : rec === 1 ? 'a point per catch' : rec === 0.5 ? 'half a point per catch' : U.plural(rec, 'point') + ' per catch';
+    const extras = [];
+    if (yards.length) extras.push('Partial points: every ' + and(yards) + ' yard counts.');
+    if (P.kicking) extras.push('Field goals are worth the distance ÷ 10 (a 45-yarder is 4.5).');
+    if (allowed.length) extras.push('Defense points for ' + and(allowed) + ' allowed slide between the tiers.');
+    if (P.returns) extras.push('Every return yard and tackle counts.');
+    if (LH.scoring.rounds(s.scoring)) extras.push('Scores keep ' + (s.scoring.decimals === 2 ? 'two decimal places' : 'one decimal place') + ' and are never rounded up.');
+    tabs.push({ id: 'scoring', title: 'Scoring', rows: [], lede: preset ? preset + catches : catches[0].toUpperCase() + catches.slice(1), extras });
     // Moves
     const moves = [['Waiver Order', { rolling: 'Reverse draft order; whoever gets a player goes to the back', reverse: 'Reverse standings, reset weekly', reverseTotal: 'Reverse total points, reset weekly', faab: 'Blind bidding, ' + U.money(s.waivers.budget) + ' for the season' }[s.waivers.type]],
       ['Waivers Run', 'Every day at ' + hour(s.waivers.hour) + ' Eastern']];
@@ -2105,6 +2123,7 @@ window.LH_CONFIG = {"api":"","product":{"id":"leaguehub","name":"League Hub","sh
       (m.keeperFees || []).forEach((f, i) => { if (f) money.push(['Keeper, Round ' + (i + 1), U.money(f)]); });
       if (m.moveFee) money.push(['Pickups', U.money(m.moveFee) + ' each' + (m.freeMoves ? ' after your first ' + m.freeMoves : '') + (s.waivers.byeSwap ? ' (the bye-week swap is free)' : '')]);
       if (m.tradeFee) money.push(['Trades', U.money(m.tradeFee) + ' per team']);
+      if ((m.moveFee || m.tradeFee) && m.freeBeforeSeason !== false) money.push(['Before the First Game', (m.moveFee && m.tradeFee ? 'Pickups and trades' : m.moveFee ? 'Pickups' : 'Trades') + ' are free']);
       if (m.weeklyPrize) money.push(['Weekly High Score', U.money(m.weeklyPrize) + ' (ties split it)']);
       const pct = (l) => (l || []).filter(Boolean).map((x, i) => U.ordinal(i + 1) + ' ' + x + '%').join(', ');
       if ((m.payouts.champion || []).some(Boolean)) money.push([s.league.champLabel || 'Championship', pct(m.payouts.champion)]);
@@ -2334,6 +2353,17 @@ window.LH_CONFIG = {"api":"","product":{"id":"leaguehub","name":"League Hub","sh
   // (a league on ESPN is always open: its link is the league's page, and only the commissioner signs in)
   APP.publicOn = () => { const b = APP.state.boot; return !!(b && !b.setup && !b.private && (U.deepGet(b, 'settings.league.public') !== false || U.deepGet(b, 'settings.league.mode') === 'espn')); };
   APP.visitor = () => !APP.state.token && APP.publicOn();
+  // This Week's name and icon at the times of year it isn't a week: the preseason (keepers and the draft), the season
+  // over (its champion), and before a season with no NFL schedule yet. null the rest of the year.
+  APP.homeTab = () => {
+    const b = APP.state.boot, wk = b && b.week;
+    if (!b || b.setup || b.private) return null;
+    if (b.preseason) return ['Preseason', 'draft'];
+    if (wk && !wk.shown) return APP.seasonOver() ? ['Season Over', 'flag'] : ['Offseason', 'clock'];
+    return null;
+  };
+  // After the league's last week, with its scores in (until Start the Next Season)
+  APP.seasonOver = () => { const b = APP.state.boot, wk = b && b.week; return !!(wk && wk.current === null && Object.keys(b.results || {}).length); };
   APP.visitorTabs = () => {
     const b = APP.state.boot || {}, own = (C.product || {}).publicTabs;
     if (own) return own.filter(t => t[0] !== 'money' || b.money);
@@ -2512,15 +2542,15 @@ window.LH_CONFIG = {"api":"","product":{"id":"leaguehub","name":"League Hub","sh
     const n = signed && !(s && s.league.mode === 'espn') ? unreadCount() : 0;
     const wk = b && b.week, draftLive = b && b.draft && b.draft.status === 'live';
     // (a league with its public page off shows only its name until someone signs in, so no week either; before the
-    // draft it's the preseason, and This Week is called Preseason too)
-    const title = !b || b.setup || b.private ? '' : draftLive ? 'Draft' : b.preseason ? 'Preseason' : wk && wk.shown ? 'Week ' + wk.shown : wk && wk.current === null && Object.keys(b.results || {}).length ? 'Season Over' : 'Offseason';
-    const nameOf = (t) => t[0] === 'home' && b && b.preseason ? 'Preseason' : t[1];
+    // draft it's the preseason, and This Week's tab says so too: see APP.homeTab)
+    const title = !b || b.setup || b.private ? '' : draftLive ? 'Draft' : b.preseason ? 'Preseason' : wk && wk.shown ? 'Week ' + wk.shown : APP.seasonOver() ? 'Season Over' : 'Offseason';
+    const ht = APP.homeTab(), nameOf = (t) => t[0] === 'home' && ht ? ht[0] : t[1], iconOf = (t) => APP.icon(t[0] === 'home' && ht ? ht[1] : t[2]);
     const updated = b && b.at && !b.private ? 'Updated ' + APP.ago(b.at) : '';
     const cur = (t) => tab === t ? ' aria-current="page"' : '';
     const desk = signed ? '<nav class="desk-nav" aria-label="Pages">' + DESK.map(t => '<a href="#' + t[0] + '"' + cur(t[0]) + '>' + nameOf(t) + (t[0] === 'messages' ? dot(n) : '') + '</a>').join('') + '</nav>'
       : visitor ? '<nav class="desk-nav" aria-label="Pages">' + VT.map(t => '<a href="#' + t[0] + '"' + cur(t[0]) + '>' + nameOf(t) + '</a>').join('') + '</nav>' : '';
-    const bar = visitor ? '<nav class="tabbar" aria-label="Pages">' + VT.map(t => '<a href="#' + t[0] + '"' + (tab === t[0] ? ' aria-current="page"' : '') + '>' + APP.icon(t[2]) + nameOf(t) + '</a>').join('') + '</nav>'
-      : signed ? '<nav class="tabbar" aria-label="Pages">' + TABS.map(t => '<a href="#' + t[0] + '"' + (tab === t[0] || (t[0] === 'more' && tab === 'messages') ? ' aria-current="page"' : '') + '>' + APP.icon(t[2]) + nameOf(t) + (t[0] === 'more' ? dot(n) : '') + '</a>').join('') + '</nav>' : '';
+    const bar = visitor ? '<nav class="tabbar" aria-label="Pages">' + VT.map(t => '<a href="#' + t[0] + '"' + (tab === t[0] ? ' aria-current="page"' : '') + '>' + iconOf(t) + nameOf(t) + '</a>').join('') + '</nav>'
+      : signed ? '<nav class="tabbar" aria-label="Pages">' + TABS.map(t => '<a href="#' + t[0] + '"' + (tab === t[0] || (t[0] === 'more' && tab === 'messages') ? ' aria-current="page"' : '') + '>' + iconOf(t) + nameOf(t) + (t[0] === 'more' ? dot(n) : '') + '</a>').join('') + '</nav>' : '';
     const bk = b && b.backup, boss = APP.isCommish();
     const banner = APP.demo && APP.demoBar ? APP.demoBar() : APP.demo ? '<div class="banner"><p><span>A demo with a made-up league. Nothing you change is saved.</span>' + (P.docsUrl ? '<a href="' + U.esc(P.docsUrl) + '" target="_blank" rel="noopener">Set Up Your Own League</a>' : '') + '</p></div>'
       : APP.state.err && b ? '<div class="banner"><p><span>Couldn’t reach the league. Showing the scores from ' + U.esc(U.when(b.at)) + '.' + (boss && !APP.onEspn() ? ' If this lasts, you can run the league from your spreadsheet’s Backup Mode tab.' : '') + '</span><button type="button" data-act="reload">Try Again</button></p></div>'
@@ -2672,7 +2702,10 @@ window.LH_CONFIG = {"api":"","product":{"id":"leaguehub","name":"League Hub","sh
     check: '<circle cx="12" cy="12" r="9" ' + S + '/><path d="M8 12.5l2.6 2.6L16 9.5" ' + S + '/>',
     info: '<circle cx="12" cy="12" r="9" ' + S + '/><path d="M12 11v5M12 7.6v.01" ' + S + ' stroke-width="2.4"/>',
     clear: '<circle cx="12" cy="12" r="10" fill="currentColor"/><path d="M8.5 8.5l7 7M15.5 8.5l-7 7" fill="none" stroke="var(--panel)" stroke-width="2.2" stroke-linecap="round"/>',
-    tv: '<rect x="3" y="5" width="18" height="12" rx="2" ' + S + '/><path d="M8 21h8M12 17v4" ' + S + '/>'
+    tv: '<rect x="3" y="5" width="18" height="12" rx="2" ' + S + '/><path d="M8 21h8M12 17v4" ' + S + '/>',
+    // (This Week's tab when the season is over, and before the next one starts)
+    flag: '<path d="M5 21V3.5" ' + S + '/><path d="M5 4h13l-3 4.5 3 4.5H5" ' + S + '/>',
+    clock: '<circle cx="12" cy="12" r="9" ' + S + '/><path d="M12 7v5l3.5 2" ' + S + '/>'
   };
   APP.icon = (n, cls) => '<svg viewBox="0 0 24 24" aria-hidden="true"' + (cls ? ' class="' + cls + '"' : '') + '>' + (I[n] || '') + '</svg>';
   APP.back = (href, label) => '<a class="back" href="' + href + '">' + APP.icon('back') + esc(label) + '</a>';
@@ -3047,7 +3080,7 @@ window.LH_CONFIG = {"api":"","product":{"id":"leaguehub","name":"League Hub","sh
   // the way to the bracket, the final standings, and League History. Before a season starts: last season's champion.
   const offseason = () => {
     const b = APP.state.boot, s = APP.settings(), br = b.bracket, h = (b.history || [])[0], d = b.draft || {};
-    const parts = [], over = b.week && b.week.current === null && Object.keys(b.results || {}).length;
+    const parts = [], over = APP.seasonOver();
     if (over && br && br.champion) {
       const label = s.league.champLabel || 'Championship', team = APP.team(br.champion);
       const total = (id) => U.sum(Object.keys(b.results || {}), w => U.num((b.results[w] || {})[id]));
@@ -3069,7 +3102,7 @@ window.LH_CONFIG = {"api":"","product":{"id":"leaguehub","name":"League Hub","sh
     const b = APP.state.boot, wk = b.week, s = APP.settings();
     // (from Start the Next Season until the draft is done, This Week is the Preseason: the draft, keepers, draft order)
     if (b.preseason && APP.views.preseason) return APP.views.preseason();
-    if (!wk.shown) return APP.title(wk.current === null && Object.keys(b.results || {}).length ? 'Season Over' : 'Offseason', b.league.season + ' Season') + offseason();
+    if (!wk.shown) return APP.title(APP.seasonOver() ? 'Season Over' : 'Offseason', b.league.season + ' Season') + offseason();
     const held = wk.current && wk.shown !== wk.current;
     let html = APP.title('Week ' + wk.shown, wk.playoff ? APP.roundName(wk.shown) || 'Playoffs' : 'Regular Season');
     // before the draft (nobody has players yet): when it is, and the way in
@@ -3256,7 +3289,7 @@ window.LH_CONFIG = {"api":"","product":{"id":"leaguehub","name":"League Hub","sh
     const head = (id, sc, res, cls) => '<div class="mh-side ' + cls + ' ' + res + '"><div class="mh-top">' + APP.logo(id) + '<div class="mh-score">' + APP.pts(sc.actual) + '</div></div>' +
       '<div class="tn">' + esc(APP.team(id).name) + '</div><div class="mg">' + (esc([APP.team(id).manager, record(id)].filter(Boolean).join(' ')) || NBSP) + '</div><div class="note">' + noteHtml(sc, res) + '</div>' + (sc.manual ? '<div class="mg">Score entered by the commissioner</div>' : '') + '</div>';
     const past = APP.state.pastWk;
-    let html = (past ? APP.back('#week/' + past, 'Week ' + past) : APP.back('#home', 'This Week')) + '<div class="card mh" style="--mc:' + colorOf(g) + '">' +
+    let html = (past ? APP.back('#week/' + past, 'Week ' + past) : APP.back('#home', (APP.homeTab() || [])[0] || 'This Week')) + '<div class="card mh" style="--mc:' + colorOf(g) + '">' +
       (past ? '<div class="mh-k">' + esc((gameLabel(g) ? gameLabel(g) + ', ' : '') + 'Week ' + wk + ', Final') + '</div>' : gameLabel(g) ? '<div class="mh-k">' + esc(gameLabel(g)) + ' (Week ' + wk + ')</div>' : '') + '<div class="mh-grid">' + head(g.a, A, r[0], 'L') + head(g.b, B, r[1], 'R') + '</div>';
     if (APP.settings().display.winProb && (A.starters.length || B.starters.length)) {
       const pa = V.shownPct(APP.winProb(A, B), r[2]), my = APP.state.token ? APP.myTeam() : '';
@@ -4314,9 +4347,11 @@ window.LH_CONFIG = {"api":"","product":{"id":"leaguehub","name":"League Hub","sh
     const tabs = LH.rulesTables(s, b.teams.length, (b.divisions || []).length);
     const tid = tabs.some(t => t.id === part) ? part : tabs[0].id, tab = tabs.filter(t => t.id === tid)[0];
     const rowsHtml = (rows) => '<div class="card"><table class="tbl rtbl"><tbody>' + rows.map(r => '<tr><td>' + esc(r[0]) + '</td><td class="v">' + esc(r[1]) + '</td></tr>').join('') + '</tbody></table></div>';
+    // (Scoring: the stat tables, with what a catch is worth under the heading and any other scoring rules after it)
     const body = tab.list ? '<div class="card rules-card"><ul class="rules">' + tab.list.map(r => '<li>' + esc(r) + '</li>').join('') + '</ul></div>'
-      : rowsHtml(tab.rows) + (tab.note ? '<p class="sub" style="margin-top:8px">' + esc(tab.note) + '</p>' : '') +
-        (tid === 'scoring' ? APP.section('Points for Each Stat') + (tables || '<div class="card empty"><p class="sub">No scoring set yet.</p></div>') : '');
+      : tid === 'scoring' ? APP.section('Points for Each Stat', tab.lede) + (tab.extras.length ? '<p class="sub rules-extra">' + esc(tab.extras.join(' ')) + '</p>' : '') +
+        (tables || '<div class="card empty"><p class="sub">No scoring set yet.</p></div>')
+      : rowsHtml(tab.rows) + (tab.note ? '<p class="sub" style="margin-top:8px">' + esc(tab.note) + '</p>' : '');
     return APP.title('League Rules') + '<div class="chips" role="group" aria-label="Choose a part">' + tabs
       .map(x => '<button type="button" class="chip" data-go="#rules/' + x.id + '" aria-pressed="' + (x.id === tid) + '">' + esc(x.title) + '</button>').join('') + '</div><div class="rules-page">' + body + '</div>';
   };
@@ -4785,9 +4820,11 @@ window.LH_CONFIG = {"api":"","product":{"id":"leaguehub","name":"League Hub","sh
     const everyone = !k.hidden && Object.keys(k.picks || {}).length;
     // a selector at the top: your pick for next season, this season's keepers, and everyone's picks once they show
     // (a league on ESPN picks keepers on ESPN: just this season's list here; in the preseason the picks are this
-    // season's, so your pick comes first and this season's list is everyone's once it shows)
-    const tabs = k.espn ? [['season', k.season + ' Keepers']] : k.pre ? [my ? ['mine', k.next + ' Keeper'] : null, !k.hidden || !my ? ['season', k.season + ' Keepers'] : null].filter(Boolean)
-      : [my ? ['mine', k.next + ' Keeper'] : null, ['season', k.season + ' Keepers'], everyone ? ['next', 'Everyone’s ' + k.next] : null].filter(Boolean);
+    // season's, so your pick comes first and this season's list is everyone's once it shows; once the season is
+    // over, everyone's picks for next season come before this season's list)
+    const nextTab = everyone ? ['next', 'Everyone’s ' + k.next] : null, seasonTab = ['season', k.season + ' Keepers'];
+    const tabs = k.espn ? [seasonTab] : k.pre ? [my ? ['mine', k.next + ' Keeper'] : null, !k.hidden || !my ? seasonTab : null].filter(Boolean)
+      : [my ? ['mine', k.next + ' Keeper'] : null].concat(APP.seasonOver() ? [nextTab, seasonTab] : [seasonTab, nextTab]).filter(Boolean);
     let tab = tabArg || st.keepTab || (my && (k.open || k.pre) ? 'mine' : 'season');
     if (!tabs.some(x => x[0] === tab)) tab = tabs[0][0];
     st.keepTab = tab;

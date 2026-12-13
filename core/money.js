@@ -26,11 +26,26 @@
     raw.map((v, i) => ({ i, f: v - down[i] })).filter(x => x.f > 1e-9).sort((x, y) => y.f - x.f || x.i - y.i).forEach(x => { if (extra > 0) { down[x.i]++; extra--; } });
     return down;
   };
+  // The pickups and trades that count, each with its fee: a Map of move -> fee, in time order. Undone moves don't count,
+  // and (money.freeBeforeSeason, on unless the league turns it off) neither does anything before the season's first
+  // game. opts: { seasonStart: that game's time, importRule: { freeMoves, moveFee } for moves brought in from ESPN (the
+  // rule the league went by then; without it they keep the fee they came in with) }.
+  MO.moveFees = (s, tx, opts) => {
+    const m = s.money, o = opts || {}, rule = o.importRule, start = m.freeBeforeSeason !== false ? Number(o.seasonStart) || 0 : 0;
+    const out = new Map(), count = {};
+    (tx || []).filter(t => !t.undone && (t.type === 'add' || t.type === 'claim' || t.type === 'trade') && !(start && t.at < start))
+      .sort((a, b) => a.at - b.at).forEach(t => {
+        if (t.type === 'trade') { out.set(t, U.num(m.tradeFee)); return; }
+        const n = count[t.team] = (count[t.team] || 0) + 1;
+        out.set(t, !t.imported ? (n > m.freeMoves ? U.num(m.moveFee) : 0) : rule ? (n > (Number(rule.freeMoves) || 0) ? U.num(rule.moveFee) : 0) : U.num(t.fee));
+      });
+    return out;
+  };
   // results: { week: { teamId: points } } for finished weeks; tx: the transaction log;
   // keepers: [{ team, player, lastRound, kept }] (this season's keepers: last year's round, and whether he was kept then)
   // places: { champion: [ids], points: [ids] } (1st, 2nd, 3rd…) once the season is over; payments: [{ team, amount }]
-  // carryIn: what last season's rounding left for this season's pot (money.rounding 'carry')
-  MO.summary = (s, teams, results, tx, keepers, places, payments, carryIn) => {
+  // carryIn: what last season's rounding left for this season's pot (money.rounding 'carry'); opts: see MO.moveFees
+  MO.summary = (s, teams, results, tx, keepers, places, payments, carryIn, opts) => {
     const m = s.money, row = {};
     teams.forEach(t => { row[t.id] = { team: t.id, entry: m.entry, keeper: 0, keepers: [], moves: 0, moveFees: 0, trades: 0, tradeFees: 0, weekly: 0, weeklyWins: [], prizes: 0, paid: 0 }; });
     (keepers || []).forEach(k => {
@@ -38,12 +53,9 @@
       const last = k.lastRound != null ? k.lastRound : k.round, fee = MO.keeperFee(s, last, k.kept);
       r.keeper += fee; r.keepers.push({ id: k.player, round: MO.keeperRound(s, last, k.kept), fee });
     });
-    const counted = {};
-    (tx || []).filter(t => !t.undone).sort((a, b) => a.at - b.at).forEach(t => {
+    MO.moveFees(s, tx, opts).forEach((fee, t) => {
       const r = row[t.team]; if (!r) return;
-      // (moves brought in from ESPN keep the fee they had then)
-      if (t.type === 'add' || t.type === 'claim') { r.moves++; counted[t.team] = (counted[t.team] || 0) + 1; r.moveFees += t.imported ? U.num(t.fee) : counted[t.team] > m.freeMoves ? m.moveFee : 0; }
-      if (t.type === 'trade') { r.trades++; r.tradeFees += m.tradeFee; }
+      if (t.type === 'trade') { r.trades++; r.tradeFees += fee; } else { r.moves++; r.moveFees += fee; }
     });
     // Weekly high score: ties split it
     Object.keys(results || {}).forEach(w => {

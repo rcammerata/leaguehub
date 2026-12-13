@@ -51,11 +51,11 @@
     const main = all.filter(t => !(t.type === 'trade' && t.mirror && (byTrade[t.tradeId] || []).length > 1)).reverse();
     const pages = Math.max(1, Math.ceil(main.length / n)), pg = Math.min(Math.max(1, Math.floor(Number(page)) || 1), pages), list = [];
     main.slice((pg - 1) * n, pg * n).forEach(t => { if (t.type === 'trade' && t.tradeId && byTrade[t.tradeId]) byTrade[t.tradeId].forEach(x => list.push(x)); else list.push(t); });
-    const players = {};
+    const players = {}, fees = s.money.enabled && s.money.showFees ? LH.money.moveFees(s, st.tx || [], G.moneyOpts(league)) : new Map();
     list.forEach(t => (t.adds || []).concat(t.drops || []).forEach(id => { const u = uni[id] || []; players[id] = { n: u[0] || 'Player ' + id, pos: u[1] || '', tm: u[2] || '' }; }));
     return { ok: true, page: pg, pages, total: main.length, teams: league.teams.map(t => ({ id: t.id, name: t.name })), players,
       tx: list.map(t => ({ at: t.at, type: t.type, team: t.team, adds: t.adds || [], drops: t.drops || [], tradeId: t.tradeId || undefined, mirror: t.mirror || undefined,
-        note: t.type === 'commish' || t.type === 'undo' ? t.note : undefined, fee: s.money.enabled && s.money.showFees ? t.fee : undefined })) };
+        note: t.type === 'commish' || t.type === 'undo' ? t.note : undefined, fee: fees.get(t) || undefined })) };
   };
   // A picture from the web (ESPN's own pictures need the ESPN codes): { type, bytes }, or an error in plain words
   // A picture's width and height from its first bytes (PNG, GIF, JPEG, WebP; null for anything else, like SVG)

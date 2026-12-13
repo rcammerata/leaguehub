@@ -281,7 +281,7 @@ a.match:active{transform:scale(.995)}
 .lines div{display:flex;justify-content:space-between;gap:12px;font-size:14px;color:var(--muted)}
 .lines div b{color:var(--text);font-weight:600}
 .lines .sum{border-top:1px solid var(--line);padding-top:6px;margin-top:2px;color:var(--text);font-weight:700}
-.payouts{display:grid;grid-template-columns:1fr 1fr;gap:12px}
+.payouts{display:grid;grid-template-columns:1fr;gap:12px}
 /* Payment options at the bottom of the Money page: a heading with a + right after it that opens it (a − once open) */
 .payopts > summary{display:flex;align-items:center;justify-content:flex-start;gap:12px;list-style:none;cursor:pointer}
 .payopts > summary::-webkit-details-marker{display:none}
@@ -327,6 +327,9 @@ a.match:active{transform:scale(.995)}
 .so-who span{min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 .place .amt{white-space:nowrap}
 .so-go{margin-top:14px}
+.payouts.so .place{align-items:center}
+/* League Rules, Scoring: the league's other scoring rules, in a few sentences under the heading */
+.rules-extra{max-width:600px;margin:0 0 4px;line-height:1.45}
 .place:first-of-type{border-top:0}
 .place .p{font-stretch:62%;font-weight:800;font-size:18px;color:var(--muted)}
 .place .amt{font-stretch:75%;font-weight:800;font-size:18px}
@@ -418,6 +421,7 @@ textarea.cm-in{min-height:84px;resize:vertical;font-size:14px;word-break:break-a
   main{padding-top:26px}
   h1{font-size:56px}
   .matches{grid-template-columns:1fr 1fr}
+  .payouts{grid-template-columns:1fr 1fr}
   .lr{grid-template-columns:minmax(0,1fr) 56px 46px 56px minmax(0,1fr)}
   .lr .pl{padding:8px 8px 8px 14px}
   .lr .pl.R{padding:8px 14px 8px 8px}
@@ -430,7 +434,7 @@ textarea.cm-in{min-height:84px;resize:vertical;font-size:14px;word-break:break-a
 @media (max-width:420px){
   .wordmark{font-size:16px}
   .wordmark span{display:none}
-  .payouts,.season-cols{grid-template-columns:1fr}
+  .season-cols{grid-template-columns:1fr}
   .score{font-size:40px}
   .tabbar a{font-size:10.5px}
 }

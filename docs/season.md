@@ -47,6 +47,9 @@ picking. Everyone's keepers show once picking closes or the draft starts.
   ESPN's stat corrections).
 - **A longer or shorter regular season** (League Settings, then Schedule) moves the playoffs with it, and an added
   week gets its own matchups. The weeks already scheduled stay the same.
+- **Pickup and trade fees** (in a league that tracks money) count from the season's first game: moves made before it
+  are free and don't use up anyone's free pickups. To count every move after the draft instead, turn off **Moves
+  before the season's first game are free** in League Settings, then Money.
 
 ## The Playoffs
 
@@ -61,8 +64,11 @@ picking. Everyone's keepers show once picking closes or the draft starts.
 
 - Once the league's last game is over (even when the NFL plays another week), nobody adds, drops, or trades until
   next season's draft. Claims and trades still waiting don't go through.
+- **This Week becomes Season Over** (the tab and the page): the champion with the runner-up and third place, the top
+  three in total points, and buttons for the bracket, the final standings, and League History.
 - The season goes into **League History** by itself: the champion, the runner-up, third place, and the points race.
-- In a league with keepers, managers can pick next season's keeper now or wait for the preseason.
+- In a league with keepers, managers can pick next season's keeper now or wait for the preseason. On **Keepers**,
+  everyone's picks for next season (once anyone can see them) come before this season's list.
 
 ## Starting the Next Season
 

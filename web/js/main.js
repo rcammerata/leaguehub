@@ -215,6 +215,17 @@
   // (a league on ESPN is always open: its link is the league's page, and only the commissioner signs in)
   APP.publicOn = () => { const b = APP.state.boot; return !!(b && !b.setup && !b.private && (U.deepGet(b, 'settings.league.public') !== false || U.deepGet(b, 'settings.league.mode') === 'espn')); };
   APP.visitor = () => !APP.state.token && APP.publicOn();
+  // This Week's name and icon at the times of year it isn't a week: the preseason (keepers and the draft), the season
+  // over (its champion), and before a season with no NFL schedule yet. null the rest of the year.
+  APP.homeTab = () => {
+    const b = APP.state.boot, wk = b && b.week;
+    if (!b || b.setup || b.private) return null;
+    if (b.preseason) return ['Preseason', 'draft'];
+    if (wk && !wk.shown) return APP.seasonOver() ? ['Season Over', 'flag'] : ['Offseason', 'clock'];
+    return null;
+  };
+  // After the league's last week, with its scores in (until Start the Next Season)
+  APP.seasonOver = () => { const b = APP.state.boot, wk = b && b.week; return !!(wk && wk.current === null && Object.keys(b.results || {}).length); };
   APP.visitorTabs = () => {
     const b = APP.state.boot || {}, own = (C.product || {}).publicTabs;
     if (own) return own.filter(t => t[0] !== 'money' || b.money);
@@ -393,15 +404,15 @@
     const n = signed && !(s && s.league.mode === 'espn') ? unreadCount() : 0;
     const wk = b && b.week, draftLive = b && b.draft && b.draft.status === 'live';
     // (a league with its public page off shows only its name until someone signs in, so no week either; before the
-    // draft it's the preseason, and This Week is called Preseason too)
-    const title = !b || b.setup || b.private ? '' : draftLive ? 'Draft' : b.preseason ? 'Preseason' : wk && wk.shown ? 'Week ' + wk.shown : wk && wk.current === null && Object.keys(b.results || {}).length ? 'Season Over' : 'Offseason';
-    const nameOf = (t) => t[0] === 'home' && b && b.preseason ? 'Preseason' : t[1];
+    // draft it's the preseason, and This Week's tab says so too: see APP.homeTab)
+    const title = !b || b.setup || b.private ? '' : draftLive ? 'Draft' : b.preseason ? 'Preseason' : wk && wk.shown ? 'Week ' + wk.shown : APP.seasonOver() ? 'Season Over' : 'Offseason';
+    const ht = APP.homeTab(), nameOf = (t) => t[0] === 'home' && ht ? ht[0] : t[1], iconOf = (t) => APP.icon(t[0] === 'home' && ht ? ht[1] : t[2]);
     const updated = b && b.at && !b.private ? 'Updated ' + APP.ago(b.at) : '';
     const cur = (t) => tab === t ? ' aria-current="page"' : '';
     const desk = signed ? '<nav class="desk-nav" aria-label="Pages">' + DESK.map(t => '<a href="#' + t[0] + '"' + cur(t[0]) + '>' + nameOf(t) + (t[0] === 'messages' ? dot(n) : '') + '</a>').join('') + '</nav>'
       : visitor ? '<nav class="desk-nav" aria-label="Pages">' + VT.map(t => '<a href="#' + t[0] + '"' + cur(t[0]) + '>' + nameOf(t) + '</a>').join('') + '</nav>' : '';
-    const bar = visitor ? '<nav class="tabbar" aria-label="Pages">' + VT.map(t => '<a href="#' + t[0] + '"' + (tab === t[0] ? ' aria-current="page"' : '') + '>' + APP.icon(t[2]) + nameOf(t) + '</a>').join('') + '</nav>'
-      : signed ? '<nav class="tabbar" aria-label="Pages">' + TABS.map(t => '<a href="#' + t[0] + '"' + (tab === t[0] || (t[0] === 'more' && tab === 'messages') ? ' aria-current="page"' : '') + '>' + APP.icon(t[2]) + nameOf(t) + (t[0] === 'more' ? dot(n) : '') + '</a>').join('') + '</nav>' : '';
+    const bar = visitor ? '<nav class="tabbar" aria-label="Pages">' + VT.map(t => '<a href="#' + t[0] + '"' + (tab === t[0] ? ' aria-current="page"' : '') + '>' + iconOf(t) + nameOf(t) + '</a>').join('') + '</nav>'
+      : signed ? '<nav class="tabbar" aria-label="Pages">' + TABS.map(t => '<a href="#' + t[0] + '"' + (tab === t[0] || (t[0] === 'more' && tab === 'messages') ? ' aria-current="page"' : '') + '>' + iconOf(t) + nameOf(t) + (t[0] === 'more' ? dot(n) : '') + '</a>').join('') + '</nav>' : '';
     const bk = b && b.backup, boss = APP.isCommish();
     const banner = APP.demo && APP.demoBar ? APP.demoBar() : APP.demo ? '<div class="banner"><p><span>A demo with a made-up league. Nothing you change is saved.</span>' + (P.docsUrl ? '<a href="' + U.esc(P.docsUrl) + '" target="_blank" rel="noopener">Set Up Your Own League</a>' : '') + '</p></div>'
       : APP.state.err && b ? '<div class="banner"><p><span>Couldn’t reach the league. Showing the scores from ' + U.esc(U.when(b.at)) + '.' + (boss && !APP.onEspn() ? ' If this lasts, you can run the league from your spreadsheet’s Backup Mode tab.' : '') + '</span><button type="button" data-act="reload">Try Again</button></p></div>'

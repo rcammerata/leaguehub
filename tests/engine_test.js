@@ -441,6 +441,28 @@ check('money: weekly prize split on a tie, fees after the free ones, balances', 
   const win = LH.money.summary(LH.settings.apply(ms, { 'money.feesTo': 'winners' }), two, { 1: { t1: 90, t2: 90 } }, [{ type: 'add', team: 't1', at: 1 }], [], { champion: ['t2'], points: ['t1'] }, []);
   assert.strictEqual(win.teams[1].prizes, 180 + 2.5, 'fees split between the champion and the points winner');
 });
+check('money: moves before the first game are free unless the league counts everything after the draft', () => {
+  const ms = S.apply(s, { 'money.enabled': true, 'money.freeMoves': 1, 'money.moveFee': 5, 'money.tradeFee': 2 });
+  const two = teams.slice(0, 2), start = 1000;
+  // t1: a pickup and a trade before the first game, then three pickups (one undone); t2: two moves from ESPN from before
+  // the app (stored at the fee they came in with) and one of its own
+  const tx = [{ type: 'add', team: 't1', at: 10 }, { type: 'trade', team: 't1', at: 20 }, { type: 'add', team: 't1', at: 1100 },
+    { type: 'claim', team: 't1', at: 1200 }, { type: 'add', team: 't1', at: 1300, undone: true }, { type: 'add', team: 't1', at: 1400 },
+    { type: 'add', team: 't2', at: 30, imported: true, fee: 0 }, { type: 'add', team: 't2', at: 1050, imported: true, fee: 7 }, { type: 'add', team: 't2', at: 1500 }];
+  const on = LH.money.summary(ms, two, {}, tx, [], null, [], 0, { seasonStart: start, importRule: { freeMoves: 1, moveFee: 7 } });
+  assert.deepStrictEqual([on.teams[0].moves, on.teams[0].moveFees, on.teams[0].trades, on.teams[0].tradeFees], [3, 10, 0, 0]);
+  // (t2's ESPN pickup after the first game is its first that counts: free by the rule then, whatever it came in with)
+  assert.deepStrictEqual([on.teams[1].moves, on.teams[1].moveFees], [2, 5]);
+  const off = LH.money.summary(S.apply(ms, { 'money.freeBeforeSeason': false }), two, {}, tx, [], null, [], 0, { seasonStart: start, importRule: { freeMoves: 1, moveFee: 7 } });
+  assert.deepStrictEqual([off.teams[0].moves, off.teams[0].moveFees, off.teams[0].trades, off.teams[0].tradeFees], [4, 15, 1, 2]);
+  assert.deepStrictEqual([off.teams[1].moves, off.teams[1].moveFees], [3, 12]);
+  // (with no first game to go by, or no rule for the ESPN moves, nothing changes from before)
+  const none = LH.money.summary(ms, two, {}, tx, [], null, []);
+  assert.deepStrictEqual([none.teams[0].moves, none.teams[1].moves, none.teams[1].moveFees], [4, 3, 12]);
+  assert.strictEqual(S.apply(s, {}).money.freeBeforeSeason, true, 'on unless the league turns it off');
+  const rules = LH.rulesTables(ms, 12, 2).filter(x => x.id === 'money')[0].rows;
+  assert.ok(rules.some(r => r[0] === 'Before the First Game' && r[1] === 'Pickups and trades are free'));
+});
 check('money: whole-dollar prizes the way the commissioner picks, and it all still adds up', () => {
   const ms = S.apply(s, { 'money.enabled': true, 'money.entry': 100, 'money.weeklyPrize': 50, 'money.payouts': { champion: [55, 45], points: [] } });
   const three = teams.slice(0, 3), res = { 1: { t1: 90, t2: 90, t3: 90 } }, places = { champion: ['t1', 't2'], points: [] };

@@ -278,7 +278,14 @@
     // (in the preseason, keepers count once everyone's picks show: picking closed, or the draft started)
     const s = league.settings, keepers = (sd.keepers || []).filter(k => (sd.keepersFor == null || sd.keepersFor === s.league.season) && (!LH.extras || LH.extras.keepersShown(league, st)));
     keepers.forEach(k => { if (k.player) addP(k.player); });
-    return LH.money.summary(s, league.teams, sd.results || {}, st.tx || [], keepers, G.places(league, sd, standings, bracket), sd.payments || [], sd.carryIn);
+    return LH.money.summary(s, league.teams, sd.results || {}, st.tx || [], keepers, G.places(league, sd, standings, bracket), sd.payments || [], sd.carryIn, G.moneyOpts(league));
+  };
+  // What counting the moves needs beyond the log: when the season's first game starts (moves before it are free, unless
+  // the league turns that off) and the pickup rule for moves brought in from ESPN (the edition's rule for that time, or
+  // the league's own)
+  G.moneyOpts = (league) => {
+    const s = league.settings, c = W.calendar(s, D.nfl(s.league.season))[s.schedule.startWeek];
+    return { seasonStart: c ? c.first : 0, importRule: (LH.PRODUCT || {}).txRule || s.money };
   };
   // ---- Any week of the season, for the Past Weeks pages and My Team's week picker: a week that's begun has its
   // lineups and scores (a finished week the saved ones), a later week only its matchups and NFL games

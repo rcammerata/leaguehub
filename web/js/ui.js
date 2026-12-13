@@ -32,7 +32,10 @@
     check: '<circle cx="12" cy="12" r="9" ' + S + '/><path d="M8 12.5l2.6 2.6L16 9.5" ' + S + '/>',
     info: '<circle cx="12" cy="12" r="9" ' + S + '/><path d="M12 11v5M12 7.6v.01" ' + S + ' stroke-width="2.4"/>',
     clear: '<circle cx="12" cy="12" r="10" fill="currentColor"/><path d="M8.5 8.5l7 7M15.5 8.5l-7 7" fill="none" stroke="var(--panel)" stroke-width="2.2" stroke-linecap="round"/>',
-    tv: '<rect x="3" y="5" width="18" height="12" rx="2" ' + S + '/><path d="M8 21h8M12 17v4" ' + S + '/>'
+    tv: '<rect x="3" y="5" width="18" height="12" rx="2" ' + S + '/><path d="M8 21h8M12 17v4" ' + S + '/>',
+    // (This Week's tab when the season is over, and before the next one starts)
+    flag: '<path d="M5 21V3.5" ' + S + '/><path d="M5 4h13l-3 4.5 3 4.5H5" ' + S + '/>',
+    clock: '<circle cx="12" cy="12" r="9" ' + S + '/><path d="M12 7v5l3.5 2" ' + S + '/>'
   };
   APP.icon = (n, cls) => '<svg viewBox="0 0 24 24" aria-hidden="true"' + (cls ? ' class="' + cls + '"' : '') + '>' + (I[n] || '') + '</svg>';
   APP.back = (href, label) => '<a class="back" href="' + href + '">' + APP.icon('back') + esc(label) + '</a>';

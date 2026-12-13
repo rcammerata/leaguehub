@@ -127,7 +127,7 @@
   // the way to the bracket, the final standings, and League History. Before a season starts: last season's champion.
   const offseason = () => {
     const b = APP.state.boot, s = APP.settings(), br = b.bracket, h = (b.history || [])[0], d = b.draft || {};
-    const parts = [], over = b.week && b.week.current === null && Object.keys(b.results || {}).length;
+    const parts = [], over = APP.seasonOver();
     if (over && br && br.champion) {
       const label = s.league.champLabel || 'Championship', team = APP.team(br.champion);
       const total = (id) => U.sum(Object.keys(b.results || {}), w => U.num((b.results[w] || {})[id]));
@@ -149,7 +149,7 @@
     const b = APP.state.boot, wk = b.week, s = APP.settings();
     // (from Start the Next Season until the draft is done, This Week is the Preseason: the draft, keepers, draft order)
     if (b.preseason && APP.views.preseason) return APP.views.preseason();
-    if (!wk.shown) return APP.title(wk.current === null && Object.keys(b.results || {}).length ? 'Season Over' : 'Offseason', b.league.season + ' Season') + offseason();
+    if (!wk.shown) return APP.title(APP.seasonOver() ? 'Season Over' : 'Offseason', b.league.season + ' Season') + offseason();
     const held = wk.current && wk.shown !== wk.current;
     let html = APP.title('Week ' + wk.shown, wk.playoff ? APP.roundName(wk.shown) || 'Playoffs' : 'Regular Season');
     // before the draft (nobody has players yet): when it is, and the way in
@@ -336,7 +336,7 @@
     const head = (id, sc, res, cls) => '<div class="mh-side ' + cls + ' ' + res + '"><div class="mh-top">' + APP.logo(id) + '<div class="mh-score">' + APP.pts(sc.actual) + '</div></div>' +
       '<div class="tn">' + esc(APP.team(id).name) + '</div><div class="mg">' + (esc([APP.team(id).manager, record(id)].filter(Boolean).join(' ')) || NBSP) + '</div><div class="note">' + noteHtml(sc, res) + '</div>' + (sc.manual ? '<div class="mg">Score entered by the commissioner</div>' : '') + '</div>';
     const past = APP.state.pastWk;
-    let html = (past ? APP.back('#week/' + past, 'Week ' + past) : APP.back('#home', 'This Week')) + '<div class="card mh" style="--mc:' + colorOf(g) + '">' +
+    let html = (past ? APP.back('#week/' + past, 'Week ' + past) : APP.back('#home', (APP.homeTab() || [])[0] || 'This Week')) + '<div class="card mh" style="--mc:' + colorOf(g) + '">' +
       (past ? '<div class="mh-k">' + esc((gameLabel(g) ? gameLabel(g) + ', ' : '') + 'Week ' + wk + ', Final') + '</div>' : gameLabel(g) ? '<div class="mh-k">' + esc(gameLabel(g)) + ' (Week ' + wk + ')</div>' : '') + '<div class="mh-grid">' + head(g.a, A, r[0], 'L') + head(g.b, B, r[1], 'R') + '</div>';
     if (APP.settings().display.winProb && (A.starters.length || B.starters.length)) {
       const pa = V.shownPct(APP.winProb(A, B), r[2]), my = APP.state.token ? APP.myTeam() : '';

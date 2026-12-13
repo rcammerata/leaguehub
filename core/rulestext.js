@@ -49,6 +49,7 @@
       if (m.entry) out.push('Entry is ' + U.money(m.entry) + fees + '.');
       if (m.moveFee) out.push('Pickups are ' + U.money(m.moveFee) + ' each' + (m.freeMoves ? ' after your first ' + m.freeMoves : '') + '.');
       if (m.tradeFee) out.push('Trades cost ' + U.money(m.tradeFee) + ' per team.');
+      if ((m.moveFee || m.tradeFee) && m.freeBeforeSeason !== false) out.push((m.moveFee && m.tradeFee ? 'Pickups and trades' : m.moveFee ? 'Pickups' : 'Trades') + ' before the season’s first game are free.');
       if (m.weeklyPrize) out.push('The top scorer each week wins ' + U.money(m.weeklyPrize) + '. Ties split it.');
     }
     out.push('Total points count every week, playoffs included.');
@@ -87,15 +88,18 @@
     const lim = Object.keys(s.roster.limits || {}).filter(k => s.roster.limits[k] > 0);
     if (lim.length) lineup.push(['Position Limits', lim.map(k => (k === 'DST' ? s.display.dstLabel : k) + ' ' + s.roster.limits[k]).join(', ')]);
     tabs.push({ id: 'lineup', title: 'Lineup', rows: lineup });
-    // Scoring (the stat tables are drawn by the page; these are the extra rules)
+    // Scoring: the page draws the stat tables under "Points for Each Stat", with what a catch is worth under that
+    // heading (lede) and the league's other scoring rules in a few sentences (extras), not a table
     const P = s.scoring.partial || {}, yards = ['passing', 'rushing', 'receiving'].filter(k => P[k]), allowed = [P.yardsAllowed ? 'yards' : '', P.pointsAllowed ? 'points' : ''].filter(Boolean);
-    const scoring = [['Scoring', opt('scoring.preset')]];
-    if (yards.length) scoring.push(['Partial Yards', 'Every ' + and(yards) + ' yard counts']);
-    if (P.kicking) scoring.push(['Field Goals', 'Distance ÷ 10 (a 45-yarder is 4.5)']);
-    if (allowed.length) scoring.push(['Defense Allowed', 'Slides between tiers (' + and(allowed) + ')']);
-    if (P.returns) scoring.push(['Returns', 'Every return yard and tackle counts']);
-    if (LH.scoring.rounds(s.scoring)) scoring.push(['Decimals', (s.scoring.decimals === 2 ? 'Two' : 'One') + ', never rounded up']);
-    tabs.push({ id: 'scoring', title: 'Scoring', rows: scoring });
+    const rec = Number((s.scoring.items || {})[53]) || 0, preset = s.scoring.preset !== 'custom' ? opt('scoring.preset') + ': ' : '';
+    const catches = !rec ? 'no points for catches' : rec === 1 ? 'a point per catch' : rec === 0.5 ? 'half a point per catch' : U.plural(rec, 'point') + ' per catch';
+    const extras = [];
+    if (yards.length) extras.push('Partial points: every ' + and(yards) + ' yard counts.');
+    if (P.kicking) extras.push('Field goals are worth the distance ÷ 10 (a 45-yarder is 4.5).');
+    if (allowed.length) extras.push('Defense points for ' + and(allowed) + ' allowed slide between the tiers.');
+    if (P.returns) extras.push('Every return yard and tackle counts.');
+    if (LH.scoring.rounds(s.scoring)) extras.push('Scores keep ' + (s.scoring.decimals === 2 ? 'two decimal places' : 'one decimal place') + ' and are never rounded up.');
+    tabs.push({ id: 'scoring', title: 'Scoring', rows: [], lede: preset ? preset + catches : catches[0].toUpperCase() + catches.slice(1), extras });
     // Moves
     const moves = [['Waiver Order', { rolling: 'Reverse draft order; whoever gets a player goes to the back', reverse: 'Reverse standings, reset weekly', reverseTotal: 'Reverse total points, reset weekly', faab: 'Blind bidding, ' + U.money(s.waivers.budget) + ' for the season' }[s.waivers.type]],
       ['Waivers Run', 'Every day at ' + hour(s.waivers.hour) + ' Eastern']];
@@ -124,6 +128,7 @@
       (m.keeperFees || []).forEach((f, i) => { if (f) money.push(['Keeper, Round ' + (i + 1), U.money(f)]); });
       if (m.moveFee) money.push(['Pickups', U.money(m.moveFee) + ' each' + (m.freeMoves ? ' after your first ' + m.freeMoves : '') + (s.waivers.byeSwap ? ' (the bye-week swap is free)' : '')]);
       if (m.tradeFee) money.push(['Trades', U.money(m.tradeFee) + ' per team']);
+      if ((m.moveFee || m.tradeFee) && m.freeBeforeSeason !== false) money.push(['Before the First Game', (m.moveFee && m.tradeFee ? 'Pickups and trades' : m.moveFee ? 'Pickups' : 'Trades') + ' are free']);
       if (m.weeklyPrize) money.push(['Weekly High Score', U.money(m.weeklyPrize) + ' (ties split it)']);
       const pct = (l) => (l || []).filter(Boolean).map((x, i) => U.ordinal(i + 1) + ' ' + x + '%').join(', ');
       if ((m.payouts.champion || []).some(Boolean)) money.push([s.league.champLabel || 'Championship', pct(m.payouts.champion)]);

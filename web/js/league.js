@@ -430,9 +430,11 @@
     const tabs = LH.rulesTables(s, b.teams.length, (b.divisions || []).length);
     const tid = tabs.some(t => t.id === part) ? part : tabs[0].id, tab = tabs.filter(t => t.id === tid)[0];
     const rowsHtml = (rows) => '<div class="card"><table class="tbl rtbl"><tbody>' + rows.map(r => '<tr><td>' + esc(r[0]) + '</td><td class="v">' + esc(r[1]) + '</td></tr>').join('') + '</tbody></table></div>';
+    // (Scoring: the stat tables, with what a catch is worth under the heading and any other scoring rules after it)
     const body = tab.list ? '<div class="card rules-card"><ul class="rules">' + tab.list.map(r => '<li>' + esc(r) + '</li>').join('') + '</ul></div>'
-      : rowsHtml(tab.rows) + (tab.note ? '<p class="sub" style="margin-top:8px">' + esc(tab.note) + '</p>' : '') +
-        (tid === 'scoring' ? APP.section('Points for Each Stat') + (tables || '<div class="card empty"><p class="sub">No scoring set yet.</p></div>') : '');
+      : tid === 'scoring' ? APP.section('Points for Each Stat', tab.lede) + (tab.extras.length ? '<p class="sub rules-extra">' + esc(tab.extras.join(' ')) + '</p>' : '') +
+        (tables || '<div class="card empty"><p class="sub">No scoring set yet.</p></div>')
+      : rowsHtml(tab.rows) + (tab.note ? '<p class="sub" style="margin-top:8px">' + esc(tab.note) + '</p>' : '');
     return APP.title('League Rules') + '<div class="chips" role="group" aria-label="Choose a part">' + tabs
       .map(x => '<button type="button" class="chip" data-go="#rules/' + x.id + '" aria-pressed="' + (x.id === tid) + '">' + esc(x.title) + '</button>').join('') + '</div><div class="rules-page">' + body + '</div>';
   };
