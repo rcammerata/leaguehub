@@ -1,6 +1,6 @@
-/* League Hub app, built 2026-12-13 03:09 */
+/* League Hub app, built 2026-12-13 04:50 */
 ;
-window.LH_CONFIG = {"api":"","product":{"id":"leaguehub","name":"League Hub","shortName":"League Hub","color":"#2f81f7","logo":{"type":"preset","value":"football","color":"#2f81f7"},"marks":{},"defaults":{"brand.color":"#2f81f7","brand.logo":{"type":"preset","value":"football","color":"#2f81f7"}},"appUrl":"","docsUrl":"https://github.com/rcammerata/leaguehub/blob/main/docs/setup.md","history":[],"publicTabs":null,"espnTrial":false,"txRule":null,"feedback":false,"iconUrl":"https://raw.githubusercontent.com/rcammerata/leaguehub/main/docs/images/icon-192.png","oneTime":[],"selfHost":true},"version":"2026-12-13 03:09","demo":true};
+window.LH_CONFIG = {"api":"","product":{"id":"leaguehub","name":"League Hub","shortName":"League Hub","color":"#2f81f7","logo":{"type":"preset","value":"football","color":"#2f81f7"},"marks":{},"defaults":{"brand.color":"#2f81f7","brand.logo":{"type":"preset","value":"football","color":"#2f81f7"}},"appUrl":"","docsUrl":"https://github.com/rcammerata/leaguehub/blob/main/docs/setup.md","history":[],"publicTabs":null,"espnTrial":false,"txRule":null,"feedback":false,"iconUrl":"https://raw.githubusercontent.com/rcammerata/leaguehub/main/docs/images/icon-192.png","oneTime":[],"selfHost":true},"version":"2026-12-13 04:50","demo":true};
 ;
 /*
  * League engine, part 1: shared helpers.
@@ -4075,8 +4075,8 @@ window.LH_CONFIG = {"api":"","product":{"id":"leaguehub","name":"League Hub","sh
         if (w === 'a' || w === 'b') {
           const Wt = w === 'a' ? A : B, Lt = w === 'a' ? B : A;
           if (g.kind === 'final') { status[Wt.team] = { label: 'Champion' }; status[Lt.team] = { label: 'Runner-Up', out: true }; }
-          else if (g.kind === 'third') { status[Wt.team] = { label: 'Third Place', out: true }; status[Lt.team] = { label: 'Fourth Place', out: true }; }
-          else status[Lt.team] = { label: 'Lost in ' + rname(r), out: true };
+          else if (g.kind === 'third') { status[Wt.team] = { label: '3rd Place', out: true }; status[Lt.team] = { label: '4th Place', out: true }; }
+          else status[Lt.team] = { label: 'Out', out: true };
         }
         const row = (S, win, lose) => {
           if (!S.team) return '<div class="bteam tbd"><span class="sd">' + esc(S.seed || '') + '</span><span class="nm">TBD</span><span class="sc"></span></div>';
@@ -4822,7 +4822,7 @@ window.LH_CONFIG = {"api":"","product":{"id":"leaguehub","name":"League Hub","sh
     // (a league on ESPN picks keepers on ESPN: just this season's list here; in the preseason the picks are this
     // season's, so your pick comes first and this season's list is everyone's once it shows; once the season is
     // over, everyone's picks for next season come before this season's list)
-    const nextTab = everyone ? ['next', 'Everyone’s ' + k.next] : null, seasonTab = ['season', k.season + ' Keepers'];
+    const nextTab = everyone ? ['next', 'Everyone’s ' + k.next + ' Keepers'] : null, seasonTab = ['season', k.season + ' Keepers'];
     const tabs = k.espn ? [seasonTab] : k.pre ? [my ? ['mine', k.next + ' Keeper'] : null, !k.hidden || !my ? seasonTab : null].filter(Boolean)
       : [my ? ['mine', k.next + ' Keeper'] : null].concat(APP.seasonOver() ? [nextTab, seasonTab] : [seasonTab, nextTab]).filter(Boolean);
     let tab = tabArg || st.keepTab || (my && (k.open || k.pre) ? 'mine' : 'season');

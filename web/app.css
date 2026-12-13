@@ -366,6 +366,7 @@ a.bgame:active{transform:scale(.995)}
 .st .tag{font-size:13px;font-weight:700;color:var(--muted);white-space:nowrap}
 .st.alive .tag{color:var(--win-text)}
 .st.out .tn{color:var(--muted)}
+.st .tn{display:block}
 .st.hl{background:var(--panel2)}
 
 /* League */

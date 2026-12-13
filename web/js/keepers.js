@@ -37,7 +37,7 @@
     // (a league on ESPN picks keepers on ESPN: just this season's list here; in the preseason the picks are this
     // season's, so your pick comes first and this season's list is everyone's once it shows; once the season is
     // over, everyone's picks for next season come before this season's list)
-    const nextTab = everyone ? ['next', 'Everyone’s ' + k.next] : null, seasonTab = ['season', k.season + ' Keepers'];
+    const nextTab = everyone ? ['next', 'Everyone’s ' + k.next + ' Keepers'] : null, seasonTab = ['season', k.season + ' Keepers'];
     const tabs = k.espn ? [seasonTab] : k.pre ? [my ? ['mine', k.next + ' Keeper'] : null, !k.hidden || !my ? seasonTab : null].filter(Boolean)
       : [my ? ['mine', k.next + ' Keeper'] : null].concat(APP.seasonOver() ? [nextTab, seasonTab] : [seasonTab, nextTab]).filter(Boolean);
     let tab = tabArg || st.keepTab || (my && (k.open || k.pre) ? 'mine' : 'season');

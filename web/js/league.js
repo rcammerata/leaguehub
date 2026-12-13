@@ -158,8 +158,8 @@
         if (w === 'a' || w === 'b') {
           const Wt = w === 'a' ? A : B, Lt = w === 'a' ? B : A;
           if (g.kind === 'final') { status[Wt.team] = { label: 'Champion' }; status[Lt.team] = { label: 'Runner-Up', out: true }; }
-          else if (g.kind === 'third') { status[Wt.team] = { label: 'Third Place', out: true }; status[Lt.team] = { label: 'Fourth Place', out: true }; }
-          else status[Lt.team] = { label: 'Lost in ' + rname(r), out: true };
+          else if (g.kind === 'third') { status[Wt.team] = { label: '3rd Place', out: true }; status[Lt.team] = { label: '4th Place', out: true }; }
+          else status[Lt.team] = { label: 'Out', out: true };
         }
         const row = (S, win, lose) => {
           if (!S.team) return '<div class="bteam tbd"><span class="sd">' + esc(S.seed || '') + '</span><span class="nm">TBD</span><span class="sc"></span></div>';
