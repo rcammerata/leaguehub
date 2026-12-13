@@ -50,16 +50,26 @@ Commit the rebuilt `dist/` with your change. Every league's Google side picks it
 
 ## The Demo
 
-`docs/demo/` is the app with a made-up league that runs entirely in the browser: `tools/demo.js` builds the sample league with the real Google-side code, saves what the app asks for into `demo-data.js`, and the app answers from it. Nothing is sent anywhere and nothing is saved. GitHub Pages serves it at [rcammerata.github.io/leaguehub/demo](https://rcammerata.github.io/leaguehub/demo/).
+`docs/demo/` is the demo on the website: live demos (below) of the made-up Sunday Funday League mid-season, in the
+playoffs, on draft day, and playing on ESPN, with a page to pick who you are and the time of year. Everything works
+in the page and nothing is saved. `npm run demo` makes it again (the publish does too), and GitHub Pages serves it at
+[rcammerata.github.io/leaguehub/demo](https://rcammerata.github.io/leaguehub/demo/).
+
+## Team Logos
+
+`docs/logos/` holds the team logos to pick from (the logo picker's Logos tab, `logoBase` in `products/leaguehub.js`):
+each as a 256 by 256 PNG, the 128 by 128 one the app keeps in `small/`, and `logos.json` listing them. `tools/logos.js`
+makes them (sports emblems built around pictures from game-icons.net, CC BY 3.0); the sample league uses them too.
 
 ## Live Demos
 
-`node tools/live-demos.js <folder> leaguehub` makes demos where everything works: the app with its Google-side code
+`node tools/live-demos.js <folder> leaguehub [ids] [--public]` makes demos where everything works: the app with its Google-side code
 running inside the page, a made-up league at different times of year (mid-season, the playoffs, season over, the
 offseason, the preseason, draft day, and a league that plays on ESPN, mid-season, in the playoffs, after its last game,
 and in the offseason), and a
 bar at the top to switch between the commissioner, a manager, and someone not signed in (`?as=commish`, `manager`, or
 `visitor` on a demo's address opens it as that person). ESPN's answers are recorded when a demo is made, so a demo needs nothing else
-and saves nothing (reloading it starts it over). `node tests/live_test.js <folder>` clicks through every demo the
+and saves nothing (reloading it starts it over). With `--public` (for a website) the demos show ESPN's pictures the way
+the app does, and the folder gets a page to pick a demo from. `node tests/live_test.js <folder>` clicks through every demo the
 way a person would. `node tools/live-pics.js` adds player pictures and NFL logos for a private copy; they're ESPN's,
 so keep them off public sites.

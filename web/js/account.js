@@ -115,22 +115,51 @@
   APP.forms.teamName = (f) => APP.run(f.querySelector('button'), 'team', { team: APP.myTeam(), name: f.name.value }, 'Saved.');
   APP.actions.teamLogo = () => APP.logoPicker(APP.team(APP.myTeam()).logo, APP.team(APP.myTeam()).name, (logo) => APP.run(null, 'team', { team: APP.myTeam(), logo }, 'Logo saved.'), APP.myTeam());
 
-  // ---- Picking a logo: letters, an emoji, one of the icons, a picture from the phone or computer, or a link to a picture.
-  // An uploaded picture becomes a small square icon the league keeps, so it shows the same on every device and site.
+  // ---- Picking a logo: a team logo from the edition's set (when it has one), letters, an emoji, one of the icons, a
+  // picture from the phone or computer, or a link to a picture. A logo from the set or an uploaded picture becomes a
+  // small square icon the league keeps, so it shows the same on every device and site.
+  const logoBase = () => (APP.C.product || {}).logoBase || '';
+  const logoList = () => APP.state.logoList ? Promise.resolve(APP.state.logoList)
+    : fetch(logoBase() + 'logos.json').then(r => { if (!r.ok) throw new Error('no list'); return r.json(); }).then(l => (APP.state.logoList = l));
+  const logoData = (id) => fetch(logoBase() + 'small/' + id + '.png').then(r => { if (!r.ok) throw new Error('no logo'); return r.blob(); })
+    .then(b => new Promise((res, rej) => { const f = new FileReader(); f.onload = () => res(f.result); f.onerror = () => rej(new Error('no logo')); f.readAsDataURL(b); }));
   APP.logoPicker = (current, name, save, team) => {
-    const s = APP.settings(), lg = Object.assign({ type: 'initials', value: B.initials(name), color: s.brand.color }, current || {});
+    const s = APP.settings(), gallery = !!(team && logoBase()), lg = Object.assign({ type: 'initials', value: B.initials(name), color: s.brand.color }, current || {});
+    // (what the team has now, for the preview: the picture the league keeps, or its letters)
+    const now = current && current.type === 'stored' ? (APP.state.logos || {})[team] || '' : B.dataUrl(current && current.type !== 'stored' ? current : { type: 'initials', value: B.initials(name), color: s.brand.color }, s.brand.color);
+    // (a team with no logo yet, or a picture the league keeps, starts on the set's logos when there are some)
+    if (gallery && (!current || current.type === 'stored')) lg.type = 'gallery';
+    else if (lg.type === 'stored') lg.type = 'upload';
+    lg.data = '';
+    let listErr = false;
     const draw = () => {
-      const prev = '<img class="tl lg" id="lgPrev" alt="" src="' + U.esc(lg.type === 'upload' ? (lg.data || B.dataUrl(null, s.brand.color)) : B.dataUrl(lg, s.brand.color)) + '">';
+      const prev = '<img class="tl lg" id="lgPrev" alt="" src="' + U.esc(lg.type === 'upload' || lg.type === 'gallery' ? (lg.data || now) : B.dataUrl(lg, s.brand.color)) + '">';
       const colors = '<div class="chips">' + B.COLORS.map(c => '<button class="chip" style="background:' + c + ';border-color:' + c + ';width:40px" aria-label="Color ' + c + '" data-c="' + c + '"' + (lg.color === c ? ' aria-pressed="true"' : '') + '></button>').join('') + '</div>';
-      const tabs = '<div class="seg" style="margin-bottom:10px">' + [['initials', 'Letters'], ['emoji', 'Emoji'], ['preset', 'Icons']].concat(team ? [['upload', 'Upload']] : []).concat([['url', 'Link']]).map(t => '<button data-t="' + t[0] + '" aria-pressed="' + (lg.type === t[0] || (lg.type === 'mark' && t[0] === 'preset')) + '">' + t[1] + '</button>').join('') + '</div>';
+      const tabs = '<div class="seg lg-tabs" style="margin-bottom:10px">' + (gallery ? [['gallery', 'Logos']] : []).concat([['initials', 'Letters'], ['emoji', 'Emoji'], ['preset', 'Icons']]).concat(team ? [['upload', 'Upload']] : []).concat([['url', 'Link']]).map(t => '<button data-t="' + t[0] + '" aria-pressed="' + (lg.type === t[0] || (lg.type === 'mark' && t[0] === 'preset')) + '">' + t[1] + '</button>').join('') + '</div>';
       let body = '';
+      if (lg.type === 'gallery') {
+        const list = APP.state.logoList;
+        body = '<div class="lg-grid" id="lgGrid">' + (list ? list.map(x => '<button type="button" class="lg-pick" data-g="' + U.esc(x.id) + '" aria-pressed="' + (lg.pick === x.id) + '" aria-label="' + U.esc(x.name) + '" title="' + U.esc(x.name) + '"><img alt="" width="56" height="56" loading="lazy" src="' + U.esc(logoBase() + 'small/' + x.id + '.png') + '"></button>').join('')
+          : '<p class="faint" style="grid-column:1/-1;margin:8px 0">' + (listErr ? 'The logos didn’t load. Check your connection, then try again.' : 'Loading the logos…') + '</p>') + '</div>' +
+          '<p class="muted small lg-credit">Pictures in these logos are from game-icons.net (CC BY 3.0)</p>';
+      }
       if (lg.type === 'initials') body = '<label class="field"><span>Letters (1 to 3)</span><input class="input" id="lgText" maxlength="3" value="' + U.esc(lg.value) + '"></label>' + colors;
       if (lg.type === 'emoji') body = '<div class="chips" style="flex-wrap:wrap">' + B.EMOJI.map(e => '<button class="chip" data-e="' + e + '" aria-pressed="' + (lg.value === e) + '" style="font-size:1.4rem">' + e + '</button>').join('') + '</div>' + colors;
       if (lg.type === 'preset' || lg.type === 'mark') body = '<div class="chips" style="flex-wrap:wrap">' + Object.keys(B.marks()).map(n => ['mark', n]).concat(B.ICON_NAMES.map(n => ['preset', n])).map(x => '<button class="chip" data-i="' + x[1] + '" data-k="' + x[0] + '" aria-pressed="' + (lg.value === x[1]) + '" style="padding:4px"><img alt="' + x[1] + '" width="40" height="40" src="' + U.esc(B.dataUrl({ type: x[0], value: x[1], color: lg.color || s.brand.color })) + '"></button>').join('') + '</div>' + colors;
       if (lg.type === 'upload') body = '<label class="field"><span>Picture from your phone or computer</span><input class="input" id="lgFile" type="file" accept="image/*"><small>Square pictures look best. To get a team’s ESPN logo, open the team on ESPN, press and hold the logo, and save it to your photos first.</small></label>';
       if (lg.type === 'url') body = '<label class="field"><span>Link to a picture</span><input class="input" id="lgUrl" placeholder="https://" value="' + U.esc(lg.value && /^https/.test(lg.value) ? lg.value : '') + '"><small>Find a picture online, right-click (or press and hold) it, choose "Copy image address", and paste it here. Square pictures look best.</small></label>';
       const d = APP.dialog('Pick a Logo', '<div style="display:flex;justify-content:center;margin:0 0 12px">' + prev + '</div>' + tabs + body + '<button class="btn gold block" id="lgSave">Save</button>', { noFocus: true });
-      d.querySelectorAll('[data-t]').forEach(x => { x.onclick = () => { lg.type = x.getAttribute('data-t'); lg.value = lg.type === 'initials' ? B.initials(name) : lg.type === 'emoji' ? B.EMOJI[0] : lg.type === 'preset' ? 'trophy' : ''; lg.data = ''; draw(); }; });
+      d.querySelectorAll('[data-t]').forEach(x => { x.onclick = () => { lg.type = x.getAttribute('data-t'); lg.value = lg.type === 'initials' ? B.initials(name) : lg.type === 'emoji' ? B.EMOJI[0] : lg.type === 'preset' ? 'trophy' : ''; lg.data = ''; lg.pick = ''; lg.loading = null; draw(); }; });
+      // the set's logos: the list once, then each one picked is fetched as the small icon the league keeps
+      if (lg.type === 'gallery' && !APP.state.logoList && !listErr) logoList().then(() => { if (lg.type === 'gallery' && document.getElementById('lgGrid')) draw(); }).catch(() => { listErr = true; if (lg.type === 'gallery' && document.getElementById('lgGrid')) draw(); });
+      d.querySelectorAll('[data-g]').forEach(x => { x.onclick = () => {
+        const id = x.getAttribute('data-g');
+        lg.pick = id; lg.data = '';
+        d.querySelectorAll('[data-g]').forEach(y => y.setAttribute('aria-pressed', String(y === x)));
+        d.querySelector('#lgPrev').src = logoBase() + 'small/' + id + '.png';
+        const p = lg.loading = logoData(id).then(data => { if (lg.pick === id) lg.data = data; return data; });
+        p.catch(() => {});
+      }; });
       d.querySelectorAll('[data-c]').forEach(x => { x.onclick = () => { lg.color = x.getAttribute('data-c'); draw(); }; });
       d.querySelectorAll('[data-e]').forEach(x => { x.onclick = () => { lg.value = x.getAttribute('data-e'); draw(); }; });
       d.querySelectorAll('[data-i]').forEach(x => { x.onclick = () => { lg.type = x.getAttribute('data-k'); lg.value = x.getAttribute('data-i'); draw(); }; });
@@ -138,6 +167,13 @@
       const u = d.querySelector('#lgUrl'); if (u) u.oninput = () => { lg.value = u.value.trim(); if (/^https:\/\//.test(lg.value)) d.querySelector('#lgPrev').src = lg.value; };
       const f = d.querySelector('#lgFile'); if (f) f.onchange = () => { const file = f.files && f.files[0]; if (!file) return; APP.squareIcon(file).then(data => { lg.data = data; d.querySelector('#lgPrev').src = data; }).catch(e => APP.toast(e.message)); };
       d.querySelector('#lgSave').onclick = () => {
+        if (lg.type === 'gallery') {
+          if (!lg.pick) return APP.toast('Pick a logo first.');
+          const btn = d.querySelector('#lgSave'); btn.disabled = true;
+          return (lg.data ? Promise.resolve(lg.data) : lg.loading || logoData(lg.pick)).then(data => APP.api('logoStore', { team, data }))
+            .then(() => { APP.closeDialog(); APP.toast('Logo saved.'); APP.refresh(true); })
+            .catch(e => { btn.disabled = false; APP.toast(e && e.message && e.message !== 'no logo' ? e.message : 'That logo didn’t load. Check your connection, then try again.'); });
+        }
         if (lg.type === 'upload') {
           if (!lg.data) return APP.toast('Pick a picture first.');
           const btn = d.querySelector('#lgSave'); btn.disabled = true;

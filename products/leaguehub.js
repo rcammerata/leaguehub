@@ -10,6 +10,8 @@ module.exports = {
   apiUrl: process.env.LH_API_URL || '',
   docsUrl: 'https://github.com/rcammerata/leaguehub/blob/main/docs/setup.md',
   iconUrl: 'https://raw.githubusercontent.com/rcammerata/leaguehub/main/docs/images/icon-192.png',
+  // team logos to pick from (the Logos tab when picking a team's logo): logos.json and small/<id>.png there
+  logoBase: 'https://rcammerata.github.io/leaguehub/logos/',
   color: '#2f81f7', logo: { type: 'preset', value: 'football', color: '#2f81f7' },
   defaults: { 'brand.color': '#2f81f7', 'brand.logo': { type: 'preset', value: 'football', color: '#2f81f7' } }
 };

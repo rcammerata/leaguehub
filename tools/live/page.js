@@ -84,7 +84,7 @@
   APP.actions.demoReset = () => { clear(); location.reload(); };
   APP.demoBar = () => '<div class="banner demo"><p><span class="dm-who"><span class="dm-l">Viewing as</span><span class="seg dm-seg" role="group" aria-label="Viewing as">' +
     L.roles.map(r => '<button type="button" data-act="demoAs" data-who="' + esc(r.id) + '" aria-pressed="' + (r.id === who) + '">' + esc(r.label) + '</button>').join('') + '</span></span>' +
-    '<span class="dm-r"><a href="../../index.html">All Demos</a><button type="button" data-act="demoReset">Start Over</button></span></p></div>';
+    '<span class="dm-r"><a href="' + esc(L.home || '../../index.html') + '">All Demos</a><button type="button" data-act="demoReset">Start Over</button></span></p></div>';
   const css = document.createElement('style');
   css.textContent = '.banner.demo p{gap:8px 14px;padding:8px 10px 8px 14px}.dm-who{display:flex;align-items:center;gap:10px;flex-wrap:wrap}.dm-l{font-size:13px}' +
     '.banner .dm-seg{margin:0;padding:2px}.banner .dm-seg button{padding:6px 12px;color:var(--muted);font-weight:700;font-size:13px;border-radius:999px}' +
@@ -92,10 +92,15 @@
     '@media (max-width:420px){.dm-l{display:none}.banner .dm-seg button{padding:6px 9px}}';
   document.head.appendChild(css);
 
-  // ---- What the app asks ESPN for itself, kept in the page: pictures, a player's season so far, injury reports
-  const PICS = window.LH_PICS || { h: {}, n: {} };
-  APP.nflSrc = (tm) => { const k = String(tm || '').toLowerCase(); return PICS.n[(APP.isDark() ? 'd_' : 'l_') + k] || PICS.n['l_' + k] || ''; };
-  APP.photoUrl = (p) => { if (!p) return ''; if (APP.isDef(p)) return p.tm ? APP.nflSrc(p.tm) : ''; return PICS.h[p.id] || ''; };
+  // ---- What the app asks ESPN for itself, kept in the page: pictures (when the demos have their own copies; a demo on
+  // a website shows ESPN's like the app does), a player's season so far, injury reports
+  const PICS = window.LH_PICS;
+  if (PICS) {
+    APP.nflSrc = (tm) => { const k = String(tm || '').toLowerCase(); return PICS.n[(APP.isDark() ? 'd_' : 'l_') + k] || PICS.n['l_' + k] || ''; };
+    APP.photoUrl = (p) => { if (!p) return ''; if (APP.isDef(p)) return p.tm ? APP.nflSrc(p.tm) : ''; return PICS.h[p.id] || ''; };
+  }
+  // (the set of team logos to pick from, next to the demos)
+  if (L.logoBase && APP.C.product) APP.C.product.logoBase = L.logoBase;
   APP.seasonLine = (id) => {
     const st = (L.lines || {})[id], s = APP.settings();
     if (!st || !s) return Promise.resolve(null);

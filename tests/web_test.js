@@ -177,6 +177,26 @@ const check = async (label, fn) => { try { await fn(); console.log('ok  ' + labe
     const src = await page.evaluate(() => [...document.querySelectorAll('#main img.tl')].map(i => i.getAttribute('src')).filter(x => /^data:image\/png/.test(x)).length);
     assert.ok(src >= 1, 'the stored icon shows');
   });
+  await check('team logos: the Logos tab (editions with a set of logos) picks one, and the league keeps it', async () => {
+    // (the set is answered from this repository's logos/, as the edition's website would)
+    const base = (LH.PRODUCT || {}).logoBase || '', dir = [path.join(__dirname, '..', 'logos'), path.join(__dirname, '..', 'docs', 'logos')].filter(d => fs.existsSync(d))[0];
+    if (base) await page.route(base + '**', r => { const f = path.join(dir, decodeURIComponent(r.request().url().slice(base.length))); return fs.existsSync(f) ? r.fulfill({ path: f, headers: { 'access-control-allow-origin': '*' } }) : r.fulfill({ status: 404, body: '' }); });
+    await visit(page, '#commish/teams', 'teams');
+    await page.click('[data-act="cTeamLogo"][data-id="t4"]');
+    await page.waitForSelector('#lgSave');
+    const tabs = await page.$$eval('.lg-tabs [data-t]', b => b.map(x => [x.textContent, x.getAttribute('aria-pressed')]));
+    if (!base) { assert.ok(!tabs.some(t => t[0] === 'Logos'), 'no Logos tab without a set'); await page.evaluate(() => APP.closeDialog()); return; }
+    assert.deepStrictEqual(tabs[0], ['Logos', 'true'], 'a team with no logo starts on the Logos tab');
+    await page.waitForSelector('.lg-pick[data-g="wolf"] img');
+    const shown = await page.$$eval('.lg-pick img', imgs => imgs.filter(i => i.complete && i.naturalWidth > 0).length);
+    assert.ok(shown >= 6, 'the logos show (' + shown + ')');
+    await page.click('.lg-pick[data-g="wolf"]');
+    await page.click('#lgSave');
+    for (let i = 0; i < 40 && (LH.league.load().teams[3].logo || {}).type !== 'stored'; i++) await page.waitForTimeout(250);
+    assert.strictEqual((LH.league.load().teams[3].logo || {}).type, 'stored', 'the league keeps it');
+    assert.strictEqual((LH.store.get('logos') || { t: {} }).t.t4, 'data:image/png;base64,' + fs.readFileSync(path.join(dir, 'small', 'wolf.png')).toString('base64'));
+    await page.unroute(base + '**');
+  });
 
   // ---- A computer-sized screen
   // The public page: someone not signed in sees the league's public pages with a Sign In prompt; members-only pages ask

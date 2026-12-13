@@ -3,13 +3,17 @@
 // as the commissioner, as a manager, or as nobody (the public page). Each demo is a made-up league at a different
 // time of year. ESPN's answers are recorded when the demo is built and kept in the page, so nothing is fetched or
 // sent anywhere, nothing is saved, and reloading the page starts it over.
-//   node tools/live-demos.js <outDir> [edition] [only,these]     ("shared" alone: just the code the demos share)
-// <outDir>/index.html lists the demos, each is in its own folder, and the code they share is in <outDir>/shared/.
-// The pictures (players and NFL logos) are in <outDir>/../pics.js, shared by both editions' demos: made once, kept.
+//   node tools/live-demos.js <outDir> [edition] [only,these] [--public]     ("shared" alone: just the code the demos share)
+// Each demo is in its own folder, and the code they share is in <outDir>/shared/. The pictures (players and NFL logos)
+// are in <outDir>/../pics.js, shared by both editions' demos: made once, kept. With --public (a demo on a website, like
+// League Hub's on GitHub Pages) there's no pics.js (the app shows ESPN's pictures, as it always does), and
+// <outDir>/index.html is a page to pick a demo from. The set of team logos, for editions that have one, goes in
+// <outDir>/../logos/ (the logo picker's Logos tab).
 const fs = require('fs'), path = require('path'), os = require('os'), { execFileSync } = require('child_process');
 const sample = require('./sample'), { fakeDate } = require('./dev');
-const out = path.resolve(process.argv[2] || 'live-demos'), product = process.argv[3] || require('../tests/product').id;
-const only = (process.argv[4] || '').split(',').filter(Boolean);
+const PUBLIC = process.argv.indexOf('--public') > -1, ARGS = process.argv.slice(2).filter(a => a !== '--public');
+const out = path.resolve(ARGS[0] || 'live-demos'), product = ARGS[1] || require('../tests/product').id;
+const only = (ARGS[2] || '').split(',').filter(Boolean);
 const ROOT = path.join(__dirname, '..'), HOUR = 36e5, DAY = 864e5, REAL_NOW = Date.now();
 const P = require('../products/' + product + '.js');
 
@@ -76,16 +80,95 @@ const keptLastYear = (x) => x.LH.store.locked(() => {
   lg.teams.forEach((t, i) => { const e = (st.rosters[t.id] || [])[i % 3]; if (!e) return; sd.draftInfo.kept[String(e.id)] = t.id; sd.keepers.push({ team: t.id, player: e.id, lastRound: [1, 2, 3, 1, 4, null, 2, 1, 5, 3, 1, 2][i % 12], kept: false }); });
   sd.keepersFor = lg.settings.league.season; x.LH.store.put('season', sd);
 });
+// The weeks already played, as a real league would have them: pickups and waiver claims spread over the season (each
+// swaps a bench player for someone who was a free agent then, in that week's lineup and every week's since, so no score
+// changes), a stat correction the commissioner made with a note, and a season of messages on the board.
+const seasonSoFar = (x) => {
+  const LH = x.LH, U = LH.util, lg = LH.league.load(), s = lg.settings, season = s.league.season, now = x.g.Date.now();
+  const cal = LH.week.calendar(s, LH.data.nfl(season)), cur = LH.league.clock(lg, now).current || 0, uni = LH.data.universe(season).p;
+  const played = Object.keys(cal).map(Number).filter(w => w >= 2 && w < cur && cal[w - 1]).sort((a, b) => a - b);
+  if (played.length < 3) return;
+  // [weeks back from the last one played, team, pickup or waiver claim]
+  const PLAN = [[11, 't3', 'claim'], [11, 't8', 'add'], [10, 't10', 'claim'], [10, 't5', 'add'], [9, 't2', 'claim'], [9, 't11', 'add'], [8, 't7', 'claim'], [8, 't1', 'add'],
+    [7, 't4', 'claim'], [7, 't12', 'add'], [6, 't9', 'claim'], [6, 't6', 'add'], [5, 't3', 'add'], [5, 't10', 'claim'], [4, 't8', 'claim'], [4, 't2', 'add'],
+    [3, 't5', 'claim'], [3, 't11', 'add'], [2, 't7', 'add'], [2, 't1', 'claim'], [1, 't12', 'claim'], [1, 't4', 'add'], [0, 't9', 'add'], [0, 't6', 'claim']];
+  LH.store.locked(() => {
+    const st = LH.league.state(), sd = LH.league.seasonDoc(), owned = {};
+    Object.keys(st.rosters).forEach(t => st.rosters[t].forEach(e => { owned[e.id] = t; }));
+    const free = Object.keys(uni).filter(id => !owned[id] && !st.waivers[id]).sort((a, b) => uni[b][3] - uni[a][3]).slice(8, 160);
+    const made = [];
+    PLAN.forEach(([back, team, how], i) => {
+      const w = played[Math.max(0, played.length - 1 - back)], later = Object.keys(sd.lineups || {}).map(Number).filter(v => v >= w);
+      // someone who sat on the bench that week and every week since, for a free agent who plays the same spot
+      const benched = (id) => later.every(v => (((sd.lineups[v] || {})[team]) || []).every(e => String(e.id) !== String(id) || e.slot === 'BN'));
+      const out = (st.rosters[team] || []).filter(e => e.slot === 'BN' && benched(e.id) && uni[e.id]).map(e => e.id)[i % 2];
+      const pos = out && uni[out][1], add = out && free.filter(id => uni[id][1] === pos && made.indexOf(id) < 0)[i % 3];
+      if (!out || !add) return;
+      made.push(add);
+      // claims go through with Wednesday's 3 AM waivers; pickups come later in the week
+      const at = how === 'claim' ? cal[w - 1].rollover + 24 * HOUR : cal[w].first - (6 + (i * 7) % 30) * HOUR - (i * 13 % 50) * 60000;
+      const entry = { id: Number(add), slot: 'BN', at, how };
+      st.rosters[team] = st.rosters[team].map(e => String(e.id) === String(out) ? entry : e);
+      later.forEach(v => { const l = (sd.lineups[v] || {})[team]; if (l) sd.lineups[v][team] = l.map(e => String(e.id) === String(out) ? { id: Number(add), slot: 'BN', at, how } : e); });
+      delete st.waivers[add]; delete st.waivers[out];
+      const fee = LH.moves.moveFee(st, s, team);
+      st.tx.push(Object.assign({ id: U.id('x'), at, week: w, by: '', type: how, team, adds: [Number(add)], drops: [Number(out)], fee }, how === 'claim' ? { bid: 0 } : {}));
+    });
+    st.tx.sort((a, b) => a.at - b.at);
+    LH.store.put('state', st); LH.store.put('season', sd);
+  });
+  // a stat correction, three weeks back: the commissioner changed a team's score, with a note for the league
+  const fw = played[played.length - 3], fixTeam = 't6';
+  tryIt('fixScore', () => {
+    const had = Number(((LH.league.seasonDoc().results || {})[fw] || {})[fixTeam]);
+    if (!isFinite(had)) return;
+    x.call('fixScore', { t: x.T, team: fixTeam, week: fw, score: Math.round((had + 2.4) * 10) / 10, note: 'Stat correction from the NFL: a catch on Sunday was changed to a touchdown on Wednesday.' });
+    LH.store.locked(() => { const st = LH.league.state(), f = st.tx.filter(t => t.type === 'fix').slice(-1)[0]; if (f) { f.at = cal[fw].rollover + 2 * 24 * HOUR + 5 * HOUR; st.tx.sort((a, b) => a.at - b.at); LH.store.put('state', st); } });
+  });
+  // the message board over the season (oldest first): [weeks back, team's manager, text, replies]
+  const BOARD = [[12, 4, 'Draft night was a blast. Already regretting that kicker in round 12.', [[11, 'Kickers win championships. Ask me in January.']]],
+    [10, 8, 'Who keeps putting in waiver claims at 2:59 AM? Asking for a friend.', [[2, 'Guilty.'], [6, 'The waiver wire never sleeps.']]],
+    [8, 10, 'Bye weeks are brutal this year. Anyone have a spare tight end?', [[3, 'Depends. How much do you want one?']]],
+    [6, 0, 'Reminder: entry fees are due by week 10. Venmo or check, whatever is easiest.', []],
+    [5, 6, 'Halfway there and the East is stacked.', [[11, 'The West would like a word.'], [5, 'Check the standings again in three weeks.']]],
+    [3, 2, 'Monday night comeback. I will be taking no questions at this time.', [[7, 'That was robbery.']]],
+    [1, 9, 'Playoff race is coming down to the wire. Every point counts now.', []]];
+  let readTo = 0;
+  BOARD.forEach(([back, who, text, replies]) => tryIt('board', () => {
+    const w = played[Math.max(0, played.length - 1 - back)], tok = (n) => n === 0 ? x.T : x.login(n);
+    const at = cal[w].first - 30 * HOUR + (who * 37 % 300) * 60000, id = x.call('post', { t: tok(who), text }).id;
+    const ids = replies.map(r => x.call('post', { t: tok(r[0]), reply: id, text: r[1] }).id);
+    LH.store.locked(() => {
+      const d = LH.store.get('msgs'), p = (d.board || []).filter(m => m.id === id)[0];
+      if (!p) return;
+      p.at = at; (p.replies || []).forEach(r => { const k = ids.indexOf(r.id); if (k > -1) r.at = at + (k + 1) * (40 + k * 95) * 60000; readTo = Math.max(readTo, r.at); });
+      readTo = Math.max(readTo, at);
+      d.board.sort((a, b) => a.at - b.at);
+      LH.store.put('msgs', d);
+    });
+  }));
+  // (everyone has read the board's older messages; this week's are new to them)
+  if (readTo) LH.store.locked(() => {
+    const all = LH.store.get('msgread') || {};
+    Object.keys(LH.auth.doc().users || {}).forEach(uid => { all[uid] = Object.assign({ dm: {} }, all[uid], { board: Math.max((all[uid] || {}).board || 0, readTo + 1000) }); });
+    LH.store.put('msgread', all);
+  });
+  LH.api.changed();
+};
 // the season so far: pickups, a waiver claim that went through, a drop, and a trade; entry fees paid; how to pay
 const busySeason = (x) => {
   const { call, T, login } = x;
+  // (an edition without a pickup fee of its own: $2 after each team's first two, so Money and Activity show fees)
+  if (!(P.defaults || {})['money.moveFee']) setLeague(x, { 'money.moveFee': 2, 'money.freeMoves': 2 });
+  seasonSoFar(x);
   call('settings', { t: T, changes: { 'trades.review': 'none' } });
   const free = call('players', { t: T, show: '', pos: 'WR', limit: 12 }).players.filter(p => p.status === 'free');
   let dropped = 0;
   tryIt('add', () => { dropped = bench(x, 't3'); call('add', { t: login(2), team: 't3', add: free[0].id, drop: dropped }); });
   tryIt('add', () => call('add', { t: login(5), team: 't6', add: free[1].id, drop: bench(x, 't6') }));
   tryIt('claim', () => { call('claim', { t: login(6), team: 't7', add: dropped, drop: bench(x, 't7'), bid: 0 }); x.LH.store.locked(() => { const st = st0(x); if (st.waivers[dropped]) st.waivers[dropped].until = x.g.Date.now() - 1000; x.LH.store.put('state', st); }); call('waiversNow', { t: x.T }); });
-  tryIt('drop', () => call('drop', { t: login(8), team: 't9', drop: bench(x, 't9') }));
+  // (someone whose game hasn't started)
+  tryIt('drop', () => { if (!st0(x).rosters.t9.filter(e => e.slot === 'BN').some(e => { try { call('drop', { t: login(8), team: 't9', drop: e.id }); return true; } catch (err) { return false; } })) throw new Error('nobody on the bench could be dropped'); });
   tryIt('trade', () => { const tr = call('trade', { t: login(3), from: 't4', to: 't5', give: [bench(x, 't4')], get: [bench(x, 't5')] }).trade; call('tradeRespond', { t: login(4), team: 't5', id: tr.id, accept: true }); });
   // money: most teams have paid their entry fee, and the league takes Venmo or a check
   tryIt('payments', () => ['t1', 't2', 't3', 't4', 't5', 't7', 't8', 't9', 't11'].forEach(t => call('payment', { t: T, team: t, amount: x.entry(), method: 'Venmo', note: 'Entry fee' })));
@@ -171,6 +254,33 @@ const SCENARIOS = [
     { 'schedule.regularWeeks': 10 }, (x) => { keptLastYear(x); busySeason(x); finish(x, OFFSEASON); setLeague(x, { 'league.mode': 'espn' }); }, { espn: true, only: 'leaguehub', madeAt: LAST_WEEK }]
 ];
 
+// The page to pick a demo from, on a website (--public): who you are, then the time of year
+const chooser = (list) => {
+  const esc = (t) => String(t).replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/"/g, '&quot;');
+  const espn = (id) => !!((SCENARIOS.filter(x => x[0] === id)[0] || [])[5] || {}).espn;
+  return '<!doctype html>\n<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><meta name="robots" content="noindex">\n' +
+    '<title>' + esc(P.name) + ' Demo</title><link rel="icon" href="shared/favicon.svg">\n<style>\n' +
+    ':root{--bg:#0f1419;--panel:#18202a;--line:#2a3542;--text:#eef2f5;--muted:#9fb0c0;--accent:' + P.color + ';color-scheme:dark}\n' +
+    '@media (prefers-color-scheme:light){:root{--bg:#f4f6f9;--panel:#fff;--line:#dde3ea;--text:#17202a;--muted:#5b6b7b;color-scheme:light}}\n' +
+    '*{box-sizing:border-box}body{margin:0;background:var(--bg);color:var(--text);font:16px/1.5 system-ui,-apple-system,"Segoe UI",Roboto,Arial,sans-serif}\n' +
+    'main{max-width:760px;margin:0 auto;padding:28px 16px 48px}a{color:var(--accent)}.top{display:flex;justify-content:space-between;align-items:center;gap:12px;margin-bottom:28px;font-weight:600}\n' +
+    '.top a{text-decoration:none}h1{font-size:2.1rem;line-height:1.15;margin:0 0 10px}h2{font-size:1.05rem;margin:30px 0 10px}p{margin:0 0 12px;color:var(--muted)}\n' +
+    '.roles{display:grid;grid-template-columns:repeat(3,1fr);gap:8px}.role{border:2px solid var(--line);background:var(--panel);color:var(--text);border-radius:14px;padding:12px;text-align:left;font:inherit;cursor:pointer}\n' +
+    '.role b{display:block;margin-bottom:2px}.role span{font-size:13px;color:var(--muted)}.role[aria-pressed="true"]{border-color:var(--accent)}\n' +
+    '.cards{display:grid;gap:10px}.card{display:block;border:1px solid var(--line);background:var(--panel);border-radius:14px;padding:14px 16px;text-decoration:none;color:var(--text)}\n' +
+    '.card:hover{border-color:var(--accent)}.card b{display:block;font-size:1.05rem;margin-bottom:2px}.card span{color:var(--muted);font-size:14px}.card em{display:block;font-style:normal;font-size:13px;color:var(--muted);margin-top:4px}\n' +
+    'footer{margin-top:34px;font-size:14px;color:var(--muted)}@media (max-width:560px){.roles{grid-template-columns:1fr}h1{font-size:1.7rem}}\n' +
+    '</style></head><body><main>\n<div class="top"><a href="../">&larr; ' + esc(P.name) + '</a><a href="https://github.com/' + esc(((P.source || {}).repo) || '') + '">GitHub</a></div>\n' +
+    '<h1>Try ' + esc(P.name) + '</h1>\n<p>A made-up league with real NFL players and real games, part way through a season of pickups, trades, messages, and money. ' +
+    'Everything works: set lineups, add and drop, put in waiver claims, trade, draft, and use Commissioner Tools. Nothing is saved, and Start Over puts the league back.</p>\n' +
+    '<h2>Who Are You?</h2>\n<div class="roles">' + [['commish', 'Commissioner', 'Runs the league: settings, money, and every fix'], ['manager', 'Manager', 'Has a team: lineups, pickups, trades, and messages'], ['visitor', 'Not Signed In', 'What anyone with the league’s link sees']]
+      .map((r, i) => '<button type="button" class="role" data-as="' + r[0] + '" aria-pressed="' + (i === 0) + '"><b>' + r[1] + '</b><span>' + r[2] + '</span></button>').join('') + '</div>\n' +
+    '<h2>Pick a Time of Year</h2>\n<div class="cards">' + list.map(x => '<a class="card" data-id="' + esc(x[0]) + '"' + (espn(x[0]) ? ' data-espn="1"' : '') + ' href="' + esc(x[0]) + '/?as=commish"><b>' + esc(x[1]) + '</b><span>' + esc(x[2]) + '</span>' +
+      (espn(x[0]) ? '<em>On ESPN, managers use ESPN, so this one opens as the commissioner or not signed in</em>' : '') + '</a>').join('') + '</div>\n' +
+    '<footer>Each demo starts over when it’s opened again. ' + esc(P.name) + ' is free: <a href="../#setup">set up your own league</a>.</footer>\n</main>\n' +
+    '<script>(function(){var as="commish";function links(){document.querySelectorAll(".card").forEach(function(a){var r=as;if(a.getAttribute("data-espn")&&r==="manager")r="commish";a.href=a.getAttribute("data-id")+"/?as="+r;});}\n' +
+    'document.querySelectorAll(".role").forEach(function(b){b.onclick=function(){as=b.getAttribute("data-as");document.querySelectorAll(".role").forEach(function(x){x.setAttribute("aria-pressed",String(x===b));});links();};});links();})();</script>\n</body></html>\n';
+};
 // Everything the app asks for while someone looks around, asked once here, so any ESPN request it needs is recorded
 const warm = (x, tokens) => {
   const ask = (a, body) => { try { return x.call(a, body); } catch (e) { return null; } };
@@ -286,6 +396,7 @@ const shared = () => {
     // the league, as it is now: its spreadsheet and properties (the cache keeps only what isn't a copy of them)
     const cache = {}; Object.keys(g.__.cache).forEach(k => { if (!/^LHD_/.test(k)) cache[k] = g.__.cache[k]; });
     const live = { key: id, title, start: g.Date.now(), roles: opts.espn ? [ROLES[0], ROLES[2]] : ROLES, quickDraft: !!opts.quickDraft, awayMs: 3000,
+      home: PUBLIC ? '../' : '', logoBase: P.logoBase ? '../../logos/' : '',
       state: { props: g.__.props, sheets: g.__.sheets, cache, net: { exact: rec.exact, kona: rec.kona } }, lines: ex.lines, inj: ex.inj };
     s.server.close();
     const dir = path.join(out, id);
@@ -299,7 +410,7 @@ const shared = () => {
     let html = shell.replace(/\s*<link rel="manifest"[^>]*>/, '').replace(/<title>[^<]*<\/title>/, '<title>Demo: ' + title + '</title>')
       .replace('href="favicon.svg"', 'href="../shared/favicon.svg"').replace('href="apple-touch-icon.png"', 'href="../shared/apple-touch-icon.png"')
       .replace(/href="app\.css[^"]*"/, 'href="../shared/app.css"')
-      .replace(/<script src="app\.js[^"]*"><\/script>/, '<script src="../shared/gas.js"></script>\n<script src="../../pics.js"></script>\n<script src="state.js"></script>\n<script src="../shared/engine.js"></script>\n<script src="../shared/app.js"></script>\n<script src="../shared/live.js"></script>');
+      .replace(/<script src="app\.js[^"]*"><\/script>/, '<script src="../shared/gas.js"></script>\n' + (PUBLIC ? '' : '<script src="../../pics.js"></script>\n') + '<script src="state.js"></script>\n<script src="../shared/engine.js"></script>\n<script src="../shared/app.js"></script>\n<script src="../shared/live.js"></script>');
     if (!/<meta name="robots"/.test(html)) html = html.replace('<meta name="description"', '<meta name="robots" content="noindex">\n<meta name="description"');
     fs.writeFileSync(path.join(dir, 'index.html'), html);
     made.push([id, title, note]);
@@ -312,6 +423,10 @@ const shared = () => {
   // the list of this edition's demos
   const list = []; SCENARIOS.forEach(x => { if (fs.existsSync(path.join(out, x[0], 'index.html')) && (!x[5] || !x[5].only || x[5].only === product)) list.push(x); });
   fs.writeFileSync(path.join(out, 'demos.json'), JSON.stringify(list.map(x => ({ id: x[0], title: x[1], note: x[2] }))));
+  // the set of team logos next to the demos (what the Logos tab needs: the list and the small ones)
+  const logos = [path.join(ROOT, 'logos'), path.join(ROOT, 'docs', 'logos')].filter(d => fs.existsSync(path.join(d, 'logos.json')))[0];
+  if (P.logoBase && logos && path.resolve(logos) !== path.resolve(out, '..', 'logos')) { const to = path.join(out, '..', 'logos'); fs.mkdirSync(to, { recursive: true }); fs.copyFileSync(path.join(logos, 'logos.json'), path.join(to, 'logos.json')); fs.cpSync(path.join(logos, 'small'), path.join(to, 'small'), { recursive: true }); }
+  if (PUBLIC) fs.writeFileSync(path.join(out, 'index.html'), chooser(list));
   console.log('demos saved to ' + out);
   process.exit(0);
 })().catch(e => { console.error(e); process.exit(1); });
