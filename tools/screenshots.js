@@ -35,7 +35,7 @@ const when = inSeason ? 0 : sunday(m >= 8 ? y : y - 1);
   await page.reload(); await page.waitForTimeout(2500);
   fs.mkdirSync(out, { recursive: true });
   const game = (LH.season && JSON.parse(LH.api.doGet({ parameter: { a: 'boot' } }).getContent()).games || [])[0] || { a: 't1', b: 't2' };
-  const shots = [['week', '#home'], ['matchup', '#m/' + game.a + '/' + game.b], ['team', '#team'], ['players', '#players'], ['standings', '#standings'], ['activity', '#activity'], ['commish', '#commish'], ['draft', '#draft/board']];
+  const shots = [['week', '#home'], ['matchup', '#m/' + game.a + '/' + game.b], ['team', '#team'], ['players', '#players'], ['standings', '#standings'], ['insights', '#league/insights'], ['activity', '#activity'], ['commish', '#commish'], ['draft', '#draft/board']];
   for (const [name, hash] of shots) {
     await page.evaluate(h => { location.hash = h; }, hash); await page.waitForTimeout(1500);
     await page.waitForFunction(() => !document.querySelector('#main .loading'), null, { timeout: 30000 }).catch(() => {});

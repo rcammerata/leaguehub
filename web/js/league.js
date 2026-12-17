@@ -8,7 +8,15 @@
   const chev = () => APP.icon('chev', 'chev');
   // Standings and Points, the same size on both pages (a page's own choices go on the next line)
   // Standings | Points, and the divisions beside it on the same row (they wrap only on the narrowest phones)
-  const sub = (cur, more) => '<div class="segs ' + (more ? 'two' : 'one') + '"><div class="seg" role="group" aria-label="Standings pages">' + [['standings', 'Standings'], ['points', 'Points']]
+  // Standings | Points, with the division choices beside it on Standings. Together they run across the line (each
+  // button as wide as its words plus an even share of the room left), at the same height as before; Total Points has an
+  // invisible copy of the division choices, so Standings | Points is the same size on both pages.
+  const divChoices = (mode, ghost) => {
+    const divs = APP.state.boot.divisions || [], x = [['overall', 'Overall']].concat(divs.map(d => [d.id, d.name]));
+    return divs.length ? '<div class="seg"' + (ghost ? ' aria-hidden="true" data-ghost' : ' role="group" aria-label="Choose standings"') + ' style="flex-grow:' + x.length + '">' +
+      x.map(y => '<button type="button"' + (ghost ? ' tabindex="-1"' : ' data-go="#standings/' + esc(y[0]) + '"') + ' aria-pressed="' + (mode === y[0]) + '">' + esc(y[1]) + '</button>').join('') + '</div>' : '';
+  };
+  const sub = (cur, more) => '<div class="segs fill ' + (more ? 'two' : 'one') + '"><div class="seg" role="group" aria-label="Standings pages" style="flex-grow:2">' + [['standings', 'Standings'], ['points', 'Points']]
     .map(x => '<button type="button" data-go="#' + x[0] + '" aria-pressed="' + (cur === x[0]) + '">' + x[1] + '</button>').join('') + '</div>' + (more || '') + '</div>';
   const nameCell = (id) => '<div class="tw">' + APP.logo(id, 'sm') + '<div><div class="tn">' + esc(APP.team(id).name) + '</div>' + APP.mgr(id) + '</div></div>';
   const finished = () => Object.keys(APP.state.boot.results || {}).map(Number).sort((a, b) => a - b);
@@ -27,11 +35,11 @@
     let list = rows.slice();
     if (mode !== 'overall') list = list.filter(r => APP.team(r.id).division === mode);
     const ties = rows.some(r => r.t);
-    const divSeg = divs.length ? '<div class="seg" role="group" aria-label="Choose standings">' + [['overall', 'Overall']].concat(divs.map(d => [d.id, d.name]))
-      .map(x => '<button type="button" data-go="#standings/' + esc(x[0]) + '" aria-pressed="' + (mode === x[0]) + '">' + esc(x[1]) + '</button>').join('') + '</div>' : '';
+    const divSeg = divChoices(mode);
     const dp = LH.settings.divPlayoffs(s);
     let html = APP.title('Standings', dp ? 'The top ' + dp.per + ' in each division make the playoffs' : 'The top ' + s.playoffs.teams + ' make the playoffs') + sub('standings', divSeg);
-    html += '<div class="card tbl-wrap"><table class="tbl"><thead><tr><th>#</th><th>Team</th><th class="num">Record</th><th class="num">Points</th></tr></thead><tbody>';
+    html += '<div class="card tbl-wrap"><table class="tbl stand' + (APP.dec() === 2 ? ' dec2' : '') + '"><colgroup><col class="c-rk"><col><col class="c-rec"><col class="c-pts"></colgroup>' +
+      '<thead><tr><th>#</th><th>Team</th><th class="num">Record</th><th class="num">Points</th></tr></thead><tbody>';
     // The Playoff Line takes the place of the line between the last team in and the first team out
     // (playoffs by division: the line is in each division's own standings)
     const cut = dp ? (mode !== 'overall' ? dp.per : 0) : mode === 'overall' ? s.playoffs.teams : 0;
@@ -91,7 +99,7 @@
       return { id: t.id, total: U.round(regular + playoffs, 2), regular, playoffs, running: live ? U.round(regular + playoffs + U.num(live.scores[t.id]), 2) : 0 };
     }).sort((x, y) => y.total - x.total || y.running - x.running);
     const top = list.length ? list[0].total : 0, paid = (s.money.enabled ? (s.money.payouts.points || []).filter(x => x > 0).length : 3) || 3;
-    let html = APP.title('Total Points', 'Every point from week 1 through the playoffs') + sub('points') + '<div class="card race-list"><div class="pr-h ch"><span>#</span><span>Team</span><span>Points</span></div>';
+    let html = APP.title('Total Points', 'Every point from week 1 through the playoffs') + sub('points', divChoices('overall', true)) + '<div class="card race-list">';
     // the bars leave room for this week's points so far (the lighter part of each bar)
     const scale = list.reduce((m, t) => Math.max(m, t.total, t.running), 0);
     list.forEach((t, i) => {
@@ -541,16 +549,18 @@
   };
   // League (anyone not signed in) and More (signed in): the league's other pages, in the same order. In the playoffs
   // the Playoff Bracket comes first; from the preseason through draft day, the Draft and Keepers do (and Past Weeks and
-  // Activity wait for the new season's first week and first move). Someone not signed in sees the same Draft page,
-  // to watch: the draft order, the picks, and the board.
+  // Activity wait for the new season's first week and first move). Insights comes next, while the season is on (once
+  // its first week is over). Someone not signed in sees the same Draft page, to watch: the draft order, the picks, and
+  // the board.
   const draftTime = (b) => !!b.preseason || !!(b.draft && b.draft.status === 'live');
+  const insights = (b, from) => !draftTime(b) && b.week && b.week.shown && Object.keys(b.finals || {}).some(w => b.finals[w]) ? ['#league/insights', 'Insights', 0, from] : null;
   const menu = (items) => '<div class="card list">' + items.map(i => '<a class="item two" href="' + i[0] + '"' + (i[3] ? ' data-go="' + i[0] + '" data-from="' + esc(i[3]) + '"' : '') + '><div class="tn">' + esc(i[1]) + (i[2] ? '<span class="dot">' + i[2] + '</span>' : '') + '</div>' + APP.icon('chev', 'go') + '</a>').join('') + '</div>';
   APP.views.league = () => {
     if (!APP.visitor()) return APP.views.more();
     const b = APP.state.boot, s = APP.settings(), tabs = APP.visitorTabs().map(t => t[0]), pre = draftTime(b), live = b.draft && b.draft.status === 'live';
     const keep = s.keepers.max ? ['#keepers', 'Keepers'] : null, draft = APP.onEspn() ? null : ['#draft', live ? 'Draft (Live Now)' : 'Draft'];
     const items = [b.bracket && !pre ? ['#playoffs', 'Playoff Bracket', 0, '#league|League'] : null].concat(pre ? [draft, keep] : [],
-      [pre ? null : ['#week', 'Past Weeks'], pre ? null : ['#activity', 'Activity'], pre ? null : keep, b.money && tabs.indexOf('money') < 0 ? ['#money', 'Money'] : null,
+      [insights(b, '#league|League'), pre ? null : ['#week', 'Past Weeks'], pre ? null : ['#activity', 'Activity'], pre ? null : keep, b.money && tabs.indexOf('money') < 0 ? ['#money', 'Money'] : null,
         pre ? null : draft, ['#rules', 'League Rules'], ['#history', 'League History'], ['#install', 'Add the App to Your Phone']]).filter(Boolean);
     return APP.title('League', s.league.name) + menu(items) +
       // (a league on ESPN has no Sign In prompts: the commissioner signs in here)
@@ -565,7 +575,7 @@
     // (an edition can give managers a way to send the commissioner a question, a problem, or an idea)
     const ask = (APP.C.product || {}).feedback && !APP.isCommish() && !espn ? ['#feedback', 'Questions, Problems, & Feature Requests'] : null;
     const items = [b.bracket && !pre ? ['#playoffs', 'Playoff Bracket', 0, '#more|More'] : null].concat(pre ? [draft, keep] : [],
-      [pre ? null : ['#week', 'Past Weeks'], espn ? null : ['#messages', 'Messages', n], pre ? null : ['#activity', 'Activity'], espn ? null : ['#trades', 'Trades'], pre ? null : keep, b.money ? ['#money', 'Money'] : null,
+      [insights(b, '#more|More'), pre ? null : ['#week', 'Past Weeks'], espn ? null : ['#messages', 'Messages', n], pre ? null : ['#activity', 'Activity'], espn ? null : ['#trades', 'Trades'], pre ? null : keep, b.money ? ['#money', 'Money'] : null,
         pre ? null : draft, ['#rules', 'League Rules'], ['#history', 'League History'], ['#settings', 'My Settings'], ['#install', 'Put the App on Your Phone'], ask,
         APP.isCommish() ? ['#commish', 'Commissioner Tools'] : null]).filter(Boolean);
     return APP.title('More') + menu(items) +

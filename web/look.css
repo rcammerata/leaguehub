@@ -1,0 +1,72 @@
+/* ===== The new look: depth, icons, and a color for each position ===== */
+:root{--lift:0 1px 0 rgba(255,255,255,.045) inset,0 1px 2px rgba(0,0,0,.28),0 10px 24px -14px rgba(0,0,0,.65);--lift-sm:0 1px 0 rgba(255,255,255,.06) inset,0 1px 2px rgba(0,0,0,.3);--sheen:linear-gradient(180deg,rgba(255,255,255,.035),rgba(255,255,255,0) 46%);--edge:color-mix(in srgb,var(--line) 78%,transparent);--glass:color-mix(in srgb,var(--bg) 82%,transparent)}
+@media (prefers-color-scheme: light){:root:not([data-theme="dark"]){--lift:0 1px 0 #fff inset,0 1px 2px rgba(20,30,45,.07),0 12px 26px -16px rgba(20,30,45,.28);--lift-sm:0 1px 0 rgba(255,255,255,.9) inset,0 1px 2px rgba(20,30,45,.1);--sheen:linear-gradient(180deg,rgba(255,255,255,.9),rgba(255,255,255,0) 60%);--edge:color-mix(in srgb,var(--line) 80%,#fff)}}
+:root[data-theme="light"]{--lift:0 1px 0 #fff inset,0 1px 2px rgba(20,30,45,.07),0 12px 26px -16px rgba(20,30,45,.28);--lift-sm:0 1px 0 rgba(255,255,255,.9) inset,0 1px 2px rgba(20,30,45,.1);--sheen:linear-gradient(180deg,rgba(255,255,255,.9),rgba(255,255,255,0) 60%);--edge:color-mix(in srgb,var(--line) 80%,#fff)}
+body{background:radial-gradient(130% 340px at 50% -150px,color-mix(in srgb,var(--gold) 13%,transparent),transparent 72%) no-repeat,var(--bg)}
+/* header and tab bar: frosted, with a soft edge instead of a line */
+.top{background:var(--glass);-webkit-backdrop-filter:blur(14px) saturate(1.6);backdrop-filter:blur(14px) saturate(1.6);border-bottom-color:transparent;box-shadow:0 1px 0 var(--edge),0 10px 22px -18px rgba(0,0,0,.55)}
+.tabbar{background:color-mix(in srgb,var(--panel) 84%,transparent);-webkit-backdrop-filter:blur(16px) saturate(1.6);backdrop-filter:blur(16px) saturate(1.6);border-top-color:transparent;box-shadow:0 -1px 0 var(--edge),0 -10px 26px -18px rgba(0,0,0,.55)}
+.tabbar a{position:relative}
+.tabbar a svg{position:relative;z-index:1}
+.tabbar a[aria-current="page"]::before{content:"";position:absolute;top:7px;left:50%;width:50px;height:30px;margin-left:-25px;border-radius:15px;background:color-mix(in srgb,var(--gold) 20%,transparent);box-shadow:inset 0 0 0 1px color-mix(in srgb,var(--gold) 28%,transparent)}
+/* surfaces: layered depth */
+.card,.tile,.pc-tile,.match,.swapc{border-color:var(--edge);background-image:var(--sheen);box-shadow:var(--lift)}
+.card .card{box-shadow:none}
+.pc{box-shadow:0 30px 80px -20px rgba(0,0,0,.6),0 0 0 1px var(--edge)}
+.pc-injr{border-radius:12px;box-shadow:inset 3px 0 0 var(--down)}
+.pc-injr.pc-mv{box-shadow:inset 3px 0 0 var(--gold)}
+/* buttons: a little lift, pressed when tapped */
+.btn{border-color:var(--edge);background-image:linear-gradient(180deg,rgba(255,255,255,.07),rgba(255,255,255,0));box-shadow:var(--lift-sm)}
+.btn:active,.ins-row:active,.item:active{transform:translateY(1px)}
+.btn.gold{background-image:linear-gradient(180deg,rgba(255,255,255,.3),rgba(255,255,255,0) 58%);box-shadow:0 1px 0 rgba(255,255,255,.35) inset,0 3px 10px -3px color-mix(in srgb,var(--gold) 60%,transparent)}
+.btn .bi{display:inline-block;width:17px;height:17px;flex:none}
+/* switches (segments): a sunken track with a raised choice */
+.seg,.ins-tabs{background:color-mix(in srgb,var(--panel2) 70%,var(--bg));border-color:var(--edge);box-shadow:inset 0 1px 3px rgba(0,0,0,.18)}
+.seg button[aria-pressed="true"],.ins-tabs button[aria-pressed="true"]{background-image:linear-gradient(180deg,rgba(255,255,255,.28),rgba(255,255,255,0) 60%);box-shadow:0 1px 0 rgba(255,255,255,.3) inset,0 2px 8px -2px color-mix(in srgb,var(--gold) 55%,transparent)}
+/* menus: an icon for every page, in a few soft colors */
+.mi{display:inline-grid;width:32px;height:32px;border-radius:9px}
+.mi svg{width:18px;height:18px}
+.item.two.has-mi{grid-template-columns:auto minmax(0,1fr) auto}
+.card.menu a.has-mi{display:flex;align-items:center;gap:12px}
+.card.menu a.has-mi .go{margin-left:auto}
+.item.two,.card.menu a{min-height:56px}
+/* section headings get a small icon, centered on the words; how-to lines go away (the icon carries it) */
+.shi{display:inline-grid;flex:none;width:26px;height:26px;border-radius:8px;margin-right:9px}
+.has-shi{display:flex;align-items:center}
+.shi svg{width:15px;height:15px}
+.hint{display:none}
+/* tiles on My Team: an icon instead of a label line */
+.ti-ic{display:inline-grid;width:30px;height:30px;border-radius:9px;margin-right:2px}
+.ti-ic svg{width:17px;height:17px}
+.tile.has-ti{display:flex;align-items:center;gap:10px}
+/* lineup spots: one color per position (QB, RB, WR, TE, FLEX, K, DEF); the bench and IR have none */
+.spot{border-color:transparent;background:color-mix(in srgb,var(--pc) 17%,transparent);color:color-mix(in srgb,var(--pc) 72%,var(--text));font-weight:800}
+/* (the same colors on Insights' position tags) */
+.p-QB{--pc:#ef7b62}.p-RB{--pc:#2bb3a0}.p-WR{--pc:#4f8ef7}.p-TE{--pc:#e39a2d}
+.p-FLEX{--pc:#9b7cf2}.p-K{--pc:#e86fa4}.p-DEF{--pc:#9a6b42}
+.spot:not([class*=" p-"]){background:transparent;border-color:var(--line);color:var(--muted)}
+.spot.on,.spot.on[class*=" p-"]{background:var(--gold);border-color:var(--gold);color:var(--on-gold)}
+.spot svg{opacity:.8}
+/* player pictures: no ring or outline anywhere; on Keepers the round picture sits right on the card */
+.kr .phc{background:transparent}
+/* standings and tables: softer rules, a tint for playoff places */
+.tbl td{border-bottom-color:color-mix(in srgb,var(--line) 65%,transparent)}
+.ins-tbl .stk{background:var(--panel)}
+.ins-tw{background-image:none;background-color:var(--panel)}
+.ins-chip{box-shadow:var(--lift-sm)}
+.pc-ins{box-shadow:var(--lift-sm);background-image:var(--sheen)}
+.ins-btn{box-shadow:var(--lift-sm);background-image:var(--sheen)}
+/* each tile in its own icon's color, barely there */
+.ti-tile{background-color:color-mix(in srgb,var(--c,var(--gold)) 3%,var(--panel));border-color:color-mix(in srgb,var(--c,var(--gold)) 12%,var(--edge))}
+.ins-row.me{box-shadow:inset 3px 0 0 var(--gold)}
+/* a section heading with a button beside it (Matchups and Playoff Bracket): the button sits level with the heading */
+.sh-row{align-items:center}
+.sh-row .sh-btn{align-self:center;min-height:38px}
+/* My Team and a team's page: Team Insights, a card under the team's tiles */
+.ins-link{display:flex;align-items:center;gap:12px;margin:0 0 14px;padding:10px 12px;border-radius:12px;border:1px solid var(--edge,var(--line));background:var(--panel);background-image:var(--sheen,none);box-shadow:var(--lift-sm,none);color:var(--text);text-decoration:none}
+.ins-link .ic{width:32px;height:32px;border-radius:9px}
+.ins-link .ic svg{width:18px;height:18px}
+.ins-link .il-t{display:flex;flex-direction:column;min-width:0}
+.ins-link b{font-size:15px;line-height:1.2}
+.ins-link small{font-size:12.5px;color:var(--muted);line-height:1.3}
+.ins-link .go{margin-left:auto;width:18px;height:18px;color:var(--faint);flex:none}

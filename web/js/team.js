@@ -120,7 +120,7 @@
       (b.week.shown && wSel === cur ? '<div class="ths"><b>' + APP.pts(sc.actual) + '</b><small>' + (sc.final ? 'Final' : 'Proj. ' + APP.projPts(sc.proj, sc.actual) + (APP.trend ? APP.trend(sc) : '')) + '</small></div>' : '') + '</div>';
     // Left: claims and waiver priority (small cards). Right: Set Best Lineup, and the switch to set it automatically.
     const claimsCard = '<a class="tile sm" href="#claims"><b>' + claims.length + '</b><small>Pending Claims</small></a>';
-    const prioCard = b.faab ? '<div class="tile sm"><b>' + U.money(b.faab[team]) + '</b><small>Bidding Budget</small></div>' : '<div class="tile sm"><b>' + (prio ? prio + ' of ' + b.teams.length : '–') + '</b><small>Waiver Priority</small></div>';
+    const prioCard = b.faab ? '<div class="tile sm"><b>' + U.money(b.faab[team]) + '</b><small>Bidding Budget</small></div>' : '<a class="tile sm" href="#team" role="button" data-act="waiverOrder" aria-label="Waiver priority' + (prio ? ', ' + prio + ' of ' + b.teams.length : '') + ': see the order"><b>' + (prio ? prio + ' of ' + b.teams.length : '–') + '</b><small>Waiver Priority</small></a>';
     const best = bestBall ? '<span></span>' : '<button class="btn gold tbest" data-act="bestLineup">Set Best Lineup</button>';
     const auto = !bestBall && s.lineup.autoAllowed ? '<label class="tsw"><span>Set Automatically Every Week</span><input type="checkbox" class="sw" data-change="autoLineup"' + ((me.auto || {})[team] ? ' checked' : '') + ' aria-label="Set my best lineup automatically every week"></label>' : '<span></span>';
     // (after the league's last game nothing moves: no lineup buttons, and the spots can't be tapped)
@@ -138,7 +138,7 @@
       (s.roster.slots.IR ? APP.section('IR') + '<div class="card list rlist">' + (st[2] || '<div class="item two"><div class="faint">Nobody on IR.</div><div></div></div>') + '</div>' : '');
     const bench = st[1], ir = st[2];
     return head + switcher + tiles +
-      (espn ? APP.espnNote('set your lineup') : bestBall ? '<div class="notice">Your bench counts this week, so there’s no lineup to set: your best possible lineup is what counts.</div>' : '') +
+      (espn ? APP.espnNote('set your lineup') : bestBall ? '<div class="notice sm">Your bench counts this week, so there’s no lineup to set. Players move between starter and bench by their projection, and at the end the best possible lineup counts.</div>' : '') +
       (APP.byeSwapCard ? APP.byeSwapCard(team) : '') +
       startersHead(espn || bestBall || over ? '' : 'Tap a spot to change your lineup', picker) + '<div class="card list rlist">' + st[0] + '</div>' + APP.section('Bench') + '<div class="card list rlist">' + (bench || '<div class="item two"><div class="faint">Nobody on the bench.</div><div></div></div>') + '</div>' +
       (s.roster.slots.IR ? APP.section('IR') + '<div class="card list rlist">' + (ir || '<div class="item two"><div class="faint">Nobody on IR.</div><div></div></div>') + '</div>' : '') +
@@ -146,6 +146,17 @@
         : '<div class="btns row4" style="margin-top:12px"><button class="btn" data-go="#players" data-from="#team|My Team">Add a Player</button><button class="btn" data-act="dropPick">Drop a Player</button><button class="btn" data-go="#claims">My Claims</button><button class="btn" data-go="#trades" data-from="#team|My Team">Trades</button></div>');
   };
   APP.actions.pickTeam = (el) => { APP.save('team', el.value); APP.render(); };
+  // My Team's Waiver Priority: when waivers run next (the league's daily run, Eastern time), then the whole order, first
+  // in line first, with this team marked
+  APP.actions.waiverOrder = () => {
+    const b = APP.state.boot, s = APP.settings(), team = APP.myTeam(), ids = (b.order || []).filter(id => APP.team(id));
+    const p = U.et(LH.moves.nextRun(s, Date.now())), MON = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
+    const next = APP.onEspn() ? '' : '<p class="muted" style="margin-top:0">The next waiver run is ' + U.DOW[p.dow] + ', ' + MON[p.m - 1] + ' ' + p.d + ', at ' + hourText(s.waivers.hour) + ' Eastern.</p>';
+    APP.dialog('Waiver Order', next + (ids.length
+      ? '<div class="card list wo">' + ids.map((id, i) => '<div class="item wo-row' + (id === team ? ' mine' : '') + '"><span class="wo-n">' + (i + 1) + '</span>' + APP.logo(id, 'sm') +
+          '<div class="tn">' + esc(APP.team(id).name) + '</div></div>').join('') + '</div>'
+      : '<p>The waiver order isn’t set yet.</p>'), { noFocus: true });
+  };
 
   // ---- Edit Lineup: tap a spot, and a sheet shows every move it can make
   // (a later week's sheet shows that week's games)

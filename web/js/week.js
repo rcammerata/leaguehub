@@ -340,14 +340,15 @@
     let html = (past ? APP.back('#week/' + past, 'Week ' + past) : APP.back('#home', (APP.homeTab() || [])[0] || 'This Week')) + '<div class="card mh" style="--mc:' + colorOf(g) + '">' +
       (past ? '<div class="mh-k">' + esc((gameLabel(g) ? gameLabel(g) + ', ' : '') + 'Week ' + wk + ', Final') + '</div>' : gameLabel(g) ? '<div class="mh-k">' + esc(gameLabel(g)) + ' (Week ' + wk + ')</div>' : '') + '<div class="mh-grid">' + head(g.a, A, r[0], 'L') + head(g.b, B, r[1], 'R') + '</div>';
     if (APP.settings().display.winProb && (A.starters.length || B.starters.length)) {
-      const pa = V.shownPct(APP.winProb(A, B), r[2]), my = APP.state.token ? APP.myTeam() : '';
+      const wpA = APP.winProb(A, B), pa = V.shownPct(wpA, r[2]), my = APP.state.token ? APP.myTeam() : '';
+      // (before it's over, a long shot reads under 1% and the favorite over 99%, never 0% or 100%)
+      const lo = !r[2] && wpA * 100 < 0.5, hi = !r[2] && wpA * 100 > 99.5, la = lo ? '<1' : hi ? '>99' : String(pa), lb = hi ? '<1' : lo ? '>99' : String(100 - pa);
       // your own matchup: your side green when you're favored, red when you're not (the other side plain)
       const side = (mine, pct) => mine ? (pct > 50 ? ' class="me-up"' : pct < 50 ? ' class="me-down"' : '') : my === g.a || my === g.b ? '' : pct > 50 ? ' class="fav"' : '';
       const fa = side(my === g.a, pa), fb = side(my === g.b, 100 - pa);
-      html += '<div class="wpl">Win Probability</div><div class="wp"><b' + fa + '>' + pa + '%</b><div class="wpbar" role="img" aria-label="Win probability ' + pa + ' to ' + (100 - pa) + ' percent"><i' + fa + ' style="width:' + pa + '%"></i><i' + fb + ' style="width:' + (100 - pa) + '%"></i></div><b' + fb + '>' + (100 - pa) + '%</b></div>';
+      html += '<div class="wpl">Win Probability</div><div class="wp"><b' + fa + '>' + esc(la) + '%</b><div class="wpbar" role="img" aria-label="Win probability ' + esc(la) + ' to ' + esc(lb) + ' percent"><i' + fa + ' style="width:' + pa + '%"></i><i' + fb + ' style="width:' + (100 - pa) + '%"></i></div><b' + fb + '>' + esc(lb) + '%</b></div>';
     }
     html += '</div>';
-    if (A.bestBall) html += '<div class="notice" style="margin-top:12px">Your bench counts this week. Players move between starter and bench by their projection, and at the end the best possible lineup counts.</div>';
     const ta = APP.team(g.a).name, tb = APP.team(g.b).name;
     if (!A.starters.length && !B.starters.length) html += '<div class="card empty" style="margin-top:12px"><p class="sub">' + (A.noPlayers ? 'Only the final scores are kept for this week.' : 'Player scores show up here after the next score update.') + '</p></div>';
     else html += '<div class="card lineup">' + rows(A.starters, B.starters, ta, tb) + (A.bench.length || B.bench.length ? '<div class="lsec">Bench' + (A.benchPts || B.benchPts ? ': ' + APP.pts(A.benchPts) + ' to ' + APP.pts(B.benchPts) : '') + '</div>' + rows(A.bench, B.bench, ta, tb) : '') + '</div>';

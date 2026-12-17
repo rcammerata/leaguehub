@@ -354,6 +354,8 @@ const shared = () => {
     // fresh sign-ins (the commissioner's, the manager's), then every page once as each of them and as a visitor
     const tok = [call('login', { login: 'avery', password: 'secret123' }).token].concat(opts.espn ? [] : [call('login', { login: 'user' + MGR, password: 'secret' + MGR + 'x' }).token], ['']);
     warm(x, tok);
+    // (Trending is what Sleeper says now, kept with the demo: the page can't ask)
+    tryIt('trending', () => LH.insights.trending());
     // every player's numbers for this week (the Players page can list anyone)
     const lg = LH.league.load(), season = lg.settings.league.season, clk = LH.league.clock(lg, g.Date.now()), wk = clk.current || lg.settings.schedule.startWeek || 1;
     const uni = LH.data.universe(season).p, ids = Object.keys(uni);

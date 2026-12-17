@@ -251,6 +251,10 @@
       // (a finished week's matchups and scores, and the latest moves: for the league's own website)
       if (p.a === 'week') return json(API.publicWeek(p.w), p.callback);
       if (p.a === 'activity') return json(API.activityPage(p.p), p.callback);
+      // (Insights for the league's own website: the numbers, one player's page, and Trending)
+      if (p.a === 'insights') return json(Object.assign({ ok: true }, LH.insights.forLeague()), p.callback);
+      if (p.a === 'player') return json(Object.assign({ ok: true }, LH.insights.forPlayer(p.id)), p.callback);
+      if (p.a === 'trending') return json(Object.assign({ ok: true }, LH.insights.trending()), p.callback);
       const text = API.forVisitors(API.bootCached());
       if (p.callback && /^[A-Za-z_$][\w$]{0,60}$/.test(p.callback)) return ContentService.createTextOutput(p.callback + '(' + text + ');').setMimeType(ContentService.MimeType.JAVASCRIPT);
       return ContentService.createTextOutput(text).setMimeType(ContentService.MimeType.JSON);
@@ -355,6 +359,10 @@
   };
 
   API.HANDLERS = {
+    // Insights: the numbers behind its pages, one player's page, and Trending (for anyone who can see the league)
+    insights: (req) => { if (API.closed(req)) me(req); return LH.insights.forLeague(); },
+    player: (req) => { if (API.closed(req)) me(req); return LH.insights.forPlayer(req.id); },
+    trending: (req) => { if (API.closed(req)) me(req); return LH.insights.trending(); },
     boot: (req) => API.closed(req) ? API.privateBoot() : JSON.parse(req.t && A.who(req.t) ? API.bootCached() : API.forVisitors(API.bootCached())),
     // Any week's matchups, lineups and scores (Past Weeks, My Team's week picker), plus your own lineup set ahead for
     // a later week (req.team)

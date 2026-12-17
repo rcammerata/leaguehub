@@ -5,8 +5,10 @@
 const fs = require('fs'), path = require('path'), { execFileSync } = require('child_process');
 const ROOT = __dirname;
 const CORE = ['base', 'scoring', 'brand', 'settings', 'lineup', 'live', 'season', 'moves', 'draft', 'week', 'money', 'rulestext'];
-const SERVER = ['store', 'auth', 'data', 'league', 'api', 'notify', 'jobs', 'drafting', 'espn', 'setup', 'extras', 'backup'];
-const CLIENT = ['main', 'ui', 'week', 'team', 'players', 'trades', 'league', 'draft', 'messages', 'keepers', 'account', 'commish'];
+const SERVER = ['store', 'auth', 'data', 'league', 'api', 'notify', 'jobs', 'drafting', 'espn', 'setup', 'extras', 'backup', 'insights'];
+const CLIENT = ['main', 'ui', 'week', 'team', 'players', 'trades', 'league', 'draft', 'messages', 'keepers', 'account', 'commish', 'ins-core', 'ins-app'];
+// The app's styles: its own, then the look on top (icons, position colors, depth), then the Insights pages
+const appCss = () => ['web/app.css', 'web/ins.css', 'web/look.css'].map(read).join('\n');
 
 const productId = process.argv[2] || fs.readdirSync(path.join(ROOT, 'products')).map(f => f.replace(/\.js$/, '')).filter(x => x !== 'leaguehub')[0] || 'leaguehub';
 const product = require('./products/' + productId + '.js');
@@ -23,7 +25,7 @@ const appScript = (config) => ['/* ' + product.name + ' app, built ' + version +
 const onePage = (config, extraHead) => read('web/index.html').replace(/__NAME__/g, product.name).replace(/__SHORT__/g, product.shortName).replace(/__DESC__/g, product.description)
   .replace(/__COLOR__/g, product.color).replace(/\s*<link rel="manifest"[^>]*>/, '').replace(/\s*<link rel="apple-touch-icon"[^>]*>/, '')
   .replace(/<link rel="icon"[^>]*>/, extraHead || '')
-  .replace(/<link rel="stylesheet" href="app\.css[^"]*">/, () => '<style>\n' + read('web/app.css') + '\n</style>')
+  .replace(/<link rel="stylesheet" href="app\.css[^"]*">/, () => '<style>\n' + appCss() + '\n</style>')
   .replace(/<script src="app\.js[^"]*"><\/script>/, () => '<script>window.LH_START={};</script>\n<script>\n' + appScript(config).replace(/<\/script/gi, '<\\/script') + '\n</script>');
 const page = product.selfHost && CLIENT_FILES.length ? onePage({ api: '', product: productInfo, version, selfHost: true }) : '';
 const server = ['/* ' + product.name + ' server, built ' + version + '. Made from core and server; edit those, not this. */']
@@ -42,7 +44,7 @@ const have = CLIENT_FILES;
 if (have.length) {
   const config = Object.assign({ api: product.apiUrl || '', product: productInfo, version }, process.env.LH_DEMO ? { demo: true, api: '' } : {});
   fs.writeFileSync(path.join(out, 'web/app.js'), appScript(config));
-  fs.writeFileSync(path.join(out, 'web/app.css'), read('web/app.css'));
+  fs.writeFileSync(path.join(out, 'web/app.css'), appCss());
   const html = read('web/index.html').replace(/__NAME__/g, product.name).replace(/__SHORT__/g, product.shortName).replace(/__DESC__/g, product.description)
     .replace(/__COLOR__/g, product.color).replace(/__VERSION__/g, encodeURIComponent(version))
     // (an edition can ask search engines not to list its app)

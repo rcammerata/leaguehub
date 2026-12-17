@@ -140,7 +140,29 @@ const check = async (label, fn) => { try { await fn(); console.log('ok  ' + labe
     await page.selectOption('#main .wkpick select', String(cur)); await page.waitForTimeout(300);
     await visit(page, '#points', 'points'); await page.click('#main .pr-d summary');
     assert.strictEqual(await page.locator('#main .pr-d[open]').count(), 1, 'a tap opens the team’s weeks'); assert.ok(await page.isVisible('#main .pr-d[open] .wkl'));
-    assert.ok(await page.$('#main .race-list .pr-h'), 'column headings');
+    assert.ok(!(await page.$('#main .race-list .pr-h')), 'no chart headings over the list');
+  });
+  await check('insights: the server works out the numbers, a player’s page, and Trending; More lists Insights; its pages open', async () => {
+    // (a week is over now, from the check before)
+    const I = call('insights', { t: T }).ins;
+    assert.ok(I && I.teams.length === 12, 'the numbers for every team');
+    assert.ok(I.teams.every(t => t.odds >= 0 && t.odds <= 100 && t.power >= 1 && t.power <= 12), 'odds and power ranks in range');
+    const pid = Number(Object.keys(I.ppg)[0]); assert.ok(pid, 'points per game for the rostered players');
+    const P = call('player', { t: T, id: pid }).player;
+    assert.ok(P && P.id === pid && P.weekly.some(x => x.a != null), 'a rostered player’s page');
+    const tr = call('trending', { t: T }).trend;
+    assert.ok(tr.length && tr.every(x => x.name && x.pos && typeof x.count === 'number'), 'Trending, from Sleeper');
+    assert.ok(tr.some(x => x.id), 'Trending players matched to the league’s players');
+    await visit(page, '#more', 'ins-more');
+    const items = await page.$$eval('#main .list .tn', x => x.map(e => e.textContent.trim()));
+    assert.strictEqual(items.indexOf('Insights'), items[0] === 'Playoff Bracket' ? 1 : 0, 'Insights first (after the Playoff Bracket): ' + items.join(', '));
+    await page.click('#main a.item[href="#league/insights"]'); await page.waitForSelector('[data-panel="power"] button.ins-row', { timeout: 20000 });
+    assert.strictEqual(await page.locator('[data-panel="power"] button.ins-row').count(), 12, 'every team in the Power Rankings');
+    await shot(page, 'ins-power');
+    await page.click('[data-panel="power"] button.ins-row'); await page.waitForFunction(() => /^#league\/ti\//.test(location.hash)); await page.waitForSelector('.team-ins', { timeout: 20000 });
+    assert.match(await page.textContent('#main .back'), /Insights/, 'back to Insights');
+    await shot(page, 'ins-team');
+    await page.click('#main .back'); await page.waitForFunction(() => location.hash === '#league/insights');
   });
   await check('players: search and the add dialog', async () => {
     await visit(page, '#players', 'players');

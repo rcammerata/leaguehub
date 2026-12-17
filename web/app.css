@@ -497,6 +497,8 @@ button.item,a.item,.item.tap{cursor:pointer;-webkit-tap-highlight-color:transpar
 /* Notes and messages to the reader */
 .notice{margin:0 0 14px;padding:10px 14px;border-radius:var(--r-sm);background:var(--panel2);border:1px solid var(--line);font-size:14px;color:var(--muted)}
 .notice b{color:var(--text)}
+/* a smaller note (My Team's line that the bench counts this week) */
+.notice.sm{font-size:12.5px;line-height:1.45;padding:8px 12px}
 .err{margin:0 0 14px;padding:10px 14px;border-radius:var(--r-sm);border:1px solid var(--down);color:var(--down);font-size:14px;font-weight:600}
 /* Buttons */
 .btns{display:flex;gap:8px;flex-wrap:wrap;align-items:center;margin:12px 0}
@@ -698,6 +700,11 @@ img.nfl{width:16px;height:16px;object-fit:contain;flex:none;vertical-align:-3px}
 .tbl th:first-child,.tbl td:first-child{padding-left:12px}
 .tbl th:last-child,.tbl td:last-child{padding-right:12px}
 .tbl .rk{font-size:20px;width:44px}
+/* Standings: the same columns in every view (Overall or a division), whatever the widest rank, record, or points */
+.tbl.stand{table-layout:fixed}
+.tbl.stand col.c-rk{width:36px}
+.tbl.stand col.c-rec{width:58px}
+.tbl.stand col.c-pts{width:72px}
 .tbl .big{font-size:18px}
 .tbl .tn{font-size:16px}
 /* The Playoff Line IS the line between two rows: it takes that line's place, edge to edge, and adds no height of its
@@ -721,9 +728,6 @@ img.nfl{width:16px;height:16px;object-fit:contain;flex:none;vertical-align:-3px}
 .pr .bar i{border-radius:0}
 .pr .bar i.lv{opacity:.45}
 .pr-d .chev{width:16px;height:16px}
-/* Total Points: the column headings, like a table's (the last column leaves room for the arrow) */
-.pr-h{display:grid;grid-template-columns:24px minmax(0,1fr) auto;column-gap:10px;padding:6px 14px 9px;border-bottom:1px solid var(--line);font-size:12px;font-weight:600;color:var(--muted)}
-.pr-h.ch{padding-right:40px}
 .wkl{padding:0 14px 12px 48px}
 .wk .v{overflow-wrap:normal;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
 /* Money: the pot beside what's in it, and each balance on one line */
@@ -801,6 +805,17 @@ img.nfl{width:16px;height:16px;object-fit:contain;flex:none;vertical-align:-3px}
   .season-cols{grid-template-columns:minmax(0,1fr) minmax(0,1fr);gap:12px}
 }
 /* ===== SHARED LAYOUT END ===== */
+/* Standings | Points and the division choices: across the whole line, each button as wide as its words plus an even
+   share of what's left (each group's share set by its number of buttons), at the same height as before. On Total
+   Points an invisible copy of the division choices keeps Standings | Points the same size as on Standings. */
+.segs.fill{max-width:620px}
+.segs.fill .seg{display:flex;flex:1 1 auto;min-width:0}
+.segs.fill .seg button{flex:1 1 auto}
+.segs.fill .seg[data-ghost]{visibility:hidden}
+.segs.fill.two .seg button{font-stretch:100%}
+@media (max-width:520px){.segs.fill.two .seg button{font-stretch:88%}}
+/* Standings with two decimal places: a wider Points column, so the totals still line up (one decimal fits the shared 72px) */
+.tbl.stand.dec2 col.c-pts{width:82px}
 /* Activity: the team (a little smaller) with the date at the right, then each player added (a green +) over each one dropped (a red −) */
 .acts .act{padding:10px 14px;border-bottom:1px solid var(--line)}
 .acts .act:last-child{border-bottom:0}
@@ -1011,6 +1026,11 @@ span.spot{cursor:default}
 .tile.sm b{font-size:20px;flex:none}
 .tile.sm small{font-size:12px;line-height:1.2}
 a.tile.sm small{color:var(--text)}
+/* The waiver order (My Team's Waiver Priority): first in line first, your team marked */
+.wo .wo-row{grid-template-columns:22px auto minmax(0,1fr);padding:8px 14px}
+.wo .wo-n{font-stretch:62%;font-weight:800;font-size:20px;color:var(--muted);text-align:center}
+.wo .wo-row.mine{background:color-mix(in srgb,var(--gold) 12%,transparent)}
+.wo .wo-row.mine .wo-n{color:var(--gold-text)}
 .btn.tbest{width:100%;min-height:46px;padding:8px 10px;font-size:15px}
 .tsw{display:flex;align-items:center;justify-content:space-between;gap:8px;padding:6px 10px 6px 12px;border:1px solid var(--line);border-radius:var(--r-sm);background:var(--panel);cursor:pointer;min-width:0}
 .tsw span{font-size:12px;font-weight:700;line-height:1.2;font-stretch:92%}
