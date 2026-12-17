@@ -10,7 +10,8 @@
   const LH = root.LH, U = LH.util;
   const INS = LH.insights = {};
 
-  // ---- The numbers: INS.compute({ boot, pid, playerOnly, byes, me }) (boot: what the app gets; byes: NFL team → week)
+  // ---- The numbers: INS.compute({ boot, pid, pids, playerOnly, byes, me, lookup }) (boot: what the app gets; byes: NFL team → week;
+  // lookup(week, ids): this week's lines for players the saved stats don't have)
   INS.compute = function (opts) {
     opts = opts || {};
   opts = opts || {};
@@ -58,9 +59,21 @@
   const poolOf = (ppos) => once('pool' + ppos, () => Object.keys(allIds).filter(id => posKey(posOf(id)) === ppos && ppg[id] != null && (games[id] || []).length >= 3).sort((a, b) => ppg[b] - ppg[a]));
   const weekAll = (w, ppos) => once('w' + w + ppos, () => Object.keys(rows(w)).filter(id => posKey(rows(w)[id].pos) === ppos).map(id => pts(w, id)).filter(x => x != null).sort((x, y) => y - x));
   // the best free agents at a position: ones who can play this week (not out, and projected to score or on a bye), by the
-  // same mix of this season and this week as the rest of Insights
-  const canPlay = (id) => !out(id) && ((proj(cur, id) || 0) > 0 || BYES[tmOf(id)] === cur);
-  const freeAgents = (ppos) => once('fa' + ppos, () => poolOf(ppos).filter(id => !rosteredBy()[id] && canPlay(id)).sort((a, b) => val(b) - val(a)));
+  // same mix of this season and this week as the rest of Insights. The week's saved stats only cover rostered players,
+  // so this week's line for everyone else who could be one is looked up once, all together (opts.lookup, the same
+  // lookup the Players page uses, along with the asked-for players' own); without it, or if it fails, only the lines
+  // already saved count.
+  const faLines = () => once('faLines', () => {
+    const asked = (opts.pids || [opts.pid]).filter(Boolean).map(String).filter(id => !rows(cur)[id]);
+    const need = U.uniq(asked.concat(Object.keys(allIds).filter(id => !rows(cur)[id] && !rosteredBy()[id] && ppg[id] != null && (games[id] || []).length >= 3)));
+    if (!opts.lookup || !need.length) return {};
+    try { return opts.lookup(cur, need) || {}; } catch (e) { return {}; } });
+  const lineNow = (id) => rows(cur)[id] || faLines()[id] || null;
+  const outNow = (id) => { const r = lineNow(id); return !!(r && /^(O|IR|D|SUSP)$/.test(r.inj || '')); };
+  const projNow = (id) => { const r = lineNow(id); return r && r.p ? SC.points(r.p, s.scoring, true) : null; };
+  const valNow = (id) => { const a = ppg[id], b = outNow(id) ? null : projNow(id); return a != null && b != null ? (a + b) / 2 : (a != null ? a : (b || 0)); };
+  const canPlay = (id) => !outNow(id) && ((projNow(id) || 0) > 0 || BYES[tmOf(id)] === cur);
+  const freeAgents = (ppos) => once('fa' + ppos, () => poolOf(ppos).filter(id => !rosteredBy()[id] && canPlay(id)).sort((a, b) => valNow(b) - valNow(a)));
   if (opts.playerOnly) return opts.pids ? { players: opts.pids.reduce((o, id) => { o[id] = playerOf(id); return o; }, {}) } : { player: playerOf(opts.pid) };
   // ---- Records, all-play, expected wins, luck
   const T = {}; ids.forEach(t => { T[t] = { id: t, w: 0, l: 0, tie: 0, pf: 0, pa: 0, apW: 0, apL: 0, apT: 0, ew: 0, weeks: [], wl: [], opp: [], eff: [], left: [], kind: [] }; });
@@ -245,7 +258,7 @@
   return { id: pid, name: nameOf(pid), pos: ppos, tm: tmOf(pid), team: rostered[pid] || '', weekly, ppg: r1(av), last3: r1(mean(g.slice(-3).map(x => x.a))), cv: av ? Math.round(sdev(g.map(x => x.a)) / av * 100) : 0,
     boom: g.length ? Math.round(g.filter(x => x.a >= x.top).length / g.length * 100) : 0, bust: g.length ? Math.round(g.filter(x => x.a < x.line).length / g.length * 100) : 0,
     beat: Math.round(g.filter(x => x.p != null).filter(x => x.a > x.p).length / Math.max(1, g.filter(x => x.p != null).length) * 100), vor: r1(av - repl), repl: fa ? nameOf(fa) : '', replPpg: r1(repl),
-    proj: r1(proj(cur, pid) || 0), ros: r1((function () { let t = 0; for (let w = cur; w <= (PO ? lastWk : reg); w++) t += BYES[tmOf(pid)] === w ? 0 : (w === cur ? (proj(cur, pid) || 0) : val(pid)); return t; })()), posRank, posCount: posPool.length };
+    proj: r1(projNow(pid) || 0), ros: r1((function () { let t = 0; for (let w = cur; w <= (PO ? lastWk : reg); w++) t += BYES[tmOf(pid)] === w ? 0 : (w === cur ? (projNow(pid) || 0) : valNow(pid)); return t; })()), posRank, posCount: posPool.length };
   }
   const player = opts.pid ? playerOf(opts.pid) : null;
   const slotCols = SLOTS.map(k => ({ key: 's_' + k, label: slotLabel(k) }));
@@ -284,11 +297,13 @@
     const pid = Number(id);
     if (!pid) throw new Error('Which player?');
     if (!ready()) return { player: null };
-    const c = cache(), k = playersKey(), key = (p) => 'LH_INSP2_' + p + '_' + k;
+    const c = cache(), k = playersKey(), key = (p) => 'LH_INSP3_' + p + '_' + k;
     if (c) { try { const hit = c.get(key(pid)); if (hit) return { player: JSON.parse(hit) }; } catch (e) {} }
     const st = LH.store.get('state') || {}, pids = [pid];
     Object.keys(st.rosters || {}).forEach(t => (st.rosters[t] || []).forEach(e => { if (pids.indexOf(Number(e.id)) < 0) pids.push(Number(e.id)); }));
-    const all = INS.compute({ boot: boot(), pids, playerOnly: true }).players;
+    const lg = LH.store.get('league') || {}, season = ((lg.settings || {}).league || {}).season;
+    const lookup = (w, ids) => LH.data.lookup(season, w, ids, LH.league.keepStats(lg.settings));
+    const all = INS.compute({ boot: boot(), pids, playerOnly: true, lookup }).players;
     if (c) { try { const o = {}; let n = 0; Object.keys(all).forEach(p => { o[key(p)] = JSON.stringify(page(all[p])); if (++n % 100 === 0) { c.putAll(o, 21600); Object.keys(o).forEach(x => delete o[x]); } }); if (Object.keys(o).length) c.putAll(o, 21600); } catch (e) {} }
     return { player: page(all[pid]) };
   };
