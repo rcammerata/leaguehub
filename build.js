@@ -17,12 +17,12 @@ const read = (p) => fs.readFileSync(path.join(ROOT, p), 'utf8');
 let version = new Date().toISOString().slice(0, 16).replace('T', ' ');
 try { version += ' ' + execFileSync('git', ['rev-parse', '--short', 'HEAD'], { cwd: ROOT, stdio: ['ignore', 'pipe', 'ignore'] }).toString().trim(); } catch (e) {}
 
-const productInfo = { id: product.id, name: product.name, shortName: product.shortName, color: product.color, logo: product.logo, marks: product.marks || {}, defaults: product.defaults, appUrl: product.appUrl, docsUrl: product.docsUrl || '', history: product.history || [], publicTabs: product.publicTabs || null, espnTrial: !!product.espnTrial, txRule: product.txRule || null, feedback: !!product.feedback, iconUrl: product.iconUrl || '', logoBase: product.logoBase || '', oneTime: product.oneTime || [], selfHost: !!product.selfHost };
+const productInfo = { id: product.id, name: product.name, shortName: product.shortName, tabTitle: product.tabTitle || '', color: product.color, logo: product.logo, marks: product.marks || {}, defaults: product.defaults, appUrl: product.appUrl, docsUrl: product.docsUrl || '', history: product.history || [], publicTabs: product.publicTabs || null, espnTrial: !!product.espnTrial, txRule: product.txRule || null, feedback: !!product.feedback, iconUrl: product.iconUrl || '', logoBase: product.logoBase || '', oneTime: product.oneTime || [], selfHost: !!product.selfHost };
 const CLIENT_FILES = CLIENT.filter(f => fs.existsSync(path.join(ROOT, 'web/js/' + f + '.js')));
 // The app as one page (styles and code inside), for editions whose league's own Google web app serves it
 const appScript = (config) => ['/* ' + product.name + ' app, built ' + version + ' */', 'window.LH_CONFIG = ' + JSON.stringify(config) + ';']
   .concat(CORE.map(f => read('core/' + f + '.js')), CLIENT_FILES.map(f => read('web/js/' + f + '.js'))).join('\n;\n');
-const onePage = (config, extraHead) => read('web/index.html').replace(/__NAME__/g, product.name).replace(/__SHORT__/g, product.shortName).replace(/__DESC__/g, product.description)
+const onePage = (config, extraHead) => read('web/index.html').replace(/__NAME__/g, product.tabTitle || product.name).replace(/__SHORT__/g, product.shortName).replace(/__DESC__/g, product.description)
   .replace(/__COLOR__/g, product.color).replace(/\s*<link rel="manifest"[^>]*>/, '').replace(/\s*<link rel="apple-touch-icon"[^>]*>/, '')
   .replace(/<link rel="icon"[^>]*>/, extraHead || '')
   .replace(/<link rel="stylesheet" href="app\.css[^"]*">/, () => '<style>\n' + appCss() + '\n</style>')
@@ -45,7 +45,7 @@ if (have.length) {
   const config = Object.assign({ api: product.apiUrl || '', product: productInfo, version }, process.env.LH_DEMO ? { demo: true, api: '' } : {});
   fs.writeFileSync(path.join(out, 'web/app.js'), appScript(config));
   fs.writeFileSync(path.join(out, 'web/app.css'), appCss());
-  const html = read('web/index.html').replace(/__NAME__/g, product.name).replace(/__SHORT__/g, product.shortName).replace(/__DESC__/g, product.description)
+  const html = read('web/index.html').replace(/__NAME__/g, product.tabTitle || product.name).replace(/__SHORT__/g, product.shortName).replace(/__DESC__/g, product.description)
     .replace(/__COLOR__/g, product.color).replace(/__VERSION__/g, encodeURIComponent(version))
     // (an edition can ask search engines not to list its app)
     .replace('<meta name="description"', (product.noindex ? '<meta name="robots" content="noindex">\n' : '') + '<meta name="description"');

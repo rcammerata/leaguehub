@@ -49,7 +49,7 @@
   };
   // A green up arrow (or red down arrow) beside a team's projection when its starters, as played so far, are 10 or
   // more points above (or below) the projections they started the week with. Lineup changes don't move it: each
-  // starter is compared with his own original projection.
+  // starter is compared with their own original projection.
   const liveOf = (p) => { const g = APP.nflGame(p.tm); if (g && g !== 'BYE' ? g.s === 'post' : p.started && Number(p.r) === 0) return U.num(p.a); return (g && g !== 'BYE' ? g.s === 'in' : p.started && Number(p.r) > 0) ? V.player(p) : U.num(p.p); };
   APP.trendOf = (sc) => (sc && sc.starters || []).filter(p => p && p.id).reduce((t, p) => t + liveOf(p) - U.num(p.p), 0);
   APP.trend = (sc) => { const d = APP.trendOf(sc); return d >= 10 ? '<span class="trend up" title="' + APP.projPts(d) + ' above the starters’ projections">▲</span>' : d <= -10 ? '<span class="trend down" title="' + APP.projPts(-d) + ' below the starters’ projections">▼</span>' : ''; };
@@ -86,7 +86,7 @@
   };
   // Each list on the page is fitted on its own: [the list, the lines in it]
   const FIT = [['.matches', '.side .tn'], ['.matches', '.side .mg'], ['.mh', '.mh-side .tn'], ['.mh', '.mh-side .mg'], ['.mh', '.mh-side .note'], ['.tbl', '.tn'], ['.tbl', '.mg'],
-    ['.race-list', '.who .tn'], ['.klist', '.who .tn'], ['.klist', '.who .mg'], ['.people', '.tw .tn'], ['.people', '.tw .mg'], ['.status-list', '.tn'], ['.weeks', '.wk .v'], ['.bracket', '.bteam .nm'], ['.seasons', '.season-cols li .t'],
+    ['.race-list', '.who .tn'], ['.klist', '.who .tn'], ['.klist', '.who .mg'], ['.people', '.tw .tn'], ['.people', '.tw .mg'], ['.status-list', '.tn'], ['.weeks', '.wk .v'], ['.bracket', '.bteam .bnm'], ['.seasons', '.season-cols li .t'],
     ['.list:not(.says)', '.item .tn'], ['.list:not(.says)', '.item .t2'], ['.cmg-list', '.tn']];
   // Selectors on one line: when they don't fit, their buttons get less padding, then narrower letters, then smaller
   // ones (all of them together); only if that isn't enough do they go onto a second line
@@ -231,11 +231,10 @@
 
   // ---- Ticker motion: slides on its own and pauses while touched (phones) or while the mouse is over it (computers).
   // After a swipe it waits 3 seconds before moving again; once the mouse moves off it, half a second (and a bit over a
-  // second after scrolling it sideways). Phones swipe it; computers scroll it sideways. With reduced motion it only
-  // moves by hand.
+  // second after scrolling it sideways). Phones swipe it; computers scroll it sideways. (It slides even with the
+  // computer's reduce-motion setting on, which many computers have on to save power; My Settings can keep it still.)
   const SPEED = 30, RESUME = 3000, RESUME_MOUSE = 500, RESUME_WHEEL = 1200;
   const tk = { el: null, track: null, w: 0, pos: 0, vel: 0, last: 0, raf: 0, drag: null, hover: false, focus: false, resumeAt: 0, noClick: false };
-  const reduced = !!(window.matchMedia && matchMedia('(prefers-reduced-motion: reduce)').matches);
   APP.tickerStart = () => {
     const el = document.getElementById('ticker');
     if (!el) { tk.el = null; return; }
@@ -254,7 +253,7 @@
     tk.last = t;
     if (!tk.drag) {
       if (Math.abs(tk.vel) > 20) { tk.pos += tk.vel * dt; tk.vel *= Math.pow(0.04, dt); }
-      else if (!reduced && !APP.prefs().still && !tk.hover && !tk.focus && Date.now() >= tk.resumeAt) tk.pos += SPEED * dt;
+      else if (!APP.prefs().still && !tk.hover && !tk.focus && Date.now() >= tk.resumeAt) tk.pos += SPEED * dt;
     }
     paint();
     tk.raf = requestAnimationFrame(frame);
@@ -378,7 +377,11 @@
   const cardHtml = (p) => {
     const b = APP.state.boot, s = APP.settings(), g = gameOf(p), def = APP.isDef(p), wk = b.week.shown || b.week.current || '';
     const meta = [p.j ? '#' + p.j : '', APP.pos(p.pos), NFL[p.tm] || p.tm].filter(Boolean).join(', ');
-    const team = p.team ? APP.team(p.team).name + (p.bench ? ', Bench' : '') : (b.waivers || {})[p.id] ? 'On waivers until ' + U.when(b.waivers[p.id]) : 'Free agent';
+    // (on waivers only while the waiver period lasts: after that, a free agent)
+    // (and from the Players page's list when it has the player: it also knows a player whose game has started)
+    const lp = (APP.state.plist || []).filter(x => Number(x.id) === Number(p.id))[0];
+    const wUntil = lp && lp.status === 'waivers' ? lp.until : (b.waivers || {})[p.id], onW = !!wUntil && wUntil > Date.now();
+    const team = p.team ? APP.team(p.team).name + (p.bench ? ', Bench' : '') : onW ? 'On waivers until ' + U.when(wUntil) : 'Free agent';
     // one row of small tiles: this week, the projection, the bye week, and the season so far (from ESPN)
     const sea = (APP.state.pseason || {})[p.id], bye = ((b.nfl || {}).byes || {})[p.tm];
     const tiles = [['Week ' + wk, p.started ? APP.pts(p.a) : '–'], ['Projected', APP.projPts(projOf(p, g), p.started ? p.a : null)]];
@@ -392,9 +395,11 @@
       '</tbody><tfoot><tr><td>Total</td><td></td><td></td><td class="num">' + APP.pts(p.a) + '</td></tr></tfoot></table>' : '<p class="sub">' + (p.started ? 'No scoring plays yet' : g === 'BYE' ? 'On a bye this week' : 'Hasn’t played yet this week') + '</p>';
     // (the commissioner changed this player's stats, or set the points, for this week)
     const fixed = p.fx ? '<p class="sub pc-fix">' + (p.fx === 'pts' ? 'The commissioner set this player’s points for week ' + esc(wk) + '.' : 'The commissioner changed this player’s stats for week ' + esc(wk) + '.') + '</p>' : '';
-    const my = APP.myTeam(), free = !p.team, onEspn = APP.onEspn();
-    const acts = !onEspn && my && wk ? (free ? '<div class="btns"><button class="btn gold" data-act="addPlayer" data-id="' + p.id + '">' + ((b.waivers || {})[p.id] ? 'Claim' : 'Add') + '</button></div>'
-      : p.team !== my ? '<div class="btns"><button class="btn" data-go="#trades/new/' + esc(p.team) + '/' + p.id + '">Propose a Trade</button></div>' : '') : '';
+    // (the Players page's buttons, the card's size: Add (Now), Claim (the day it clears), Trade, or Drop for your own)
+    const my = APP.myTeam(), free = !p.team, onEspn = APP.onEspn(), held = (b.held || {})[p.id];
+    const act = free ? (held ? '' : onW ? '<button class="btn claim" data-act="addStart" data-w="1" data-id="' + p.id + '">Claim (' + esc(APP.waiverDay(wUntil)) + ')</button>' : '<button class="btn add" data-act="addStart" data-id="' + p.id + '">Add (Now)</button>')
+      : p.team === my ? '<button class="btn drop" data-act="dropOne" data-id="' + p.id + '">Drop</button>' : '<button class="btn trade" data-go="#trades/new/' + esc(p.team) + '/' + p.id + '">Trade</button>';
+    const acts = !onEspn && my && wk && !b.closed && act ? '<div class="btns pc-acts">' + act + '</div>' : '';
     return '<div class="pc-bg" data-pc-close></div><div class="pc" role="dialog" aria-modal="true" aria-labelledby="pc-name" tabindex="-1">' +
       '<button type="button" class="pc-x" data-pc-close aria-label="Close">' + APP.icon('close') + '</button>' +
       '<div class="pc-hd">' + (photo ? '<img src="' + esc(photo) + '" alt="" referrerpolicy="no-referrer" onerror="this.remove()">' : '') +

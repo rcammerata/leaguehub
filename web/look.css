@@ -8,7 +8,7 @@ body{background:radial-gradient(130% 340px at 50% -150px,color-mix(in srgb,var(-
 .tabbar{background:color-mix(in srgb,var(--panel) 84%,transparent);-webkit-backdrop-filter:blur(16px) saturate(1.6);backdrop-filter:blur(16px) saturate(1.6);border-top-color:transparent;box-shadow:0 -1px 0 var(--edge),0 -10px 26px -18px rgba(0,0,0,.55)}
 .tabbar a{position:relative}
 .tabbar a svg{position:relative;z-index:1}
-.tabbar a[aria-current="page"]::before{content:"";position:absolute;top:7px;left:50%;width:50px;height:30px;margin-left:-25px;border-radius:15px;background:color-mix(in srgb,var(--gold) 20%,transparent);box-shadow:inset 0 0 0 1px color-mix(in srgb,var(--gold) 28%,transparent)}
+.tabbar a[aria-current="page"]::before{content:"";position:absolute;top:8px;left:50%;width:44px;height:26px;margin-left:-22px;border-radius:13px;background:color-mix(in srgb,var(--gold) 20%,transparent);box-shadow:inset 0 0 0 1px color-mix(in srgb,var(--gold) 28%,transparent)}
 /* surfaces: layered depth */
 .card,.tile,.pc-tile,.match,.swapc{border-color:var(--edge);background-image:var(--sheen);box-shadow:var(--lift)}
 .card .card{box-shadow:none}
@@ -19,6 +19,8 @@ body{background:radial-gradient(130% 340px at 50% -150px,color-mix(in srgb,var(-
 .btn{border-color:var(--edge);background-image:linear-gradient(180deg,rgba(255,255,255,.07),rgba(255,255,255,0));box-shadow:var(--lift-sm)}
 .btn:active,.ins-row:active,.item:active{transform:translateY(1px)}
 .btn.gold{background-image:linear-gradient(180deg,rgba(255,255,255,.3),rgba(255,255,255,0) 58%);box-shadow:0 1px 0 rgba(255,255,255,.35) inset,0 3px 10px -3px color-mix(in srgb,var(--gold) 60%,transparent)}
+/* Set Best Lineup: a little calmer than the other gold buttons (a lighter gold, less glow) */
+.btn.gold.tbest{background-color:color-mix(in srgb,var(--gold) 84%,var(--panel));border-color:color-mix(in srgb,var(--gold) 84%,var(--panel));box-shadow:0 1px 0 rgba(255,255,255,.3) inset,0 2px 6px -3px color-mix(in srgb,var(--gold) 40%,transparent)}
 .btn .bi{display:inline-block;width:17px;height:17px;flex:none}
 /* switches (segments): a sunken track with a raised choice */
 .seg,.ins-tabs{background:color-mix(in srgb,var(--panel2) 70%,var(--bg));border-color:var(--edge);box-shadow:inset 0 1px 3px rgba(0,0,0,.18)}
@@ -34,6 +36,9 @@ body{background:radial-gradient(130% 340px at 50% -150px,color-mix(in srgb,var(-
 .shi{display:inline-grid;flex:none;width:26px;height:26px;border-radius:8px;margin-right:9px}
 .has-shi{display:flex;align-items:center}
 .shi svg{width:15px;height:15px}
+/* My Team: Starters, Bench, and IR with icons as tall as the week picker beside Starters */
+.tsh .shi{width:34px;height:34px;border-radius:10px;margin-right:10px}
+.tsh .shi svg{width:19px;height:19px}
 .hint{display:none}
 /* tiles on My Team: an icon instead of a label line */
 .ti-ic{display:inline-grid;width:30px;height:30px;border-radius:9px;margin-right:2px}
@@ -41,6 +46,10 @@ body{background:radial-gradient(130% 340px at 50% -150px,color-mix(in srgb,var(-
 .tile.has-ti{display:flex;align-items:center;gap:10px}
 /* lineup spots: one color per position (QB, RB, WR, TE, FLEX, K, DEF); the bench and IR have none */
 .spot{border-color:transparent;background:color-mix(in srgb,var(--pc) 17%,transparent);color:color-mix(in srgb,var(--pc) 72%,var(--text));font-weight:800}
+/* (the oval just around its letters, the letters the same size; a tap anywhere near it still counts) */
+.spot{width:auto;min-width:38px;height:24px;padding:0 8px}
+.spot::after{content:"";position:absolute;inset:-7px -6px}
+.rrow > .spot,.swr > .spot{justify-self:center}
 /* (the same colors on Insights' position tags) */
 .p-QB{--pc:#ef7b62}.p-RB{--pc:#2bb3a0}.p-WR{--pc:#4f8ef7}.p-TE{--pc:#e39a2d}
 .p-FLEX{--pc:#9b7cf2}.p-K{--pc:#e86fa4}.p-DEF{--pc:#9a6b42}

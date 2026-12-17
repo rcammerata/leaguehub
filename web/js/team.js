@@ -67,7 +67,9 @@
     return '<label class="wkpick ' + (w < cur ? 'past' : w > cur ? 'next' : 'now') + '"><span class="wkv" aria-hidden="true">' + label(w) + '</span><select data-change="teamWeek" aria-label="Week">' + opts.join('') + '</select></label>';
   };
   APP.actions.teamWeek = (el) => { const w = Number(el.value); APP.state.teamWk = w === nowWeek() ? 0 : w; APP.render(); };
-  const startersHead = (note, picker) => picker ? '<div class="sh shx"><div><h2>Starters</h2>' + (note ? '<p class="lede">' + esc(note) + '</p>' : '') + '</div>' + picker + '</div>' : APP.section('Starters', note);
+  // (My Team's own headings, tsh: Starters, Bench, and IR, their icons as tall as the week picker beside Starters)
+  const tsec = (h, note) => APP.section(h, note).replace('<div class="sh">', '<div class="sh tsh">');
+  const startersHead = (note, picker) => picker ? '<div class="sh shx tsh"><div><h2>Starters</h2>' + (note ? '<p class="lede">' + esc(note) + '</p>' : '') + '</div>' + picker + '</div>' : tsec('Starters', note);
   // A finished week: the lineup and points as the week ended (nothing to change)
   const pastWeek = (team, w, picker) => {
     const d = APP.weekData(w);
@@ -78,7 +80,7 @@
       if (sc.noPlayers) return startersHead('Final: ' + APP.pts(sc.actual) + ' points', picker) + '<div class="card empty"><p class="sub">Only the final score is kept for this week.</p></div>';
       const st = sc.starters.map(p => row(p && p.id ? p : null, p.slot, { ro: true })).join(''), bench = sc.bench.filter(p => p.slot !== 'IR').map(p => row(p, 'BN', { ro: true })).join('');
       return startersHead('Final: ' + APP.pts(sc.actual) + ' points', picker) + '<div class="card list rlist">' + (st || '<div class="item two"><div class="faint">No lineup that week.</div><div></div></div>') + '</div>' +
-        APP.section('Bench') + '<div class="card list rlist">' + (bench || '<div class="item two"><div class="faint">Nobody on the bench.</div><div></div></div>') + '</div>';
+        tsec('Bench') + '<div class="card list rlist">' + (bench || '<div class="item two"><div class="faint">Nobody on the bench.</div><div></div></div>') + '</div>';
     });
   };
 
@@ -94,8 +96,8 @@
     const bench = roster.filter(p => p.slot === 'BN').map(p => line(p, 'BN')).join(''), ir = roster.filter(p => p.slot === 'IR').map(p => line(p, 'IR')).join('');
     const btns = '<div class="btns" style="margin-top:12px"><button class="btn gold" data-go="#draft">Draft Room</button>' + (s.keepers.max ? '<button class="btn" data-go="#keepers" data-from="#team|My Team">Pick Your Keeper</button>' : '') + '</div>';
     if (!roster.length) return head + switcher + note + btns;
-    return head + switcher + note + APP.section('Starters') + '<div class="card list rlist">' + starters.map(x => line(x.id ? byId[x.id] : null, x.slot)).join('') + '</div>' +
-      (bench ? APP.section('Bench') + '<div class="card list rlist">' + bench + '</div>' : '') + (ir ? APP.section('IR') + '<div class="card list rlist">' + ir + '</div>' : '') + btns;
+    return head + switcher + note + tsec('Starters') + '<div class="card list rlist">' + starters.map(x => line(x.id ? byId[x.id] : null, x.slot)).join('') + '</div>' +
+      (bench ? tsec('Bench') + '<div class="card list rlist">' + bench + '</div>' : '') + (ir ? tsec('IR') + '<div class="card list rlist">' + ir + '</div>' : '') + btns;
   };
   APP.views.team = (pick) => {
     const b = APP.state.boot, me = APP.state.me, s = APP.settings();
@@ -134,14 +136,14 @@
     const ro = over && !plan ? { ro: true } : undefined;
     const st = (plan ? (fn) => APP.withWeek(planData(team), fn) : (fn) => fn())(() => starters.map(x => row(x.id ? byId[x.id] : null, x.slot, ro)).join('') + '\u0000' + roster.filter(p => p.slot === 'BN').map(p => row(p, 'BN', ro)).join('') + '\u0000' + roster.filter(p => p.slot === 'IR').map(p => row(p, 'IR', ro)).join('')).split('\u0000');
     if (plan) return head + switcher + startersHead(S.bestBallWeek(s, plan) ? 'Your bench counts that week' : 'Tap a spot to plan ahead', picker) + '<div class="card list rlist">' + st[0] + '</div>' +
-      APP.section('Bench') + '<div class="card list rlist">' + (st[1] || '<div class="item two"><div class="faint">Nobody on the bench.</div><div></div></div>') + '</div>' +
-      (s.roster.slots.IR ? APP.section('IR') + '<div class="card list rlist">' + (st[2] || '<div class="item two"><div class="faint">Nobody on IR.</div><div></div></div>') + '</div>' : '');
+      tsec('Bench') + '<div class="card list rlist">' + (st[1] || '<div class="item two"><div class="faint">Nobody on the bench.</div><div></div></div>') + '</div>' +
+      (s.roster.slots.IR ? tsec('IR') + '<div class="card list rlist">' + (st[2] || '<div class="item two"><div class="faint">Nobody on IR.</div><div></div></div>') + '</div>' : '');
     const bench = st[1], ir = st[2];
     return head + switcher + tiles +
       (espn ? APP.espnNote('set your lineup') : bestBall ? '<div class="notice sm">Your bench counts this week, so there’s no lineup to set. Players move between starter and bench by their projection, and at the end the best possible lineup counts.</div>' : '') +
       (APP.byeSwapCard ? APP.byeSwapCard(team) : '') +
-      startersHead(espn || bestBall || over ? '' : 'Tap a spot to change your lineup', picker) + '<div class="card list rlist">' + st[0] + '</div>' + APP.section('Bench') + '<div class="card list rlist">' + (bench || '<div class="item two"><div class="faint">Nobody on the bench.</div><div></div></div>') + '</div>' +
-      (s.roster.slots.IR ? APP.section('IR') + '<div class="card list rlist">' + (ir || '<div class="item two"><div class="faint">Nobody on IR.</div><div></div></div>') + '</div>' : '') +
+      startersHead(espn || bestBall || over ? '' : 'Tap a spot to change your lineup', picker) + '<div class="card list rlist">' + st[0] + '</div>' + tsec('Bench') + '<div class="card list rlist">' + (bench || '<div class="item two"><div class="faint">Nobody on the bench.</div><div></div></div>') + '</div>' +
+      (s.roster.slots.IR ? tsec('IR') + '<div class="card list rlist">' + (ir || '<div class="item two"><div class="faint">Nobody on IR.</div><div></div></div>') + '</div>' : '') +
       (espn ? '' : b.closed ? '<div class="notice" style="margin-top:12px">' + esc(b.closed) + '</div>'
         : '<div class="btns row4" style="margin-top:12px"><button class="btn" data-go="#players" data-from="#team|My Team">Add a Player</button><button class="btn" data-act="dropPick">Drop a Player</button><button class="btn" data-go="#claims">My Claims</button><button class="btn" data-go="#trades" data-from="#team|My Team">Trades</button></div>');
   };
@@ -228,7 +230,7 @@
     const p = (id) => APP.playerWithId(id);
     const line = (c, i, n) => '<div class="prow crow"><span class="ppos">' + (i + 1) + '</span>' + APP.photo(p(c.add)) +
       '<div class="tn"><span class="pnn">Add ' + esc(APP.short(p(c.add).n, p(c.add).pos)) + '</span>' + APP.nflLogo(p(c.add).tm) + APP.injTag(p(c.add).inj) + '</div>' +
-      '<div class="t2">' + (c.drop ? 'Drop ' + esc(APP.short(p(c.drop).n, p(c.drop).pos)) : 'No drop') + (b.faab ? ', bid ' + U.money(c.bid) : '') + '</div><div class="t3">' + esc(APP.pos(p(c.add).pos) + (p(c.add).tm ? ', ' + p(c.add).tm : '')) + ((b.waivers || {})[c.add] ? ', clears ' + esc(U.when(b.waivers[c.add])) : '') + '</div>' +
+      '<div class="t2">' + (c.drop ? 'Drop ' + esc(APP.short(p(c.drop).n, p(c.drop).pos)) : 'No drop') + (b.faab ? ', bid ' + U.money(c.bid) : '') + '</div><div class="t3">' + esc(APP.pos(p(c.add).pos) + (p(c.add).tm ? ', ' + p(c.add).tm : '')) + ((b.waivers || {})[c.add] > Date.now() ? ', clears ' + esc(U.when(b.waivers[c.add])) : '') + '</div>' +
       // on the right: up and Change, then down and Cancel
       '<div class="pact cbtns">' + (i ? '<button class="iconbtn" data-act="claimMove" data-id="' + c.id + '" data-d="-1" aria-label="Move up">' + APP.icon('up') + '</button>' : '<span class="iconbtn ghost"></span>') +
       '<button class="btn sm" data-act="claimEdit" data-id="' + c.id + '">Change</button>' +
@@ -237,7 +239,6 @@
     const res = (c) => '<div class="prow crow done"><span class="ppos">' + (c.status === 'won' ? '✓' : '–') + '</span>' + APP.photo(p(c.add)) + '<div class="tn"><span class="pnn">' + esc(APP.short(p(c.add).n, p(c.add).pos)) + '</span>' + APP.nflLogo(p(c.add).tm) + '</div>' +
       '<div class="t2">' + (c.status === 'won' ? 'Got them' + (c.drop ? ', dropped ' + esc(APP.short(p(c.drop).n, p(c.drop).pos)) : '') : 'Didn’t get them') + '</div><div class="t3">' + esc(c.note || U.when(c.doneAt || c.at)) + '</div></div>';
     return APP.back('#team', 'My Team') + APP.title('Waiver Claims', 'Tried in this order when waivers run (' + hourText(s.waivers.hour) + ' Eastern)') +
-      '<div class="notice">If a claim goes through, later claims that drop the same player are skipped.</div>' +
       (pending.length ? '<div class="card list prow-list">' + pending.map((c, i) => line(c, i, pending.length)).join('') + '</div>' : '<div class="card empty"><p class="sub">No claims right now. Claim a player on waivers from the Players page.</p></div>') +
       '<div class="btns"><button class="btn gold" data-go="#players">Add a Claim</button></div>' +
       (done.length ? APP.section('Recent Results') + '<div class="card list prow-list">' + done.slice(0, 12).map(res).join('') + '</div>' : '');

@@ -17,6 +17,7 @@ A timer in your Google account runs League Hub every 10 minutes. Each time it st
 - **Points** are figured from ESPN's stat lines with your league's scoring table, so they match ESPN's to the hundredth for the same rules.
 - **Live projections** blend each player's points so far with their ESPN projection for the part of their game that's left, using the NFL game clock.
 - **Win probability** treats each team's remaining points as uncertain, with a spread that narrows as games finish, and never shows 0% or 100% until both teams are done.
+- **Insights** are worked out in your Google account from the league's own games. A player's page is worked out along with every rostered player's and kept for up to six hours (or until a week is finished or a roster changes), so the next one opens right away. Each player is compared with the best free agent at their position who can play that week: not out, and projected to score or on a bye.
 
 ## Your Google Account's Limits
 

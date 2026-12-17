@@ -24,24 +24,24 @@
 .ins-tn small{display:block;font-size:12.5px;color:var(--muted);margin-top:1px}
 .ins-c{font-size:13.5px;font-weight:700;text-align:right;white-space:nowrap}
 .ins-rkc{display:flex;flex-direction:column;align-items:center;justify-content:center;line-height:1}
-.ins-rkc .mv{margin-top:3px;font-size:11px}
-.mv.eq{display:none}
-.mv{display:inline-flex;align-items:center;justify-content:center;gap:1px;font-size:12px;font-weight:800;color:var(--faint)}
-.mv svg{width:13px;height:13px}
-.mv.up{color:var(--up)}.mv.dn{color:var(--down)}
+:is(.ins,.dk-side) .ins-rkc .mv{margin-top:3px;font-size:11px}
+:is(.ins,.dk-side) .mv.eq{display:none}
+:is(.ins,.dk-side) .mv{display:inline-flex;align-items:center;justify-content:center;gap:1px;font-size:12px;font-weight:800;color:var(--faint)}
+:is(.ins,.dk-side) .mv svg{width:13px;height:13px}
+:is(.ins,.dk-side) .mv.up{color:var(--up)}:is(.ins,.dk-side) .mv.dn{color:var(--down)}
 .ins-meter{display:flex;align-items:center;gap:8px;min-width:0}
 .ins-meter b{min-width:44px;text-align:right;font-stretch:75%;font-weight:800;font-size:18px}
 .ins-row.hd .ins-meter{justify-content:flex-end}
-.bar{position:relative;flex:1;display:block;height:8px;border-radius:4px;background:color-mix(in srgb,var(--line) 75%,transparent);overflow:hidden}
-.bar i{position:absolute;left:0;top:0;bottom:0;border-radius:4px;background:var(--gold)}
-.bar.ok i{background:var(--up)}
+:is(.ins,.dk-side) .bar{position:relative;flex:1;display:block;height:8px;border-radius:4px;background:color-mix(in srgb,var(--line) 75%,transparent);overflow:hidden}
+:is(.ins,.dk-side) .bar i{position:absolute;left:0;top:0;bottom:0;border-radius:4px;background:var(--gold)}
+:is(.ins,.dk-side) .bar.ok i{background:var(--up)}
 .hm{display:inline-grid;place-items:center;min-width:34px;height:24px;padding:0 5px;border-radius:7px;font-style:normal;font-size:12.5px;font-weight:800}
-.hm.h1,.bar.h1 i{background:color-mix(in srgb,var(--up) 78%,transparent)}
+.hm.h1,:is(.ins,.dk-side) .bar.h1 i{background:color-mix(in srgb,var(--up) 78%,transparent)}
 .hm.h1{color:#fff}
-.hm.h2,.bar.h2 i{background:color-mix(in srgb,var(--up) 34%,transparent)}
-.hm.h3,.bar.h3 i{background:color-mix(in srgb,var(--muted) 26%,transparent)}
-.hm.h4,.bar.h4 i{background:color-mix(in srgb,var(--down) 34%,transparent)}
-.hm.h5,.bar.h5 i{background:color-mix(in srgb,var(--down) 78%,transparent)}
+.hm.h2,:is(.ins,.dk-side) .bar.h2 i{background:color-mix(in srgb,var(--up) 34%,transparent)}
+.hm.h3,:is(.ins,.dk-side) .bar.h3 i{background:color-mix(in srgb,var(--muted) 26%,transparent)}
+.hm.h4,:is(.ins,.dk-side) .bar.h4 i{background:color-mix(in srgb,var(--down) 34%,transparent)}
+.hm.h5,:is(.ins,.dk-side) .bar.h5 i{background:color-mix(in srgb,var(--down) 78%,transparent)}
 .hm.h5{color:#fff}
 .ins-chips{display:none}
 [data-panel="odds"] .ins-meter .bar{display:none}
@@ -53,20 +53,17 @@
 .tr-n{text-align:right;line-height:1.05}
 .tr-n b{display:block;font-stretch:75%;font-weight:800;font-size:18px}
 .tr-n small{font-size:11px;color:var(--muted)}
-.tr-s{justify-self:end;text-align:right;font-size:12px;font-weight:700;color:var(--muted);line-height:1.2;overflow-wrap:break-word}
+.tr-s{justify-self:center;text-align:center;font-size:12px;font-weight:700;color:var(--muted);line-height:1.2;overflow-wrap:break-word}
 .tr-s.fa{display:inline-flex;align-items:center;justify-content:center;min-width:34px;padding:4px 9px;border-radius:999px;background:color-mix(in srgb,var(--up) 16%,transparent);color:var(--up);white-space:nowrap}
 .tr-s.fa svg{width:13px;height:13px}
-.tr-s.own{display:block;justify-self:end;max-width:100%;padding:4px 9px;border-radius:999px;background:color-mix(in srgb,var(--muted) 13%,transparent);color:var(--text);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.tr-s.own{display:block;justify-self:center;max-width:100%;padding:4px 9px;border-radius:999px;background:color-mix(in srgb,var(--muted) 13%,transparent);color:var(--text);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
 .ins-tn small.tr-team{display:none}
 @media (max-width:759px){.ph-hide{display:none!important}.ph-only{display:inline}.ins-tn small.tr-team{display:block;margin-top:0}}
 .ins-luck{display:flex;align-items:center;gap:8px;justify-content:flex-end}
-/* the Luck heading: Unlucky and Lucky on either side of the bar's middle line (the heading has the rows' bar and number widths) */
-.ins-row.hd .ins-luck{font-size:10.5px}
+/* the Luck heading: centered over the bars (the heading has the rows' bar and number widths) */
 .ins-row.hd .ins-luck b{min-height:1px;visibility:hidden}
-.lk-h{position:relative;flex:1;align-self:stretch;min-height:14px}
-.lk-h small{position:absolute;top:50%;transform:translateY(-50%);white-space:nowrap}
-.lk-h small:first-child{right:calc(50% + 6px)}
-.lk-h small:last-child{left:calc(50% + 6px)}
+.lk-h{flex:1;display:flex;align-items:center;justify-content:center;min-height:14px}
+.lk-h small{white-space:nowrap}
 .dv{position:relative;flex:1;height:8px;border-radius:4px;background:color-mix(in srgb,var(--line) 75%,transparent)}
 .dv::after{content:"";position:absolute;left:50%;top:-3px;bottom:-3px;width:1.5px;background:var(--muted)}
 .dv i{position:absolute;top:0;bottom:0;border-radius:4px}
@@ -87,7 +84,9 @@ b.pos{color:var(--up)}b.neg{color:var(--down)}
 .ins-tbl .tw .tn{font-size:13.5px;font-weight:700;line-height:1.2;white-space:normal;display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;overflow:hidden;overflow-wrap:normal;word-break:normal}
 .ins-tbl tr.tap{cursor:pointer}
 .ins-awards{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:10px}
-.ins-aw{display:flex;flex-direction:column;align-items:stretch;gap:11px;padding:12px 13px 13px;text-align:left;font:inherit;color:inherit;cursor:pointer;min-width:0}
+/* (each award's title, team, number, and note share rows with the awards beside it, so the big numbers sit level even
+   when a note or a name takes two lines) */
+.ins-aw{display:grid;grid-row:span 4;grid-template-rows:subgrid;align-items:start;row-gap:11px;padding:12px 13px 13px;text-align:left;font:inherit;color:inherit;cursor:pointer;min-width:0}
 .aw-h{display:flex;align-items:center;gap:9px;min-width:0}
 .aw-h .ic{width:30px;height:30px;border-radius:9px}
 .aw-h .ic svg{width:17px;height:17px}
@@ -95,7 +94,7 @@ b.pos{color:var(--up)}b.neg{color:var(--down)}
 .aw-n{display:flex;align-items:center;gap:7px;min-width:0}
 .aw-n .tl{flex:none;width:24px!important;height:24px!important}
 .aw-n b{font-size:13.5px;line-height:1.2;display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;overflow:hidden;overflow-wrap:normal}
-.aw-v{margin-top:auto;display:flex;align-items:baseline;flex-wrap:wrap;gap:0 5px}
+.aw-v{display:flex;align-items:baseline;flex-wrap:wrap;gap:0 5px}
 .aw-v b{font-stretch:75%;font-weight:800;font-size:25px;line-height:1}
 .aw-v small{font-size:12.5px;font-weight:700;color:var(--muted)}
 .aw-o{margin-top:-7px;font-size:12px;line-height:1.3;color:var(--muted)}
@@ -127,14 +126,14 @@ em.up{color:var(--up)}em.dn{color:var(--down)}
 .sp-r.h1,.sp-r.h2{color:var(--up)}.sp-r.h4,.sp-r.h5{color:var(--down)}.sp-r.h3{color:var(--muted)}
 .ins-chart{padding:12px 10px 4px}
 .wk-bars{display:grid;grid-auto-flow:column;grid-auto-columns:minmax(0,1fr);gap:4px;height:184px;padding-top:16px;box-sizing:border-box}
-.wb{display:flex;flex-direction:column;align-items:center;min-width:0}
+:is(.ins,.dk-side) .wb{display:flex;flex-direction:column;align-items:center;min-width:0}
 .wb-v{position:absolute;left:-3px;right:-3px;margin-bottom:3px;text-align:center;font-size:10px;line-height:12px;font-weight:700;color:var(--muted);white-space:nowrap}
 .wb-c{position:relative;flex:1;width:100%;display:flex;align-items:flex-end}
 .wb-c i{display:block;width:100%;border-radius:4px 4px 2px 2px;background:var(--up)}
 .wb-c i.l{background:var(--down)}
 .wb-c i.t{background:var(--muted)}
 .wb-c em{position:absolute;left:-2px;right:-2px;height:2px;border-radius:1px;background:var(--text);opacity:.7}
-.wb.bye .wb-v{color:var(--faint);font-weight:600}
+:is(.ins,.dk-side) .wb.bye .wb-v{color:var(--faint);font-weight:600}
 .wb-x{font-size:10.5px;color:var(--faint);margin-top:4px}
 .ins-key{display:flex;flex-wrap:wrap;gap:6px 14px;font-size:12px;color:var(--muted);padding:8px 4px 10px}
 .ins-key i{display:inline-block;width:10px;height:10px;border-radius:3px;margin-right:5px;vertical-align:-1px}
@@ -161,12 +160,12 @@ em.up{color:var(--up)}em.dn{color:var(--down)}
 .ins-ros{padding:14px}
 .ros-n b{display:block;font-stretch:75%;font-weight:800;font-size:34px;line-height:1}
 .ros-n small{color:var(--muted);font-size:13px}
-.iw{color:var(--down);font-weight:700}
+:is(.ins,.dk-side) .iw{color:var(--down);font-weight:700}
 /* the playoffs: the band behind the playoff weeks, the odds with two columns, and where a team stands */
 .wk-bars{position:relative}
 .wk-bars .wb{position:relative;z-index:1}
 .wk-po{position:absolute;top:-6px;bottom:-4px;border-radius:9px;background:color-mix(in srgb,var(--gold) 11%,transparent);pointer-events:none}
-.wb.wnext .wb-x{color:var(--faint)}
+:is(.ins,.dk-side) .wb.wnext .wb-x{color:var(--faint)}
 .wk-bars.many .wb-v{font-size:9.5px;left:-4px;right:-4px}
 .ins-key i.ipo{background:color-mix(in srgb,var(--gold) 30%,transparent)}
 .ins-next.po-st{cursor:default}
@@ -204,13 +203,13 @@ tr.ins-tap{cursor:pointer}
   .ins-tabs{display:inline-grid;grid-template-columns:repeat(6,auto);border-radius:999px}
   .ins-tabs button{flex-direction:row;gap:7px;padding:8px 16px;font-size:14px;border-radius:999px}
   .ins-tabs svg{width:18px;height:18px}
-  .ins-chips{display:flex;gap:4px;justify-content:flex-end}
+  .ins-chips{display:flex;gap:4px;justify-content:flex-end;margin-right:18px}
   .ins-chips .hm{min-width:0;padding:0 7px;font-size:11px}
   [data-panel="odds"] .ins-meter .bar{display:block}
-  .ins-awards.six{grid-template-columns:repeat(3,minmax(0,1fr))}
   .ins-tbl{min-width:0}
   .ins-tbl col.c-team{width:200px}
   .ins-awards{grid-template-columns:repeat(4,minmax(0,1fr))}
+  .ins-awards.n3,.ins-awards.n5,.ins-awards.n6{grid-template-columns:repeat(3,minmax(0,1fr))}
   .ti-tiles{grid-template-columns:repeat(4,minmax(0,1fr))}
   .ti-tiles.six{grid-template-columns:repeat(3,minmax(0,1fr))}
   .ins-tbl td,.ins-tbl th{padding:9px 10px}
@@ -274,15 +273,19 @@ tr.ins-tap{cursor:pointer}
    centered over its column (with its numbers centered under it) */
 .ins-row.hd .ins-th{grid-column:span 2;text-align:left}
 .ins-list.two.nr .ins-row{grid-template-columns:30px minmax(0,1fr) 58px 56px}
+/* (a league that pays Total Points: its odds look like the title game's, a number on a phone and a bar on a computer) */
+.ins-list.two.nr.dual .ins-row{grid-template-columns:30px minmax(0,1fr) 60px 60px}
 .ins-list.lk.nr .ins-row{grid-template-columns:30px minmax(0,1fr) 104px}
 .ins-list.nr .ins-c,.ins-list.nr .ins-row.hd .ins-c{text-align:center}
 .ins-list.nr .ins-row.hd .ins-c.ins-m{justify-self:stretch;text-align:center}
 .ins-list.two.nr .ins-meter{justify-content:center}
 .ins-list.two.nr .ins-meter b{min-width:0;text-align:center}
-@media (max-width:759px){.ins-list.two.nr.wide .ins-row{grid-template-columns:30px minmax(0,1fr) 50px 88px}}
+@media (max-width:759px){.ins-list.two.nr.wide .ins-row{grid-template-columns:30px minmax(0,1fr) 50px 88px}.ins-list.two.nr.dual.wide .ins-row{grid-template-columns:30px minmax(0,1fr) 56px 88px}}
 @media (min-width:760px){
   .ins-tbl td.stk .tn{font-size:14px}
-  .ins-list.two.nr .ins-row,.ins-list.lk.nr .ins-row{grid-template-columns:34px minmax(0,1fr) 120px 220px}
+  .ins-list.two.nr .ins-row{grid-template-columns:34px minmax(0,1fr) 120px 220px}
+  .ins-list.two.nr.dual .ins-row{grid-template-columns:34px minmax(0,1fr) 210px 210px}
+  .ins-list.lk.nr .ins-row{grid-template-columns:34px minmax(0,1fr) 90px 120px 220px}
   .ins-list.two.nr .ins-meter{justify-content:flex-start}
   .ins-list.two.nr .ins-meter b{min-width:44px;text-align:right}
 }
@@ -311,6 +314,13 @@ tr.ins-tap{cursor:pointer}
   body.dk-rail .banner,body.dk-rail footer{max-width:1244px}
 }
 @media (min-width:1280px){.dk-frame{gap:24px}.dk-frame > .dk-side{flex-basis:340px}}
+/* (the public page's Sign In at the right of the title: with the side column showing, it lines up with the column's right
+   edge instead of the page's) */
+@media (min-width:1100px){body.dk-rail .dk-frame > main .ph.has-cta{margin-right:-340px}}
+@media (min-width:1280px){body.dk-rail .dk-frame > main .ph.has-cta{margin-right:-384px}}
+/* (the bracket on its own page: as wide as the page and the column together, with the column beside the list under it) */
+@media (min-width:1100px){body.dk-rail .dk-frame > main .dk-wide{margin-right:-340px}}
+@media (min-width:1280px){body.dk-rail .dk-frame > main .dk-wide{margin-right:-384px}}
 .dk-card{padding:0;overflow:hidden}
 .dk-h{display:flex;align-items:center;gap:9px;padding:11px 14px 9px}
 .dk-h .ic{width:26px;height:26px;border-radius:8px}
@@ -323,6 +333,17 @@ tr.ins-tap{cursor:pointer}
 .dk-row.has-rk{grid-template-columns:16px 26px minmax(0,1fr) auto}
 a.dk-row:hover{background:color-mix(in srgb,var(--gold) 8%,transparent)}
 .dk-row.mine{background:color-mix(in srgb,var(--gold) 13%,transparent)}
+/* a card with a heading over its numbers (the Roster's PPG): the numbers centered under it */
+.dk-hd{display:grid;grid-template-columns:26px minmax(0,1fr) 48px;gap:9px;padding:0 14px 5px;font-size:11px;font-weight:700;color:var(--muted)}
+.dk-hd span:last-child{text-align:center}
+.dk-cv .dk-row{grid-template-columns:26px minmax(0,1fr) 48px}
+.dk-cv .dk-v{text-align:center}
+/* Latest Moves: each player added or dropped on a line of its own, a green + or a red − like Activity */
+.dk-act .dk-tn b:empty{display:none}
+.dk-mv{display:block;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.dk-mv i{display:inline-block;width:12px;font-style:normal;font-weight:800}
+.dk-mv i.in{color:var(--up)}
+.dk-mv i.out{color:var(--down)}
 .dk-rk{text-align:center;font-weight:800;font-size:15px;font-stretch:75%;color:var(--muted)}
 .dk-pic{display:flex;align-items:center;justify-content:center;width:26px;height:26px}
 .dk-pic > *{width:26px!important;height:26px!important;min-width:0!important;max-width:26px;margin:0!important;flex:none}

@@ -269,7 +269,8 @@
       nfl: { games: nflGames, byes: clk.nfl.byes },
       players, rosters: st.rosters, scores, games, standings, bracket,
       results: sd.results || {}, finals: sd.final || {},
-      waivers: Object.keys(st.waivers || {}).reduce((o, k) => { o[k] = st.waivers[k].until; return o; }, {}),
+      // (players still on waivers: one whose waiver period is over is a free agent again)
+      waivers: Object.keys(st.waivers || {}).filter(k => st.waivers[k].until > Date.now()).reduce((o, k) => { o[k] = st.waivers[k].until; return o; }, {}),
       held: Object.keys(st.held || {}).reduce((o, k) => { o[k] = st.held[k].team; return o; }, {}),
       order: st.order, faab: s.waivers.type === 'faab' ? st.faab : null,
       tx: (st.tx || []).slice(-60).reverse(),

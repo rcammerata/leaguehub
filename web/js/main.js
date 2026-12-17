@@ -173,9 +173,10 @@
     const meta = document.querySelector('meta[name="theme-color"]'); if (meta) meta.setAttribute('content', bg);
     if (!b || !b.settings) return;
     const name = s.league.name, logo = s.brand.logo, short = s.brand.appName || name;
-    document.title = (APP.state.title ? APP.state.title + ' – ' : '') + name;
-    // the built-in icons already show the edition's own logo; only a league with its own logo needs new ones
+    // (an edition can have one name for the browser tab on every page, like its league's website has)
     const P = C.product || {};
+    document.title = P.tabTitle || (APP.state.title ? APP.state.title + ' – ' : '') + name;
+    // the built-in icons already show the edition's own logo; only a league with its own logo needs new ones
     if (C.api && JSON.stringify(logo) === JSON.stringify(P.logo) && color === P.color) return;
     const href = LH.brand.dataUrl(logo, color);
     const setLink = (rel, h) => { let l = document.querySelector('link[rel="' + rel + '"]'); if (!l) { l = document.createElement('link'); l.rel = rel; document.head.appendChild(l); } if (l.href !== h) l.href = h; };

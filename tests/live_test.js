@@ -73,12 +73,12 @@ const server = http.createServer((req, res) => {
     const feedback = await p.evaluate(() => !!(APP.C.product || {}).feedback);
     await check('season: More menu order for the commissioner, a manager, and a visitor', async () => {
       await visit(p, '#more');
-      assert.deepStrictEqual((await moreItems(p)).filter(x => !/^Playoff/.test(x)), ['Past Weeks', 'Messages', 'Activity', 'Trades', 'Keepers', 'Money', 'Draft', 'League Rules', 'League History', 'My Settings', 'Put the App on Your Phone', 'Commissioner Tools']);
+      assert.deepStrictEqual((await moreItems(p)).filter(x => !/^Playoff/.test(x)), ['Insights', 'Past Weeks', 'Messages', 'Activity', 'Trades', 'Keepers', 'Money', 'Draft', 'League Rules', 'League History', 'My Settings', 'Commissioner Tools', 'Put the App on Your Phone']);
       await as(p, 'manager'); await visit(p, '#more');
       const mgr = await moreItems(p), ask = feedback ? ['Questions, Problems, & Feature Requests'] : [];
-      assert.deepStrictEqual(mgr, ['Past Weeks', 'Messages', 'Activity', 'Trades', 'Keepers', 'Money', 'Draft', 'League Rules', 'League History', 'My Settings', 'Put the App on Your Phone'].concat(ask));
+      assert.deepStrictEqual(mgr, ['Insights', 'Past Weeks', 'Messages', 'Activity', 'Trades', 'Keepers', 'Money', 'Draft', 'League Rules', 'League History', 'My Settings', 'Put the App on Your Phone'].concat(ask));
       await as(p, 'visitor'); await visit(p, '#league');
-      assert.deepStrictEqual(await moreItems(p), ['Past Weeks', 'Activity', 'Keepers', 'Draft', 'League Rules', 'League History', 'Add the App to Your Phone']);
+      assert.deepStrictEqual(await moreItems(p), ['Insights', 'Past Weeks', 'Activity', 'Keepers', 'Draft', 'League Rules', 'League History', 'Add the App to Your Phone']);
       // (the Draft page, to watch: no queue, and a way to sign in)
       await visit(p, '#draft');
       assert.ok(!(await p.$('#main [data-go="#draft/queue"]')), 'no My Queue for someone not signed in');

@@ -38,7 +38,7 @@
     const divSeg = divChoices(mode);
     const dp = LH.settings.divPlayoffs(s);
     let html = APP.title('Standings', dp ? 'The top ' + dp.per + ' in each division make the playoffs' : 'The top ' + s.playoffs.teams + ' make the playoffs') + sub('standings', divSeg);
-    html += '<div class="card tbl-wrap"><table class="tbl stand' + (APP.dec() === 2 ? ' dec2' : '') + '"><colgroup><col class="c-rk"><col><col class="c-rec"><col class="c-pts"></colgroup>' +
+    html += '<div class="card tbl-wrap"><table class="tbl cn stand' + (APP.dec() === 2 ? ' dec2' : '') + '"><colgroup><col class="c-rk"><col><col class="c-rec"><col class="c-pts"></colgroup>' +
       '<thead><tr><th>#</th><th>Team</th><th class="num">Record</th><th class="num">Points</th></tr></thead><tbody>';
     // The Playoff Line takes the place of the line between the last team in and the first team out
     // (playoffs by division: the line is in each division's own standings)
@@ -112,14 +112,15 @@
     });
     html += '</div>';
     if (s.money.enabled && s.money.weeklyPrize) {
-      html += APP.section('Weekly High Score', 'Each week’s top scorer wins ' + APP.money(s.money.weeklyPrize));
+      html += APP.section('Weekly High Score');
       if (!hi.length) html += '<div class="card empty"><p class="sub">No weekly winners yet. Each week’s winner shows here once the week is final.</p></div>';
       else {
-        html += '<div class="weeks">' + hi.map(h => '<div class="card wk"><div class="k">Week ' + h.n + '</div>' + h.teams.map(id => '<div class="v">' + esc(APP.team(id).name) + (h.teams.length > 1 ? ' <span class="sub">(1/' + h.teams.length + ')</span>' : '') + '</div>').join('') + '<div class="s">' + APP.pts(h.score) + '</div></div>').join('') + '</div>';
+        // (each week's card opens that week's matchups)
+        html += '<div class="weeks">' + hi.map(h => '<a class="card wk" href="#week/' + h.n + '" data-go="#week/' + h.n + '" data-from="#points|Total Points"><div class="k">Week ' + h.n + '</div>' + h.teams.map(id => '<div class="v">' + esc(APP.team(id).name) + (h.teams.length > 1 ? ' <span class="sub">(1/' + h.teams.length + ')</span>' : '') + '</div>').join('') + '<div class="s">' + APP.pts(h.score) + '</div></a>').join('') + '</div>';
         const tally = {};
         hi.forEach(h => h.teams.forEach(id => { const t = tally[id] = tally[id] || { wins: 0, won: 0 }; t.wins += 1 / h.teams.length; t.won += s.money.weeklyPrize / h.teams.length; }));
-        html += '<div class="card" style="margin-top:12px"><table class="tbl"><thead><tr><th>Team</th><th class="num">Wins</th><th class="num">Won</th></tr></thead><tbody>' +
-          Object.keys(tally).sort((x, y) => tally[y].wins - tally[x].wins || tally[y].won - tally[x].won).map(id => '<tr><td class="tm">' + nameCell(id) + '</td><td class="num big">' + U.round(tally[id].wins, 2) + '</td><td class="num">' + APP.money(tally[id].won) + '</td></tr>').join('') + '</tbody></table></div>';
+        html += '<div class="card" style="margin-top:12px"><table class="tbl cn"><thead><tr><th>Team</th><th class="num">Wins</th></tr></thead><tbody>' +
+          Object.keys(tally).sort((x, y) => tally[y].wins - tally[x].wins || tally[y].won - tally[x].won).map(id => '<tr><td class="tm">' + nameCell(id) + '</td><td class="num big">' + U.round(tally[id].wins, 2) + '</td></tr>').join('') + '</tbody></table></div>';
       }
     }
     return html;
@@ -145,10 +146,11 @@
     }
     const hl = APP.state.hlTeam || '', status = {}, from = inStandings === true ? '#standings|Standings' : '#playoffs|Playoff Bracket';
     const rname = (r) => r.name === 'Championship' ? APP.champName() : r.name;
+    const glab = (name, week) => '<div class="glab"><b>' + esc(name) + '</b><span>' + esc(week) + '</span></div>';
     const view = (x, g, r) => {
       if (!x || x.tbd || !x.team) return { team: '', seed: x && x.seed, score: null, proj: null, done: false };
       const live = r.weeks.indexOf(wk) > -1 && r.weeks.length === 1, sc = (b.scores || {})[x.team];
-      if (live && sc) return { team: x.team, seed: x.seed, score: sc.actual, proj: sc.proj, done: !!(sc.final || sc.done) };
+      if (live && sc) return { team: x.team, seed: x.seed, score: sc.actual, proj: sc.proj, done: !!(sc.final || sc.done), sc };
       return { team: x.team, seed: x.seed, score: x.score != null ? x.score : null, proj: null, done: !!g.winner };
     };
     // which round is this week's (the first one not finished once the season's over)
@@ -158,7 +160,7 @@
     const rounds = br.rounds.map((r, i) => {
       const future = r.weeks[0] > wk && wk, games = r.games.slice().sort((x, y) => (x.kind === 'third') - (y.kind === 'third'));
       const last = r.weeks[r.weeks.length - 1], past = last < cur && !(r.weeks.indexOf(wk) > -1);
-      const cell = (g) => {
+      const cell = (g, copy) => {
         if (g.bye) return '';
         const A = view(g.a, g, r), B = view(g.b, g, r);
         let w = g.winner;
@@ -169,30 +171,38 @@
           else if (g.kind === 'third') { status[Wt.team] = { label: '3rd Place', out: true }; status[Lt.team] = { label: '4th Place', out: true }; }
           else status[Lt.team] = { label: 'Out', out: true };
         }
-        const row = (S, win, lose) => {
-          if (!S.team) return '<div class="bteam tbd"><span class="sd">' + esc(S.seed || '') + '</span><span class="nm">TBD</span><span class="sc"></span></div>';
-          const pj = !S.done && S.proj != null ? '<span class="pj">Proj. ' + APP.projPts(S.proj, S.score) + '</span>' : '';
-          return '<div class="bteam' + (win ? ' win' : '') + (lose ? ' lose' : '') + (hl === S.team ? ' hl' : '') + '"><span class="sd">' + esc(S.seed || '') + '</span><span class="nm">' + APP.logo(S.team, 'xs') + '<span class="bnm">' + esc(APP.team(S.team).name) + '</span>' + pj + '</span><span class="sc">' + (future || S.score == null ? '' : APP.pts(S.score)) + '</span></div>';
+        // (a game being played: each team's projection under its score, the one projected to win in the win color,
+        // like This Week's matchups)
+        const fav = !w && A.proj != null && B.proj != null && !(A.done && B.done) ? (A.proj > B.proj ? 'a' : B.proj > A.proj ? 'b' : '') : '';
+        const row = (S, win, lose, fv) => {
+          if (!S.team) return '<div class="bteam tbd"><span class="sd">' + esc(S.seed || '') + '</span><span class="bnm">TBD</span></div>';
+          const pj = !S.done && S.proj != null ? '<span class="pj">Proj. ' + APP.projPts(S.proj, S.score) + APP.trend(S.sc) + '</span>' : '';
+          return '<div class="bteam' + (win ? ' win' : '') + (lose ? ' lose' : '') + (fv ? ' fav' : '') + (hl === S.team ? ' hl' : '') + '"><span class="sd">' + esc(S.seed || '') + '</span>' + APP.logo(S.team, 'sm') + '<span class="bnm">' + esc(APP.team(S.team).name) + '</span>' + (future || S.score == null ? '' : '<b class="bsc">' + APP.pts(S.score) + '</b>') + pj + '</div>';
         };
-        const inner = row(A, w === 'a', w === 'b') + row(B, w === 'b', w === 'a'), cls = 'card bgame' + (g.kind === 'final' && w ? ' champ' : '');
+        const inner = row(A, w === 'a', w === 'b', fav === 'a') + row(B, w === 'b', w === 'a', fav === 'b'), cls = 'card bgame' + (g.kind === 'final' && w ? ' champ' : '');
         // this week's game opens this week's matchup; a finished one opens that week's; one still to come opens nothing
         const to = !A.team || !B.team || future ? '' : r.weeks.indexOf(wk) > -1 ? '#m/' + A.team + '/' + B.team : past ? '#wm/' + last + '/' + A.team + '/' + B.team : '';
-        return to ? '<a class="' + cls + '" href="' + esc(to) + '" data-go="' + esc(to) + '" data-from="' + esc(from) + '" aria-label="Matchup details for ' + esc(APP.team(A.team).name + ' vs ' + APP.team(B.team).name) + '">' + inner + '</a>' : '<div class="' + cls + '">' + inner + '</div>';
+        return to && !copy ? '<a class="' + cls + '" href="' + esc(to) + '" data-go="' + esc(to) + '" data-from="' + esc(from) + '" aria-label="Matchup details for ' + esc(APP.team(A.team).name + ' vs ' + APP.team(B.team).name) + '">' + inner + '</a>' : '<div class="' + cls + '">' + inner + '</div>';
       };
+      // The round's name and week over its first game (on a phone, in the row with the arrows instead), and the third
+      // place game right under the championship with its own name and week over it. (On a computer an unseen copy of
+      // the third place game sits above the championship, so the championship stays level with the games before it.)
       const main = games.filter(g => g.kind !== 'third'), third = games.filter(g => g.kind === 'third')[0];
-      return '<div class="round' + (i === at ? ' now' : '') + '" data-i="' + i + '"><div class="round-head"><b>' + esc(rname(r)) + '</b><span>Week ' + r.weeks.join(' and ') + '</span></div><div class="games">' + main.map(cell).join('') +
-        (third ? '<div class="glabel">Third Place Game</div>' + cell(third) : '') + '</div></div>';
+      const wkName = 'Week ' + r.weeks.join(' and '), cells = main.map(g => cell(g)).filter(Boolean);
+      const thirdBox = (copy) => '<div class="gthird' + (copy ? ' ghost" aria-hidden="true' : '') + '">' + glab('Third Place Game', wkName) + cell(third, copy) + '</div>';
+      return '<div class="round' + (i === at ? ' now' : '') + (third ? ' fin' : '') + '" data-i="' + i + '" data-rn="' + esc(rname(r)) + '" data-rw="' + esc(wkName) + '"><div class="games">' + (third ? thirdBox(true) : '') +
+        cells.map((c, j) => j ? c : '<div class="gfirst">' + glab(rname(r), wkName) + c + '</div>').join('') + (third ? thirdBox(false) : '') + '</div></div>';
     }).join('');
     const seeds = LH.season.seeds(s, b.standings || []);
     const list = seeds.map(x => { const st = status[x.team] || { label: 'Alive' }; return '<button type="button" class="st ' + (st.out ? 'out' : 'alive') + (hl === x.team ? ' hl' : '') + '" data-act="hlTeam" data-id="' + esc(x.team) + '"><span class="sd">' + x.seed + '</span>' + nameCell(x.team) + '<span class="tag">' + esc(st.label) + '</span></button>'; }).join('');
-    // (a phone: the round on screen, with arrows to the one before and after; a computer shows them all)
+    // (a phone: one row with the arrows, the round on screen, the dots, and its week; a computer shows every round)
     const n = br.rounds.length, nav = '<div class="bk-nav"><button type="button" class="wkstep" data-act="bkStep" data-d="-1" aria-label="Round before">' + APP.icon('back') + '</button>' +
-      '<div class="bk-dots" aria-hidden="true">' + br.rounds.map((r, i) => '<i' + (i === at ? ' class="on"' : '') + '></i>').join('') + '</div>' +
-      '<button type="button" class="wkstep nx" data-act="bkStep" data-d="1" aria-label="Round after">' + APP.icon('back') + '</button></div>';
+      '<b class="bk-r">' + esc(rname(br.rounds[at])) + '</b><div class="bk-dots" aria-hidden="true">' + br.rounds.map((r, i) => '<i' + (i === at ? ' class="on"' : '') + '></i>').join('') + '</div>' +
+      '<span class="bk-w">Week ' + br.rounds[at].weeks.join(' and ') + '</span><button type="button" class="wkstep nx" data-act="bkStep" data-d="1" aria-label="Round after">' + APP.icon('back') + '</button></div>';
     APP.onScreen(() => bkInit(at));
     return (inStandings === true ? APP.section('Playoff Bracket', 'Click matchup for further details') : APP.title('Playoff Bracket', 'Click matchup for further details')) +
-      '<div class="bk' + (n > 1 ? ' multi' : '') + '">' + (n > 1 ? nav : '') + '<div class="bracket' + (hl ? ' focus' : '') + '" style="--rounds:' + n + '">' + rounds + '</div></div>' +
-      (list ? APP.section('Playoff Teams', 'Click team to follow its path') + '<div class="card status-list">' + list + '</div>' : '');
+      '<div class="bk' + (n > 1 ? ' multi' : '') + (inStandings === true ? '' : ' dk-wide') + (st.bkAll ? ' all' : '') + '">' + (n > 1 ? nav : '') + '<div class="bracket' + (hl ? ' focus' : '') + '" style="--rounds:' + n + '">' + rounds + '</div></div>' +
+      (list ? APP.section('Playoff Teams') + '<div class="card status-list">' + list + '</div>' : '');
   };
   // The phone's one-round view: starts at this week's round (or the one already on screen), and the arrows and dots
   // follow the swipe
@@ -204,9 +214,20 @@
     // (a phone: only as tall as the round on screen, so a round with fewer games doesn't leave a gap under it)
     const r = el.children[i]; el.style.height = r && el.scrollWidth > el.clientWidth + 2 ? r.offsetHeight + 'px' : '';
     document.querySelectorAll('.bk-dots i').forEach((d, j) => d.classList.toggle('on', j === i));
+    const rn = document.querySelector('.bk-nav .bk-r'), rw = document.querySelector('.bk-nav .bk-w');
+    if (r && rn) rn.textContent = r.getAttribute('data-rn') || ''; if (r && rw) rw.textContent = r.getAttribute('data-rw') || '';
     const btns = document.querySelectorAll('.bk-nav .wkstep'); if (btns.length === 2) { btns[0].disabled = i <= 0; btns[1].disabled = i >= n - 1; }
   };
+  // every round side by side when each gets about 340 pixels (room for its names), on a computer; otherwise one at a
+  // time, with the arrows
+  const bkLayout = () => {
+    const bk = document.querySelector('.bk'), el = bkScroller(); if (!bk || !el) return;
+    st.bkAll = window.innerWidth >= 760 && bk.clientWidth / Math.max(1, el.children.length) >= 340;
+    bk.classList.toggle('all', st.bkAll);
+  };
+  window.addEventListener('resize', () => { if (!document.querySelector('.bk')) return; const was = st.bkAll; bkLayout(); if (was !== st.bkAll) { bkMark(); if (APP.fitAll) APP.fitAll(); } });
   const bkInit = (at) => {
+    bkLayout();
     const el = bkScroller(); if (!el) return;
     const keep = st.bkAt != null && st.bkFor === location.hash ? st.bkAt : at;
     el.scrollLeft = keep * el.clientWidth; st.bkAt = keep; st.bkFor = location.hash;
@@ -437,8 +458,8 @@
       const opts = pi.options || [];
       body = '<div class="card po-card"><h3>Where to Send Money</h3>' + (opts.length ? opts.map(o => '<div class="po">' + APP.payLines(o) + '</div>').join('')
         : '<p class="sub">' + (boss ? 'None yet. Add them in <a class="link" href="#commish/money">Money Settings</a>.' : 'The commissioner hasn’t added any yet.') + '</p>') + '</div>';
-      // how I want to be paid (each team I manage)
-      body += (me.teams || []).filter(t => b.teams.some(x => x.id === t)).map(t => {
+      // how I want to be paid (each team I manage; not the commissioner, who holds the money and pays themselves)
+      body += (boss ? [] : (me.teams || []).filter(t => b.teams.some(x => x.id === t))).map(t => {
         const p = (pi.prefs || {})[t], many = (me.teams || []).length > 1, head = '<h3>' + esc(many ? 'How ' + APP.team(t).name + ' Wants to Be Paid' : 'How You Want to Be Paid') + '</h3>';
         if (!opts.length) return '';
         if (p && !(st.payEdit || {})[t]) return '<div class="card po-card">' + head + '<div class="po">' + APP.payLines(p) + '</div><div class="btns"><button class="btn sm" data-act="payPrefEdit" data-team="' + esc(t) + '">Change</button></div></div>';
@@ -449,8 +470,8 @@
           '<div class="btns">' + (p ? '<button type="button" class="btn" data-act="payPrefClear" data-team="' + esc(t) + '">Remove</button>' : '') + '<button class="btn gold" type="submit">Save</button></div></form>';
       }).join('');
       // the commissioner sees everyone's
-      if (boss) body += '<div class="card po-card"><h3>How Each Team Wants to Be Paid</h3>' + b.teams.map(t => { const p = (pi.prefs || {})[t.id];
-        return '<div class="po po-team"><div class="tw">' + APP.logo(t.id, 'sm') + '<div class="tn">' + esc(t.name) + '</div>' + (p ? '' : '<span class="po-ns">Not set yet</span>') + '</div>' + (p ? '<div class="po-pref">' + APP.payLines(p) + '</div>' : '') + '</div>'; }).join('') + '</div>';
+      if (boss) body += '<div class="card po-card"><h3>How Each Team Wants to Be Paid</h3>' + b.teams.map(t => { const p = (pi.prefs || {})[t.id], mine = (me.teams || []).indexOf(t.id) > -1;
+        return '<div class="po po-team"><div class="tw">' + APP.logo(t.id, 'sm') + '<div class="tn">' + esc(t.name) + '</div>' + (p ? '' : '<span class="po-ns">' + (mine ? 'Commissioner' : 'Not set yet') + '</span>') + '</div>' + (p ? '<div class="po-pref">' + APP.payLines(p) + '</div>' : '') + '</div>'; }).join('') + '</div>';
     }
     return '<details class="payopts"' + (st.payOpen ? ' open' : '') + '><summary class="sh"><h2>Payment Options</h2><span class="plus" aria-hidden="true"></span></summary>' + body + '</details>';
   };
@@ -576,8 +597,8 @@
     const ask = (APP.C.product || {}).feedback && !APP.isCommish() && !espn ? ['#feedback', 'Questions, Problems, & Feature Requests'] : null;
     const items = [b.bracket && !pre ? ['#playoffs', 'Playoff Bracket', 0, '#more|More'] : null].concat(pre ? [draft, keep] : [],
       [insights(b, '#more|More'), pre ? null : ['#week', 'Past Weeks'], espn ? null : ['#messages', 'Messages', n], pre ? null : ['#activity', 'Activity'], espn ? null : ['#trades', 'Trades'], pre ? null : keep, b.money ? ['#money', 'Money'] : null,
-        pre ? null : draft, ['#rules', 'League Rules'], ['#history', 'League History'], ['#settings', 'My Settings'], ['#install', 'Put the App on Your Phone'], ask,
-        APP.isCommish() ? ['#commish', 'Commissioner Tools'] : null]).filter(Boolean);
+        pre ? null : draft, ['#rules', 'League Rules'], ['#history', 'League History'], ['#settings', 'My Settings'], APP.isCommish() ? ['#commish', 'Commissioner Tools'] : null,
+        ['#install', 'Put the App on Your Phone'], ask]).filter(Boolean);
     return APP.title('More') + menu(items) +
       '<p class="sub" style="margin-top:12px">Signed in as ' + esc(me.name || '') + '. <button class="link" data-act="signOut">Sign Out</button></p>';
   };

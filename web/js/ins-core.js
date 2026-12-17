@@ -38,7 +38,7 @@ const IC = {
   draft: '<rect x="5" y="4" width="14" height="17" rx="2" ' + SK + '/><path d="M9 4V2.5h6V4M9 10h6M9 14h6M9 18h3" ' + SK + '/>',
   rules: '<path d="M5 4.5A1.5 1.5 0 0 1 6.5 3H19v15H6.5A1.5 1.5 0 0 0 5 19.5z" ' + SK + '/><path d="M5 19.5A1.5 1.5 0 0 0 6.5 21H19v-3M9 7.5h6" ' + SK + '/>',
   history: '<path d="M3.5 12a8.5 8.5 0 1 0 2.5-6" ' + SK + '/><path d="M3.5 4v4h4M12 7.5V12l3 2" ' + SK + '/>',
-  gear: '<circle cx="12" cy="12" r="3" ' + SK + '/><path d="M12 2.5v3M12 18.5v3M2.5 12h3M18.5 12h3M5.3 5.3l2.1 2.1M16.6 16.6l2.1 2.1M5.3 18.7l2.1-2.1M16.6 7.4l2.1-2.1" ' + SK + '/>',
+  gear: '<path d="M10 5.2L10.5 2.7L13.5 2.7L14 5.2A7.1 7.1 0 0 1 15.4 5.8L17.5 4.4L19.6 6.5L18.2 8.6A7.1 7.1 0 0 1 18.8 10L21.3 10.5L21.3 13.5L18.8 14A7.1 7.1 0 0 1 18.2 15.4L19.6 17.5L17.5 19.6L15.4 18.2A7.1 7.1 0 0 1 14 18.8L13.5 21.3L10.5 21.3L10 18.8A7.1 7.1 0 0 1 8.6 18.2L6.5 19.6L4.4 17.5L5.8 15.4A7.1 7.1 0 0 1 5.2 14L2.7 13.5L2.7 10.5L5.2 10A7.1 7.1 0 0 1 5.8 8.6L4.4 6.5L6.5 4.4L8.6 5.8A7.1 7.1 0 0 1 10 5.2Z" ' + SK + '/><circle cx="12" cy="12" r="3" ' + SK + '/>',
   phone: '<rect x="7" y="2.5" width="10" height="19" rx="2.5" ' + SK + '/><path d="M11 18.5h2" ' + SK + '/>',
   shield: '<path d="M12 3l7.5 3v5.5c0 4.5-3.2 8.2-7.5 9.5-4.3-1.3-7.5-5-7.5-9.5V6z" ' + SK + '/><path d="M9 12l2 2 4-4" ' + SK + '/>',
   keep: '<path d="M7 3.5h10a1 1 0 0 1 1 1V21l-6-4-6 4V4.5a1 1 0 0 1 1-1z" ' + SK + '/>',
@@ -111,11 +111,12 @@ const IC = {
   };
 
   // I: the numbers; H: the site (H.app, H.logo(t, size), H.photo(id, def, tm), H.nfl(tm), H.go(route, from), H.back(href, label),
-  // H.home [href, label], H.game(teamKey) a route to the team's game this week, H.trend() the Trending rows)
+  // H.home [href, label], H.game(teamKey) a route to the team's game this week, H.trend() the Trending rows, H.dst the
+  // league's name for a team defense, like DEF)
   const build = (I, H) => {
     const L = I.league, N = L.n, teams = I.teams, byId = {}; teams.forEach(t => { byId[String(t.id)] = t; });
     const PO = !!L.po, TPL = !!L.tp, CH = L.champ || 'Championship', statLast = L.weeks[L.weeks.length - 1], APP = !!H.app;
-    const slotCols = I.slotCols, tKey = (t) => String(t.id), short = (t) => t.name;
+    const slotCols = I.slotCols, tKey = (t) => String(t.id), short = (t) => t.name, DST = H.dst || 'D/ST';
     const rec = (t) => t.w + '-' + t.l + (t.tie ? '-' + t.tie : '');
     const alive = (t) => !!(t.status && t.status.st === 'alive');
     const heat = (rank) => { const p = (rank - 1) / (N - 1); return p <= .25 ? 'h1' : p <= .45 ? 'h2' : p < .58 ? 'h3' : p < .78 ? 'h4' : 'h5'; };
@@ -144,14 +145,16 @@ const IC = {
       byRos.map(t => '<tr class="tap' + (H.me && tKey(t) === H.me ? ' mine' : '') + '" data-team="' + esc(tKey(t)) + '"' + toTeam(t, FROM) + '><td class="stk"><span class="tn">' + esc(short(t)) + '</span></td>' + rcols.map(c => '<td class="num"><span class="hm ' + heat(t.colRank[c.key]) + '">' + t.cols[c.key] + '</span></td>').join('') + '</tr>').join('') + '</tbody></table></div>';
     let oddsPanel;
     if (PO) {
-      // the real bracket: the title game, and Total Points (a league that pays it) or reaching the final
+      // the real bracket: the title game, and Total Points (a league that pays it) or reaching the final. (Total Points
+      // is a title too: its odds look the same as the title game's, with a bar of its own on a computer)
       const colA = TPL ? 'Total Points' : 'Final', vA = (t) => TPL ? t.tp : t.fin;
       const byT = teams.slice().sort((a, b) => b.champ - a.champ || vA(b) - vA(a) || (a.seed || 99) - (b.seed || 99) || (a.tpRank || 0) - (b.tpRank || 0));
       const sub = (t) => TPL ? (alive(t) ? 'Seed ' + t.seed : 'Out') + ', ' + ordinal(t.tpRank) + ' in points' : rec(t) + ', ' + (alive(t) ? 'Seed ' + t.seed : 'Out');
+      const meter = (v) => '<span class="ins-meter"><span class="bar"><i style="width:' + Math.min(100, v) + '%"></i></span><b>' + pct(v) + '</b></span>';
       // (a long one-word name for the title game, like Championship, gets a wider column on a phone)
-      oddsPanel = '<div class="card list ins-list two nr' + (!/\s/.test(CH) && CH.length > 10 ? ' wide' : '') + '">' + headT('<span class="ins-c">' + esc(colA) + '</span><span class="ins-c ins-m">' + esc(CH) + '</span>') +
+      oddsPanel = '<div class="card list ins-list two nr' + (TPL ? ' dual' : '') + (!/\s/.test(CH) && CH.length > 10 ? ' wide' : '') + '">' + headT('<span class="ins-c' + (TPL ? ' ins-m' : '') + '">' + esc(colA) + '</span><span class="ins-c ins-m">' + esc(CH) + '</span>') +
         byT.map((t, i) => row(t, t.champ || vA(t) ? '' : 'out', FROM) + logo(t) + '<span class="ins-tn"><b>' + esc(short(t)) + '</b><small>' + esc(sub(t)) + '</small></span>' +
-          '<span class="ins-c">' + pct(vA(t)) + '</span><span class="ins-meter"><span class="bar"><i style="width:' + Math.min(100, t.champ) + '%"></i></span><b>' + pct(t.champ) + '</b></span></button>').join('') + '</div>';
+          (TPL ? meter(vA(t)) : '<span class="ins-c">' + pct(vA(t)) + '</span>') + meter(t.champ) + '</button>').join('') + '</div>';
     } else if (APP) {
       const byOdds = teams.slice().sort((a, b) => b.odds - a.odds || b.projW - a.projW);
       oddsPanel = '<div class="card list ins-list two nr">' + headT('<span class="ins-c">Wins</span><span class="ins-c ins-m">Playoffs</span>') +
@@ -165,10 +168,11 @@ const IC = {
     }
     const byLuck = teams.slice().sort((a, b) => b.luck - a.luck);
     const maxLuck = Math.max(...teams.map(t => Math.abs(t.luck)), 1);
-    // (Unlucky and Lucky sit on either side of the bar's middle line, over the bars)
-    const luckPanel = '<div class="card list ins-list lk nr">' + headT('<span class="ins-c">Expected Wins</span><span class="ins-luck"><span class="lk-h"><small>Unlucky</small><small>Lucky</small></span><b></b></span>') +
+    const winsOf = (t) => t.tie ? r1(t.w + t.tie / 2) : String(t.w);
+    // (Luck centered over the bars; on a computer, the team's wins, then the wins its scores earned)
+    const luckPanel = '<div class="card list ins-list lk nr">' + headT('<span class="ins-c ins-w">Wins</span><span class="ins-c">Expected Wins</span><span class="ins-luck"><span class="lk-h"><small>Luck</small></span><b></b></span>') +
       byLuck.map((t, i) => row(t, '', FROM) + logo(t) + '<span class="ins-tn"><b>' + esc(short(t)) + '</b><small>' + rec(t) + '<span class="ph-only">, ' + r1(t.ew) + ' expected wins</span></small></span>' +
-        '<span class="ins-c">' + r1(t.ew) + '</span>' +
+        '<span class="ins-c ins-w">' + winsOf(t) + '</span><span class="ins-c">' + r1(t.ew) + '</span>' +
         '<span class="ins-luck"><span class="dv"><i class="' + (t.luck >= 0 ? 'pos' : 'neg') + '" style="width:' + (Math.abs(t.luck) / maxLuck * 50) + '%"></i></span><b class="' + (t.luck >= 0 ? 'pos' : 'neg') + '">' + sgn(t.luck) + '</b></span></button>').join('') + '</div>';
     // (each award: its number, what the number is in, and a line saying what it means: who they beat, or when)
     const awardsPanel = '<div class="ins-awards n' + I.awards.length + '">' + I.awards.map(a => { const t = teams.filter(x => x.name === a.name)[0];
@@ -184,8 +188,8 @@ const IC = {
         const o = x.owner ? byId[x.owner] : null, pic = x.def ? H.nfl(x.team) : x.id ? H.photo(x.id) : '';
         const open = !x.def && x.id && (!H.hasPlayer || H.hasPlayer(x.id));
         return (open ? '<button type="button" class="ins-row tr"' + go('#pi/' + encodeURIComponent(x.id), FROM) + '>' : '<div class="ins-row tr">') + '<span class="ins-rk"><b>' + (i + 1) + '</b></span>' + (pic ? '<img class="tr-ph' + (x.def ? ' def' : '') + '" alt="" src="' + esc(pic) + '">' : '<span class="tr-ph none"></span>') +
-          '<span class="ins-tn"><b>' + esc(x.def ? x.name.replace(/^.* /, '') + ' D/ST' : x.name) + (x.inj ? ' <i class="tr-inj">' + esc(x.inj === 'Questionable' ? 'Q' : x.inj === 'Out' ? 'O' : x.inj.charAt(0)) + '</i>' : '') + '</b>' +
-          '<small>' + ptag(x.def ? 'DEF' : x.pos || '') + ' ' + esc(x.team || 'FA') + '</small>' + (o ? '<small class="tr-team ph-only">' + esc(o.name) + '</small>' : '') + '</span>' +
+          '<span class="ins-tn"><b>' + esc(x.def ? x.name.replace(/^.* /, '') + ' ' + DST : x.name) + (x.inj ? ' <i class="tr-inj">' + esc(x.inj === 'Questionable' ? 'Q' : x.inj === 'Out' ? 'O' : x.inj.charAt(0)) + '</i>' : '') + '</b>' +
+          '<small>' + ptag(x.def ? DST : x.pos || '') + ' ' + esc(x.team || 'FA') + '</small>' + (o ? '<small class="tr-team ph-only">' + esc(o.name) + '</small>' : '') + '</span>' +
           '<span class="tr-n"><b>' + kfmt(x.count) + '</b><small>adds</small></span>' +
           (o ? '<span class="tr-s own"><span class="ph-hide">' + esc(o.name) + '</span><span class="ph-only">Owned</span></span>' : '<span class="tr-s fa">FA</span>') + (open ? '</button>' : '</div>'); }).join('') + '</div>';
     };
@@ -305,16 +309,19 @@ const IC = {
     // ---- A player's insights
     const playerPage = (P) => {
       const g = P.weekly, mx = Math.max(1, ...g.map(x => Math.max(x.a || 0, x.p || 0))) * 1.08, trend = P.last3 - P.ppg, ptm = byId[String(P.team)] || teams.filter(x => x.name === P.team)[0];
+      // (Best Week: the player's highest score this season)
+      const hi = g.filter(x => x.a != null && !x.bye && !x.out).reduce((m, x) => Math.max(m, x.a), -Infinity);
       const tiles = [
         ['pulse', 'Per Game', r1(P.ppg), '', HUE.gold], ['up', 'Last 3 Weeks', r1(P.last3), trend >= 0 ? '<em class="up">' + svg('up') + '</em>' : '<em class="dn">' + svg('down') + '</em>', HUE.coral],
         ['flame', 'Boom Weeks', P.boom + '%', '', HUE.coral], ['snow', 'Bust Weeks', P.bust + '%', '', HUE.blue],
-        ['target', 'Beat Projection', P.beat + '%', '', HUE.green], APP ? ['star', 'Over Free Agents', sgn(P.vor), '', HUE.violet] : ['star', 'Over Avg. Starter', sgn(P.vorStart), '', HUE.violet]
+        ['target', 'Beat Projection', P.beat + '%', '', HUE.green], ['star', 'Best Week', isFinite(hi) ? r1(hi) : '–', '', HUE.violet]
       ];
       const bars = '<div class="card ins-chart"><div class="wk-bars pl">' + g.map(x => x.bye || x.out ? '<div class="wb bye"><span class="wb-c"><span class="wb-v" style="bottom:0">' + (x.bye ? 'Bye' : 'Out') + '</span></span><span class="wb-x">' + x.w + '</span></div>'
         : '<div class="wb" title="Week ' + x.w + ': ' + (x.a == null ? '–' : r1(x.a)) + ' (projected ' + (x.p == null ? '–' : r1(x.p)) + ')"><span class="wb-c"><i class="' + (x.a != null && x.p != null && x.a >= x.p ? 'w' : 'l') + '" style="height:' + ((x.a || 0) / mx * 100) + '%"></i>' + (x.p != null ? '<em class="pj" style="bottom:' + (x.p / mx * 100) + '%"></em>' : '') + '<span class="wb-v" style="bottom:' + lab((x.a || 0) / mx * 100, x.p != null ? x.p / mx * 100 : null) + '%">' + (x.a == null ? '–' : Math.round(x.a)) + '</span></span><span class="wb-x">' + x.w + '</span></div>').join('') + '</div>' +
         '<div class="ins-key"><span><i class="w"></i>Beat projection</span><span><i class="l"></i>Missed</span><span><em class="pj"></em>Projected</span></div></div>';
       const cv = Math.max(0, Math.min(100, P.cv / 80 * 100));
-      const vs = APP ? (P.repl ? 'The best free agent ' + P.pos + ', ' + esc(P.repl) + ', scores ' + r1(P.replPpg) + ' a game.' : '') : 'The average starting ' + P.pos + ' in the league scores ' + r1(P.avgStarter) + ' a game.';
+      // (the best free agent who can play this week; for a free agent, the best other one)
+      const vs = APP ? (P.repl ? 'The best ' + (P.team ? '' : 'other ') + 'free agent ' + P.pos + ', ' + esc(P.repl) + ', scores ' + r1(P.replPpg) + ' a game.' : '') : 'The average starting ' + P.pos + ' in the league scores ' + r1(P.avgStarter) + ' a game.';
       const photo = H.photo(P.id), nfl = P.tm ? H.nfl(P.tm) : '';
       return (H.playerBack ? H.playerBack(P) : H.back('#insights', 'Insights')) + '<div class="ins pl-ins">' +
         '<div class="pl-hd">' + (photo ? '<img class="pl-ph" alt="" src="' + esc(photo) + '">' : '') + '<div><h1>' + esc(P.name) + (nfl ? '<img class="nfl" alt="" src="' + esc(nfl) + '">' : '') + '</h1><p class="lede">' + ptag(P.pos) + (P.posRank ? ' #' + P.posRank + ' in points per game' : '') + (ptm ? '<br>' + esc(ptm.name) : '') + '</p></div></div>' +
@@ -348,8 +355,10 @@ const IC = {
   const desk = (() => {
     const mq = window.matchMedia ? window.matchMedia('(min-width:1100px)') : null;
     const n1 = (x) => (Number(x) || 0).toLocaleString('en-US', { minimumFractionDigits: 1, maximumFractionDigits: 1 });
-    const card = (o) => '<section class="card dk-card"' + (o.id ? ' data-dk="' + esc(o.id) + '"' : '') + '><div class="dk-h">' + chip(o.icon, o.color || HUE.gold) + '<h3>' + esc(o.title) + '</h3>' +
+    // (o.head: a heading over the numbers at the right, the numbers centered under it)
+    const card = (o) => '<section class="card dk-card' + (o.head ? ' dk-cv' : '') + '"' + (o.id ? ' data-dk="' + esc(o.id) + '"' : '') + '><div class="dk-h">' + chip(o.icon, o.color || HUE.gold) + '<h3>' + esc(o.title) + '</h3>' +
       (o.all ? '<a class="dk-all"' + o.all + '>' + esc(o.allLabel || 'See All') + '</a>' : '') + '</div>' + (o.note ? '<p class="dk-note">' + esc(o.note) + '</p>' : '') +
+      (o.head ? '<div class="dk-hd"><span></span><span></span><span>' + esc(o.head) + '</span></div>' : '') +
       '<div class="dk-rows">' + (o.rows && o.rows.filter(Boolean).length ? o.rows.join('') : '<p class="dk-none">' + esc(o.none || 'Nothing yet') + '</p>') + '</div></section>';
     // a row: a rank, a picture, a name over a smaller line, and a number (over a smaller word) at the right
     const row = (o) => { const tag = o.link ? 'a' : 'div', rk = o.rank != null && o.rank !== '';
@@ -384,15 +393,16 @@ const IC = {
           return card({ id: 'trend', icon: 'flame', color: HUE.coral, title: 'Trending', all: link(H.pages.trend), none: 'Nothing trending right now', rows: rs.map((x, i) => {
             const open = !x.def && x.id && (!H.hasPlayer || H.hasPlayer(x.id)), pic = x.def ? H.nfl(x.team) : x.id ? H.photo(x.id) : '';
             return row({ link: open ? link('#pi/' + encodeURIComponent(x.id)) : '', rank: i + 1, pic: pic ? '<img class="dk-ph' + (x.def ? ' def' : '') + '" alt="" src="' + esc(pic) + '">' : '<span class="dk-ph"></span>',
-              name: x.def ? x.name.replace(/^.* /, '') + ' D/ST' : x.name, sub: ptag(x.def ? 'DEF' : x.pos || '') + ' ' + esc(x.team || 'FA'), val: kfmt(x.count), vsub: 'adds' }); }) }); }
+              name: x.def ? x.name.replace(/^.* /, '') + ' ' + (H.dst || 'D/ST') : x.name, sub: ptag(x.def ? H.dst || 'D/ST' : x.pos || '') + ' ' + esc(x.team || 'FA'), val: kfmt(x.count), vsub: 'adds' }); }) }); }
       };
     };
     // the column starts level with the page's first card (not its heading), and stays in view as the page scrolls only
-    // when all of it fits in the window (under the header)
+    // when all of it fits in the window (under the header). (Something as wide as the page and the column together,
+    // .dk-wide, comes before the column: it starts beside the first card under it.)
     const fit = (side) => {
       if (!side || !side.parentNode) return;
       const main = side.parentNode.querySelector('main'), view = main && (main.querySelector('[data-view]:not([hidden])') || main);
-      const first = view ? [].find.call(view.querySelectorAll('.card, .tile, .tbl-wrap'), el => !el.closest('.dk-side') && el.getBoundingClientRect().height > 0) : null;
+      const first = view ? [].find.call(view.querySelectorAll('.card, .tile, .tbl-wrap'), el => !el.closest('.dk-side') && !el.closest('.dk-wide') && el.getBoundingClientRect().height > 0) : null;
       const off = first ? Math.max(0, Math.round(first.getBoundingClientRect().top - main.getBoundingClientRect().top)) : 22;
       if (side.style.marginTop !== off + 'px') side.style.marginTop = off + 'px';
       side.classList.toggle('stick', side.offsetHeight + 88 <= window.innerHeight);

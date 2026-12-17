@@ -74,9 +74,10 @@ undoes moves and changes this week's lineups on ESPN; everything else here works
 
 - This Week shows the round under the week number (Quarterfinals, Semifinals, and your league's own name for the
   title game, like Super Bowl), with a **Playoff Bracket** button beside Matchups.
-- **Playoff Bracket** is also first under **More** (or **League**, for anyone not signed in). On a computer it shows
-  every round; on a phone, one round at a time (swipe or use the arrows). Each game opens its matchup, with a back
-  link to the bracket.
+- **Playoff Bracket** is also first under **More** (or **League**, for anyone not signed in). On a wide screen it shows
+  every round side by side, with each round's name and week above its games and the third-place game under the title
+  game; otherwise, one round at a time (swipe or use the arrows). While a game is on, each team's projection shows
+  under its score. Each game opens its matchup, with a back link to the bracket.
 - Weeks where the bench counts (if your league has them) use each team's best possible lineup at the end of the week.
 
 ## After the Last Game
