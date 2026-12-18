@@ -185,7 +185,7 @@ const IC = {
           '<span class="aw-n"><b>' + esc(a.name) + '</b></span><span class="aw-v">' + (a.pre ? '<small>' + esc(a.pre) + '</small>' : '') + '<b>' + esc(a.big) + '</b>' + (a.unit ? '<small>' + esc(a.unit) + '</small>' : '') + '</span>' +
           (a.otherName ? '<span class="aw-o">over ' + esc(a.otherName) + '</span>' : a.sub ? '<span class="aw-o">' + esc(a.sub) + '</span>' : '') + '</button>'; }).join('') + '</div>';
     // (a Trending player opens their player card, which leads to their insights; without a card, straight to the insights)
-    const trendTap = (x) => !x.def && x.id ? (H.card ? H.card(x) : (!H.hasPlayer || H.hasPlayer(x.id) ? go('#pi/' + encodeURIComponent(x.id), FROM) : '')) : '';
+    const trendTap = (x) => x.id ? (H.card ? H.card(x) : (!H.hasPlayer || H.hasPlayer(x.id) ? go('#pi/' + encodeURIComponent(x.id), FROM) : '')) : '';
     // Trending: the most-added players in Sleeper leagues today; a free agent says FA, and a player on a team says whose
     // (on a phone, the team's name on its own line under the player's position)
     const trendPanel = () => {
@@ -275,7 +275,7 @@ const IC = {
         ['clover', 'Luck', sgn(t.luck), 'Wins vs. expected', HUE.violet, '#insights/luck/' + encodeURIComponent(k)]]);
       // the roster, last: every player by position, best first (points per game this season); each opens their insights
       const roster = (H.roster ? H.roster(k) : []).map(p => {
-        const open = p.id && !p.def && (!H.hasPlayer || H.hasPlayer(p.id)), pic = p.def ? H.nfl(p.tm) : p.id ? H.photo(p.id) : '';
+        const open = p.id && (!H.hasPlayer || H.hasPlayer(p.id)), pic = p.def ? H.nfl(p.tm) : p.id ? H.photo(p.id) : '';
         return (open ? '<button type="button" class="ins-row rs"' + go('#pi/' + encodeURIComponent(p.id), me) + '>' : '<div class="ins-row rs">') + '<span class="rs-pos">' + ptag(p.pos) + '</span>' +
           (pic ? '<img class="tr-ph' + (p.def ? ' def' : '') + '" alt="" src="' + esc(pic) + '">' : '<span class="tr-ph none"></span>') +
           '<span class="ins-tn"><b>' + esc(p.name) + (p.inj ? ' <i class="tr-inj">' + esc(({ Questionable: 'Q', Out: 'O', Doubtful: 'D', 'Injured Reserve': 'IR', Suspended: 'SUSP' })[p.inj] || String(p.inj).slice(0, 4)) + '</i>' : '') + '</b><small>' + esc(p.tm || 'FA') + (p.where ? ', ' + esc(p.where) : '') + '</small></span>' +
@@ -338,9 +338,11 @@ const IC = {
       const cv = Math.max(0, Math.min(100, P.cv / 80 * 100));
       // (the best free agent who can play this week; for a free agent, the best other one)
       const vs = APP ? (P.repl ? 'The best ' + (P.team ? '' : 'other ') + 'free agent ' + P.pos + ', ' + esc(P.repl) + ', scores ' + r1(P.replPpg) + ' a game.' : '') : 'The average starting ' + P.pos + ' in the league scores ' + r1(P.avgStarter) + ' a game.';
-      const photo = H.photo(P.id), nfl = P.tm ? H.nfl(P.tm) : '';
+      // (a defense: its NFL team's logo for the picture, and the league's own name for defenses)
+      const def = /DEF|DST|D\/ST/.test(P.pos || ''), photo = def ? (P.tm ? H.nfl(P.tm) : '') : H.photo(P.id), nfl = !def && P.tm ? H.nfl(P.tm) : '';
+      const pname = def ? String(P.name || '').replace(/\s*D\/ST$/, '') + ' ' + DST : P.name;
       return (H.playerBack ? H.playerBack(P) : H.back('#insights', 'Insights')) + '<div class="ins pl-ins">' +
-        '<div class="pl-hd">' + (photo ? '<img class="pl-ph" alt="" src="' + esc(photo) + '">' : '') + '<div><h1>' + esc(P.name) + (nfl ? '<img class="nfl" alt="" src="' + esc(nfl) + '">' : '') + '</h1><p class="lede">' + ptag(P.pos) + (P.posRank ? ' #' + P.posRank + ' in points per game' : '') + (ptm ? '<br>' + esc(ptm.name) : '') + '</p></div></div>' +
+        '<div class="pl-hd">' + (photo ? '<img class="pl-ph' + (def ? ' def' : '') + '" alt="" src="' + esc(photo) + '">' : '') + '<div><h1>' + esc(pname) + (nfl ? '<img class="nfl" alt="" src="' + esc(nfl) + '">' : '') + '</h1><p class="lede">' + ptag(P.pos) + (P.posRank ? ' #' + P.posRank + ' in points per game' : '') + (ptm ? '<br>' + esc(ptm.name) : '') + '</p></div></div>' +
         '<div class="ti-grid"><div class="ti-a">' + sh('insights', 'At a Glance') +
         '<div class="ti-tiles six">' + tiles.map(x => '<div class="tile ti-tile" style="--c:' + x[4] + '">' + chip(x[0], x[4]) + '<b>' + x[2] + x[3] + '</b><small>' + esc(x[1]) + '</small></div>').join('') + '</div>' +
         sh('meter', 'Steady or Streaky') + '<div class="card ins-cv"><div class="cv-track"><i style="left:' + cv + '%"></i></div><div class="cv-l"><span>Steady</span><span>Streaky</span></div><p>Scores swing about ' + P.cv + '% from week to week.</p></div>' +
@@ -407,8 +409,8 @@ const IC = {
           return card({ id: 'highs', icon: 'star', color: HUE.teal, title: 'Weekly High Points', note: 'Weeks with the league’s top score', rows: s.map(x => row({ link: toTeam(x.t), pic: logo(x.t), name: x.t.name, sub: rec(x.t), val: String(x.c), vsub: x.c === 1 ? 'week' : 'weeks' })) }); },
         trend: (n) => { const rs = (H.trend ? H.trend() : []).slice(0, n || 5);
           return card({ id: 'trend', icon: 'flame', color: HUE.coral, title: 'Trending', all: link(H.pages.trend), none: 'Nothing trending right now', rows: rs.map((x, i) => {
-            const open = !x.def && x.id && (!H.hasPlayer || H.hasPlayer(x.id)), pic = x.def ? H.nfl(x.team) : x.id ? H.photo(x.id) : '';
-            return row({ link: !x.def && x.id && H.card ? H.card(x) : open ? link('#pi/' + encodeURIComponent(x.id)) : '', rank: i + 1, pic: pic ? '<img class="dk-ph' + (x.def ? ' def' : '') + '" alt="" src="' + esc(pic) + '">' : '<span class="dk-ph"></span>',
+            const open = x.id && (!H.hasPlayer || H.hasPlayer(x.id)), pic = x.def ? H.nfl(x.team) : x.id ? H.photo(x.id) : '';
+            return row({ link: x.id && H.card ? H.card(x) : open ? link('#pi/' + encodeURIComponent(x.id)) : '', rank: i + 1, pic: pic ? '<img class="dk-ph' + (x.def ? ' def' : '') + '" alt="" src="' + esc(pic) + '">' : '<span class="dk-ph"></span>',
               name: x.def ? x.name.replace(/^.* /, '') + ' ' + (H.dst || 'D/ST') : x.name, sub: ptag(x.def ? H.dst || 'D/ST' : x.pos || '') + ' ' + esc(x.team || 'FA'), val: kfmt(x.count), vsub: 'adds' }); }) }); }
       };
     };

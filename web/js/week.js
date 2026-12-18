@@ -55,6 +55,14 @@
   const liveOf = (p) => { const g = APP.nflGame(p.tm); if (g && g !== 'BYE' ? g.s === 'post' : p.started && Number(p.r) === 0) return U.num(p.a); return (g && g !== 'BYE' ? g.s === 'in' : p.started && Number(p.r) > 0) ? V.player(p) : U.num(p.p); };
   APP.trendOf = (sc) => (sc && sc.starters || []).filter(p => p && p.id).reduce((t, p) => t + liveOf(p) - U.num(p.p), 0);
   APP.trend = (sc) => { const d = APP.trendOf(sc); return d >= 10 ? '<span class="trend up" title="' + APP.projPts(d) + ' above the starters’ projections">▲</span>' : d <= -10 ? '<span class="trend down" title="' + APP.projPts(-d) + ' below the starters’ projections">▼</span>' : ''; };
+  // A player's own arrow, like the team's: their projection now (their score, once their game is over) 3 or more points
+  // above (or below) what they were projected for the week. In a matchup it sits on the outer side of the number (the
+  // team on the left has it on the left, the team on the right on the right); in a column of numbers, before them.
+  APP.ptrend = (p, before) => {
+    if (!p || !p.id || !p.started) return '';
+    const d = liveOf(p) - U.num(p.p), cls = before ? ' pre' : '';
+    return d >= 3 ? '<span class="trend up' + cls + '" title="' + APP.projPts(d) + ' above the projection">▲</span>' : d <= -3 ? '<span class="trend down' + cls + '" title="' + APP.projPts(-d) + ' below the projection">▼</span>' : '';
+  };
   const noteFor = (sc, r) => r === 'win' ? 'Win' : r === 'lose' ? 'Loss' : r === 'tie' ? 'Tie' : isDone(sc) ? 'Final' : 'Proj. ' + APP.projPts(sc.proj, sc.actual);
   const noteHtml = (sc, r) => esc(noteFor(sc, r)) + (/^(win|lose|tie)$/.test(r) || isDone(sc) ? '' : APP.trend(sc));
   const gameLabel = (g) => g.kind && g.kind !== 'regular' ? (g.kind === 'final' ? APP.champName() : g.kind === 'bracket' && g.round ? g.round : KIND[g.kind] || g.round || '') : '';
@@ -329,7 +337,7 @@
     return {
       who: '<div class="pl ' + cls + '" data-pc="' + i + '" role="button" tabindex="0" aria-label="' + esc(p.n) + ': player details"><div class="pn"><span class="pnn">' + esc(APP.short(p.n, p.pos)) + '</span>' + APP.nflLogo(p.tm) + APP.injTag(p.inj) + '</div>' +
         '<div class="pg' + (g && g.s === 'in' ? ' on' : '') + '">' + (line || NBSP) + '</div><div class="ps">' + (stats || '–') + '</div></div>',
-      pts: '<div class="pp ' + cls + '" data-pc="' + i + '">' + (p.started ? '<b>' + APP.pts(p.a) + '</b>' : '<b class="dash">–</b>') + '<small>' + APP.projPts(projOf(p, g), p.started ? p.a : null) + '</small></div>'
+      pts: '<div class="pp ' + cls + '" data-pc="' + i + '">' + (p.started ? '<b>' + APP.pts(p.a) + '</b>' : '<b class="dash">–</b>') + '<small>' + (sideCls === 'L' ? APP.ptrend(p, true) : '') + APP.projPts(projOf(p, g), p.started ? p.a : null) + (sideCls === 'R' ? APP.ptrend(p) : '') + '</small></div>'
     };
   };
   const rows = (listA, listB, ta, tb) => {
@@ -412,7 +420,7 @@
     const team = p.team ? APP.team(p.team).name + (p.bench ? ', Bench' : '') : onW ? 'On waivers until ' + U.when(wUntil) : 'Free agent';
     // one row of small tiles: this week, the projection, the bye week, and the season so far (from ESPN)
     const sea = (APP.state.pseason || {})[p.id], bye = ((b.nfl || {}).byes || {})[p.tm];
-    const tiles = [['Week ' + wk, p.started ? APP.pts(p.a) : '–'], ['Projected', APP.projPts(projOf(p, g), p.started ? p.a : null)]];
+    const tiles = [['Week ' + wk, p.started ? APP.pts(p.a) : '–'], ['Projected', APP.projPts(projOf(p, g), p.started ? p.a : null) + APP.ptrend(p)]];
     if (bye) tiles.push(['Bye Week', esc(bye)]);
     tiles.push([esc(s.league.season) + ' Points', sea ? APP.pts(sea.sp) : '–'], ['Average', sea && sea.sa != null ? APP.projPts(sea.sa) : '–']);
     const game = g === 'BYE' ? 'Bye Week' : APP.gameLine(g), stats = p.started ? APP.statLine(p.pos, p.sa) : '', photo = APP.photoUrl(p, true);

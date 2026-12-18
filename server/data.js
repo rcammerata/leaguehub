@@ -237,4 +237,32 @@
     list.forEach(id => { if (!out[id]) out[id] = { none: 1, a: null, p: null }; });
     return out;
   };
+  // ---- The same for several weeks at once, in one request per 200 players: { week: { id: line } } (Insights' Trending
+  // players the league has never had, whose games this season it has no stats for)
+  D.lookupWeeks = (season, weeks, ids, keep) => {
+    const want = {}; (keep || []).forEach(k => { want[k] = true; });
+    const slim = (o) => { if (!o) return null; const out = {}; Object.keys(o).forEach(k => { if (!keep || want[k]) { const v = Number(o[k]); if (v) out[k] = U.round(v, 3); } }); return out; };
+    const out = {}, list = U.uniq((ids || []).map(Number).filter(Boolean)), wks = U.uniq((weeks || []).map(Number).filter(Boolean));
+    wks.forEach(w => { out[w] = {}; });
+    if (!wks.length) return out;
+    for (let i = 0; i < list.length; i += 200) {
+      const chunk = list.slice(i, i + 200);
+      let d;
+      try { d = filtered(FANTASY + season + '/players?view=kona_player_info&scoringPeriodId=' + Math.max.apply(null, wks), {
+        filterIds: { value: chunk }, filterStatsForSourceIds: { value: [0, 1] }, filterStatsForSplitTypeIds: { value: [1] }, filterStatsForScoringPeriodIds: { value: wks } }); }
+      catch (e) { if (/answered 404/.test(e.message)) break; throw e; }
+      (d || []).forEach(x => {
+        const by = {};
+        (x.stats || []).forEach(st => {
+          const w = Number(st.scoringPeriodId);
+          if (!(w in out) || (st.seasonId && Number(st.seasonId) !== Number(season))) return;
+          const r = by[w] = by[w] || {};
+          if (Number(st.statSourceId) === 0) r.a = st.stats; else if (Number(st.statSourceId) === 1) r.p = st.stats;
+        });
+        const base = { n: x.fullName, pos: LH.settings.POS_ESPN[x.defaultPositionId] || '', tm: D.PRO[x.proTeamId] || 'FA', inj: D.injTag(x.injuryStatus), j: x.jersey != null && x.jersey !== '' ? String(x.jersey) : '' };
+        wks.forEach(w => { const r = by[w] || {}; out[w][x.id] = Object.assign({}, base, { a: slim(r.a), p: slim(r.p) }); });
+      });
+    }
+    return out;
+  };
 })(typeof globalThis !== 'undefined' ? globalThis : this);

@@ -709,6 +709,8 @@ img.nfl{width:16px;height:16px;object-fit:contain;flex:none;vertical-align:-3px}
 .trend{font-size:.85em;margin-left:3px;line-height:1}
 .trend.up{color:var(--up)}
 .trend.down{color:var(--down)}
+/* (a player's arrow before the number: the left team's in a matchup, and in a column of numbers) */
+.trend.pre{margin-left:0;margin-right:3px}
 /* Tables */
 .tbl th,.tbl td{padding:9px 6px}
 .tbl th:first-child,.tbl td:first-child{padding-left:12px}

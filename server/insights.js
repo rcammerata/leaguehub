@@ -31,7 +31,9 @@
   // the games of a playoff week: the bracket's, and the "just for fun" ones for everyone else
   const weekGames = (w) => w < s.playoffs.startWeek ? (sd.schedule[w] || []).map(g => ({ a: g[0], b: g[1], kind: 'regular' })) : LH.season.weekGames(s, w, sd.schedule || {}, BR, STAND);
   const BYES = opts.byes || (BT.nfl && BT.nfl.byes) || {};
-  const rowsOf = {}; const rows = (w) => rowsOf[w] || (rowsOf[w] = ((ST.get('stats_' + w) || {}).rows) || {});
+  // (opts.extra: lines for players the league has never had, by week; the league's own saved stats come first)
+  const EXW = opts.extra || {};
+  const rowsOf = {}; const rows = (w) => rowsOf[w] || (rowsOf[w] = Object.assign({}, EXW[w] || {}, ((ST.get('stats_' + w) || {}).rows) || {}));
   const pts = (w, id) => { const r = rows(w)[id]; return r && r.a ? SC.points(r.a, s.scoring) : null; };
   const proj = (w, id) => { const r = rows(w)[id]; return r && r.p ? SC.points(r.p, s.scoring, true) : null; };
   const posOf = (id) => { for (let w = cur; w >= 1; w--) { const r = rows(w)[id]; if (r && r.pos) return r.pos; } return ''; };
@@ -299,6 +301,12 @@
     if (!ready()) return { ins: null };
     return { ins: kept('LH_INS_' + version(), 600, () => INS.compute({ boot: boot() })) };
   };
+  // Players the league has never had (Trending's free agents and defenses): their games this season, looked up from
+  // ESPN all at once when Trending is kept ({ season, fin, at, ids, weeks: { week: { id: line } } }), so they have
+  // pages too
+  const EXTRA = 'ins_extra';
+  const extras = () => { const x = LH.store.get(EXTRA), lg = LH.store.get('league') || {}; return x && x.season === ((lg.settings || {}).league || {}).season ? x : null; };
+  const inExtra = (pid) => { const x = extras(); return !!(x && x.ids.indexOf(pid) > -1); };
   // A player's page: worked out along with everyone else's at once. The 10-minute job keeps them all in the league's
   // spreadsheet (its hidden "_d_ins_players" tab) and works them out again once a week is finished, or when rosters
   // have changed (at most once an hour), so a page opens from saved text instead of being worked out while someone
@@ -306,7 +314,8 @@
   const playersKey = () => {
     const sd = LH.store.get('season') || {}, st = LH.store.get('state') || {}, r = JSON.stringify(st.rosters || {});
     let h = 5381; for (let i = 0; i < r.length; i++) h = ((h << 5) + h + r.charCodeAt(i)) | 0;
-    return Object.keys(sd.final || {}).filter(w => sd.final[w]).length + '_' + (h >>> 0).toString(36);
+    const ex = extras();
+    return Object.keys(sd.final || {}).filter(w => sd.final[w]).length + '_' + (h >>> 0).toString(36) + (ex && ex.at ? '_' + ex.at.toString(36) : '');
   };
   const PAGES = 'ins_players';
   const finCount = () => { const sd = LH.store.get('season') || {}; return Object.keys(sd.final || {}).filter(w => sd.final[w]).length; };
@@ -321,7 +330,7 @@
   const onRoster = (pid) => { const st = LH.store.get('state') || {}; return Object.keys(st.rosters || {}).some(t => (st.rosters[t] || []).some(e => Number(e.id) === pid)); };
   const pagePids = (extra) => {
     const st = LH.store.get('state') || {}, fin = (LH.store.get('season') || {}).final || {}, ids = {};
-    (extra || []).forEach(id => { ids[Number(id)] = 1; });
+    (extra || []).concat((extras() || {}).ids || []).forEach(id => { ids[Number(id)] = 1; });
     Object.keys(st.rosters || {}).forEach(t => (st.rosters[t] || []).forEach(e => { ids[Number(e.id)] = 1; }));
     Object.keys(fin).filter(w => fin[w]).forEach(w => Object.keys((LH.store.get('stats_' + w) || {}).rows || {}).forEach(id => { ids[Number(id)] = 1; }));
     return Object.keys(ids).map(Number).filter(Boolean);
@@ -329,15 +338,17 @@
   const workOut = (pids) => {
     const lg = LH.store.get('league') || {}, season = ((lg.settings || {}).league || {}).season;
     const lookup = (w, ids) => LH.data.lookup(season, w, ids, LH.league.keepStats(lg.settings));
-    const all = INS.compute({ boot: boot(), pids, playerOnly: true, lookup }).players, out = {};
+    const all = INS.compute({ boot: boot(), pids, playerOnly: true, lookup, extra: (extras() || {}).weeks }).players, out = {};
     Object.keys(all).forEach(p => { out[p] = page(all[p]); });
     return out;
   };
   // (the job: '' when the saved pages are up to date)
   INS.keepPlayers = (force) => {
     if (!ready()) return '';
-    const k = playersKey(), saved = LH.store.get(PAGES);
-    if (!force && saved && saved.p && (saved.key === k || (saved.fin === finCount() && Date.now() - saved.at < 3600000))) return '';
+    const k = playersKey(), saved = LH.store.get(PAGES), ex = extras();
+    // (roster changes wait up to an hour; a finished week, or a new Trending player without a page, doesn't wait)
+    const newTrend = !!(saved && saved.p && ex && ex.ids.some(id => !(id in saved.p)));
+    if (!force && saved && saved.p && (saved.key === k || (saved.fin === finCount() && Date.now() - saved.at < 3600000 && !newTrend))) return '';
     const p = workOut(pagePids());
     LH.store.put(PAGES, { key: k, fin: finCount(), at: Date.now(), p });
     cachePages(k, p);
@@ -349,9 +360,10 @@
     if (!ready()) return { player: null };
     const c = cache(), k = playersKey();
     if (c) { try { const hit = c.get(pageKey(k, pid)); if (hit) return { player: JSON.parse(hit) }; } catch (e) {} }
-    // the saved pages (someone added to a roster since they were saved is worked out now, with everyone else)
+    // the saved pages (someone added to a roster since they were saved, or a new Trending player, is worked out now,
+    // with everyone else)
     const saved = LH.store.get(PAGES);
-    if (saved && saved.p && (pid in saved.p || !onRoster(pid))) return { player: saved.p[pid] || null };
+    if (saved && saved.p && (pid in saved.p || (!onRoster(pid) && !inExtra(pid)))) return { player: saved.p[pid] || null };
     // nothing saved yet: everyone's worked out now, and kept in the cache
     const out = workOut(pagePids([pid]));
     cachePages(k, out);
@@ -387,11 +399,27 @@
   const TREND = 'ins_trend';
   INS.keepTrending = (force) => {
     if (!ready()) return '';
+    // (every 3 hours; right away when the Trending players the league never had haven't been looked up yet this season)
     const saved = LH.store.get(TREND);
-    if (!force && saved && Date.now() - saved.at < 3 * 3600000) return '';
+    if (!force && saved && Date.now() - saved.at < 3 * 3600000 && extras()) return '';
     const t = trendNow();
+    // (the Trending players the league has no games for: their season from ESPN, in one request; a player kept
+    // from before is looked up again only once another week is finished)
+    let looked = 0;
+    try {
+      const lg = LH.store.get('league') || {}, season = lg.settings.league.season, sd = LH.store.get('season') || {};
+      const fin = Object.keys(sd.final || {}).filter(w => sd.final[w]).map(Number).sort((a, b) => a - b);
+      const need = U.uniq(t.trend.filter(x => x.id && !x.has).map(x => Number(x.id)));
+      const old = extras(), prev = old && old.fin === fin.length ? old : null;
+      const have = prev ? prev.ids.filter(id => need.indexOf(id) > -1) : [], fresh = need.filter(id => have.indexOf(id) < 0);
+      const weeks = {}; fin.forEach(w => { weeks[w] = {}; have.forEach(id => { const r = (prev.weeks[w] || {})[id]; if (r) weeks[w][id] = r; }); });
+      if (fresh.length && fin.length) { const got = LH.data.lookupWeeks(season, fin, fresh, LH.league.keepStats(lg.settings)); fin.forEach(w => Object.assign(weeks[w], got[w] || {})); looked = fresh.length; }
+      const ids = have.concat(fresh);
+      if (!old || looked || ids.length !== old.ids.length || prev !== old) LH.store.put(EXTRA, { season, fin: fin.length, at: Date.now(), ids, weeks });
+      t.trend.forEach(x => { if (x.id && ids.indexOf(Number(x.id)) > -1 && fin.some(w => { const r = weeks[w][x.id]; return !!(r && (r.a || r.p)); })) x.has = true; });
+    } catch (e) { console.log('Trending players’ games failed: ' + (e.stack || e)); }
     LH.store.put(TREND, t);
-    return 'trending kept: ' + t.trend.length;
+    return 'trending kept: ' + t.trend.length + (looked ? ', games looked up for ' + looked : '');
   };
   INS.trending = () => {
     const saved = LH.store.get(TREND);

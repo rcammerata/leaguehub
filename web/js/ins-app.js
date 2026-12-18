@@ -69,13 +69,14 @@
     // hasn't seen yet, like a free agent, shows their name, position, and NFL team while the card looks up the rest.)
     card: (x) => {
       const id = Number(x.id), b = APP.state.boot || {};
-      if (id && !(b.players || {})[id]) { const xp = APP.state.extraPlayers = APP.state.extraPlayers || {}; xp[id] = Object.assign({ n: x.name, pos: x.pos, tm: x.team || 'FA', inj: TINJ[x.inj] || '' }, xp[id] || {}); }
+      // (a defense as ESPN names it, like "Commanders D/ST")
+      if (id && !(b.players || {})[id]) { const xp = APP.state.extraPlayers = APP.state.extraPlayers || {}; xp[id] = Object.assign({ n: x.def ? String(x.name || '').replace(/^.* /, '') + ' D/ST' : x.name, pos: x.def ? 'DST' : x.pos, tm: x.team || 'FA', inj: TINJ[x.inj] || '' }, xp[id] || {}); }
       return ' data-act="card" data-id="' + esc(x.id) + '" role="button" tabindex="0"';
     },
     // a team's roster: every player, by position, best first (points per game this season)
     roster: (k) => { const ppg = (data() || {}).ppg || {}, ORD = { QB: 0, RB: 1, WR: 2, TE: 3, K: 4 }, dst = (APP.settings().display || {}).dstLabel || 'D/ST';
       return (((APP.state.boot || {}).rosters || {})[k] || []).map(e => { const pl = APP.player(e.id), def = /D\/ST|DEF|DST/.test(pl.pos || '');
-        return { id: def ? null : e.id, def, name: String(pl.n || '').replace(/D\/ST/g, dst), pos: def ? dst : pl.pos, tm: pl.tm, inj: e.slot === 'IR' ? '' : pl.inj, ppg: ppg[e.id] != null ? ppg[e.id] : null, where: e.slot === 'IR' ? 'IR' : '' }; })
+        return { id: e.id, def, name: String(pl.n || '').replace(/D\/ST/g, dst), pos: def ? dst : pl.pos, tm: pl.tm, inj: e.slot === 'IR' ? '' : pl.inj, ppg: ppg[e.id] != null ? ppg[e.id] : null, where: e.slot === 'IR' ? 'IR' : '' }; })
         .sort((a, b) => (a.def ? 5 : a.pos in ORD ? ORD[a.pos] : 9) - (b.def ? 5 : b.pos in ORD ? ORD[b.pos] : 9) || (b.ppg || 0) - (a.ppg || 0)); },
     // (a player's page needs their games: anyone on a roster, or a Trending player the league has stats for)
     hasPlayer: (id) => { const ro = (APP.state.boot || {}).rosters || {}, k = String(id);

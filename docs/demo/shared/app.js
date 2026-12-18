@@ -1,6 +1,6 @@
-/* League Hub app, built 2026-12-18 01:05 */
+/* League Hub app, built 2026-12-18 02:57 */
 ;
-window.LH_CONFIG = {"api":"","product":{"id":"leaguehub","name":"League Hub","shortName":"League Hub","tabTitle":"","color":"#2f81f7","logo":{"type":"preset","value":"football","color":"#2f81f7"},"marks":{},"defaults":{"brand.color":"#2f81f7","brand.logo":{"type":"preset","value":"football","color":"#2f81f7"}},"appUrl":"","docsUrl":"https://github.com/rcammerata/leaguehub/blob/main/docs/setup.md","history":[],"publicTabs":null,"espnTrial":false,"txRule":null,"feedback":false,"iconUrl":"https://raw.githubusercontent.com/rcammerata/leaguehub/main/docs/images/icon-192.png","logoBase":"https://rcammerata.github.io/leaguehub/logos/","oneTime":[],"selfHost":true},"version":"2026-12-18 01:05","demo":true};
+window.LH_CONFIG = {"api":"","product":{"id":"leaguehub","name":"League Hub","shortName":"League Hub","tabTitle":"","color":"#2f81f7","logo":{"type":"preset","value":"football","color":"#2f81f7"},"marks":{},"defaults":{"brand.color":"#2f81f7","brand.logo":{"type":"preset","value":"football","color":"#2f81f7"}},"appUrl":"","docsUrl":"https://github.com/rcammerata/leaguehub/blob/main/docs/setup.md","history":[],"publicTabs":null,"espnTrial":false,"txRule":null,"feedback":false,"iconUrl":"https://raw.githubusercontent.com/rcammerata/leaguehub/main/docs/images/icon-192.png","logoBase":"https://rcammerata.github.io/leaguehub/logos/","oneTime":[],"selfHost":true},"version":"2026-12-18 02:57","demo":true};
 ;
 /*
  * League engine, part 1: shared helpers.
@@ -3091,6 +3091,14 @@ window.LH_CONFIG = {"api":"","product":{"id":"leaguehub","name":"League Hub","sh
   const liveOf = (p) => { const g = APP.nflGame(p.tm); if (g && g !== 'BYE' ? g.s === 'post' : p.started && Number(p.r) === 0) return U.num(p.a); return (g && g !== 'BYE' ? g.s === 'in' : p.started && Number(p.r) > 0) ? V.player(p) : U.num(p.p); };
   APP.trendOf = (sc) => (sc && sc.starters || []).filter(p => p && p.id).reduce((t, p) => t + liveOf(p) - U.num(p.p), 0);
   APP.trend = (sc) => { const d = APP.trendOf(sc); return d >= 10 ? '<span class="trend up" title="' + APP.projPts(d) + ' above the starters’ projections">▲</span>' : d <= -10 ? '<span class="trend down" title="' + APP.projPts(-d) + ' below the starters’ projections">▼</span>' : ''; };
+  // A player's own arrow, like the team's: their projection now (their score, once their game is over) 3 or more points
+  // above (or below) what they were projected for the week. In a matchup it sits on the outer side of the number (the
+  // team on the left has it on the left, the team on the right on the right); in a column of numbers, before them.
+  APP.ptrend = (p, before) => {
+    if (!p || !p.id || !p.started) return '';
+    const d = liveOf(p) - U.num(p.p), cls = before ? ' pre' : '';
+    return d >= 3 ? '<span class="trend up' + cls + '" title="' + APP.projPts(d) + ' above the projection">▲</span>' : d <= -3 ? '<span class="trend down' + cls + '" title="' + APP.projPts(-d) + ' below the projection">▼</span>' : '';
+  };
   const noteFor = (sc, r) => r === 'win' ? 'Win' : r === 'lose' ? 'Loss' : r === 'tie' ? 'Tie' : isDone(sc) ? 'Final' : 'Proj. ' + APP.projPts(sc.proj, sc.actual);
   const noteHtml = (sc, r) => esc(noteFor(sc, r)) + (/^(win|lose|tie)$/.test(r) || isDone(sc) ? '' : APP.trend(sc));
   const gameLabel = (g) => g.kind && g.kind !== 'regular' ? (g.kind === 'final' ? APP.champName() : g.kind === 'bracket' && g.round ? g.round : KIND[g.kind] || g.round || '') : '';
@@ -3365,7 +3373,7 @@ window.LH_CONFIG = {"api":"","product":{"id":"leaguehub","name":"League Hub","sh
     return {
       who: '<div class="pl ' + cls + '" data-pc="' + i + '" role="button" tabindex="0" aria-label="' + esc(p.n) + ': player details"><div class="pn"><span class="pnn">' + esc(APP.short(p.n, p.pos)) + '</span>' + APP.nflLogo(p.tm) + APP.injTag(p.inj) + '</div>' +
         '<div class="pg' + (g && g.s === 'in' ? ' on' : '') + '">' + (line || NBSP) + '</div><div class="ps">' + (stats || '–') + '</div></div>',
-      pts: '<div class="pp ' + cls + '" data-pc="' + i + '">' + (p.started ? '<b>' + APP.pts(p.a) + '</b>' : '<b class="dash">–</b>') + '<small>' + APP.projPts(projOf(p, g), p.started ? p.a : null) + '</small></div>'
+      pts: '<div class="pp ' + cls + '" data-pc="' + i + '">' + (p.started ? '<b>' + APP.pts(p.a) + '</b>' : '<b class="dash">–</b>') + '<small>' + (sideCls === 'L' ? APP.ptrend(p, true) : '') + APP.projPts(projOf(p, g), p.started ? p.a : null) + (sideCls === 'R' ? APP.ptrend(p) : '') + '</small></div>'
     };
   };
   const rows = (listA, listB, ta, tb) => {
@@ -3448,7 +3456,7 @@ window.LH_CONFIG = {"api":"","product":{"id":"leaguehub","name":"League Hub","sh
     const team = p.team ? APP.team(p.team).name + (p.bench ? ', Bench' : '') : onW ? 'On waivers until ' + U.when(wUntil) : 'Free agent';
     // one row of small tiles: this week, the projection, the bye week, and the season so far (from ESPN)
     const sea = (APP.state.pseason || {})[p.id], bye = ((b.nfl || {}).byes || {})[p.tm];
-    const tiles = [['Week ' + wk, p.started ? APP.pts(p.a) : '–'], ['Projected', APP.projPts(projOf(p, g), p.started ? p.a : null)]];
+    const tiles = [['Week ' + wk, p.started ? APP.pts(p.a) : '–'], ['Projected', APP.projPts(projOf(p, g), p.started ? p.a : null) + APP.ptrend(p)]];
     if (bye) tiles.push(['Bye Week', esc(bye)]);
     tiles.push([esc(s.league.season) + ' Points', sea ? APP.pts(sea.sp) : '–'], ['Average', sea && sea.sa != null ? APP.projPts(sea.sa) : '–']);
     const game = g === 'BYE' ? 'Bye Week' : APP.gameLine(g), stats = p.started ? APP.statLine(p.pos, p.sa) : '', photo = APP.photoUrl(p, true);
@@ -3604,7 +3612,7 @@ window.LH_CONFIG = {"api":"","product":{"id":"leaguehub","name":"League Hub","sh
       '<div class="rtap" data-act="' + (opts.pick ? 'sheetPick' : 'card') + '" data-id="' + p.id + '"' + (opts.pick ? ' data-slot="' + esc(k) + '"' : '') + ' role="button" tabindex="0" aria-label="' + esc(p.n) + (opts.pick ? ': move here' : ': player details') + '">' + APP.photo(p) +
       '<div class="who"><div class="tn"><span class="pnn">' + esc(APP.short(p.n, p.pos)) + '</span>' + APP.nflLogo(p.tm) + APP.injTag(p.inj) + '</div>' +
       '<div class="t2' + (g && g !== 'BYE' && g.s === 'in' ? ' on' : '') + '">' + (APP.gameLine(g) || '–') + '</div><div class="t3">' + (opts.why ? esc(opts.why) : stats || '–') + '</div></div>' +
-      '<div class="val"><b>' + (p.started ? APP.pts(p.a) : '–') + '</b><small>' + (planning() && !opts.other ? '&nbsp;' : APP.projPts(APP.projNum(p), p.started ? p.a : null)) + '</small></div></div></div>';
+      '<div class="val"><b>' + (p.started ? APP.pts(p.a) : '–') + '</b><small>' + (planning() && !opts.other ? '&nbsp;' : APP.ptrend(p, true) + APP.projPts(APP.projNum(p), p.started ? p.a : null)) + '</small></div></div></div>';
   };
   // (another team's page shows its players the same way, to look at only)
   APP.rosterRow = (p, slotKey) => row(p, slotKey, { ro: true, other: true });
@@ -6222,7 +6230,7 @@ const IC = {
           '<span class="aw-n"><b>' + esc(a.name) + '</b></span><span class="aw-v">' + (a.pre ? '<small>' + esc(a.pre) + '</small>' : '') + '<b>' + esc(a.big) + '</b>' + (a.unit ? '<small>' + esc(a.unit) + '</small>' : '') + '</span>' +
           (a.otherName ? '<span class="aw-o">over ' + esc(a.otherName) + '</span>' : a.sub ? '<span class="aw-o">' + esc(a.sub) + '</span>' : '') + '</button>'; }).join('') + '</div>';
     // (a Trending player opens their player card, which leads to their insights; without a card, straight to the insights)
-    const trendTap = (x) => !x.def && x.id ? (H.card ? H.card(x) : (!H.hasPlayer || H.hasPlayer(x.id) ? go('#pi/' + encodeURIComponent(x.id), FROM) : '')) : '';
+    const trendTap = (x) => x.id ? (H.card ? H.card(x) : (!H.hasPlayer || H.hasPlayer(x.id) ? go('#pi/' + encodeURIComponent(x.id), FROM) : '')) : '';
     // Trending: the most-added players in Sleeper leagues today; a free agent says FA, and a player on a team says whose
     // (on a phone, the team's name on its own line under the player's position)
     const trendPanel = () => {
@@ -6312,7 +6320,7 @@ const IC = {
         ['clover', 'Luck', sgn(t.luck), 'Wins vs. expected', HUE.violet, '#insights/luck/' + encodeURIComponent(k)]]);
       // the roster, last: every player by position, best first (points per game this season); each opens their insights
       const roster = (H.roster ? H.roster(k) : []).map(p => {
-        const open = p.id && !p.def && (!H.hasPlayer || H.hasPlayer(p.id)), pic = p.def ? H.nfl(p.tm) : p.id ? H.photo(p.id) : '';
+        const open = p.id && (!H.hasPlayer || H.hasPlayer(p.id)), pic = p.def ? H.nfl(p.tm) : p.id ? H.photo(p.id) : '';
         return (open ? '<button type="button" class="ins-row rs"' + go('#pi/' + encodeURIComponent(p.id), me) + '>' : '<div class="ins-row rs">') + '<span class="rs-pos">' + ptag(p.pos) + '</span>' +
           (pic ? '<img class="tr-ph' + (p.def ? ' def' : '') + '" alt="" src="' + esc(pic) + '">' : '<span class="tr-ph none"></span>') +
           '<span class="ins-tn"><b>' + esc(p.name) + (p.inj ? ' <i class="tr-inj">' + esc(({ Questionable: 'Q', Out: 'O', Doubtful: 'D', 'Injured Reserve': 'IR', Suspended: 'SUSP' })[p.inj] || String(p.inj).slice(0, 4)) + '</i>' : '') + '</b><small>' + esc(p.tm || 'FA') + (p.where ? ', ' + esc(p.where) : '') + '</small></span>' +
@@ -6375,9 +6383,11 @@ const IC = {
       const cv = Math.max(0, Math.min(100, P.cv / 80 * 100));
       // (the best free agent who can play this week; for a free agent, the best other one)
       const vs = APP ? (P.repl ? 'The best ' + (P.team ? '' : 'other ') + 'free agent ' + P.pos + ', ' + esc(P.repl) + ', scores ' + r1(P.replPpg) + ' a game.' : '') : 'The average starting ' + P.pos + ' in the league scores ' + r1(P.avgStarter) + ' a game.';
-      const photo = H.photo(P.id), nfl = P.tm ? H.nfl(P.tm) : '';
+      // (a defense: its NFL team's logo for the picture, and the league's own name for defenses)
+      const def = /DEF|DST|D\/ST/.test(P.pos || ''), photo = def ? (P.tm ? H.nfl(P.tm) : '') : H.photo(P.id), nfl = !def && P.tm ? H.nfl(P.tm) : '';
+      const pname = def ? String(P.name || '').replace(/\s*D\/ST$/, '') + ' ' + DST : P.name;
       return (H.playerBack ? H.playerBack(P) : H.back('#insights', 'Insights')) + '<div class="ins pl-ins">' +
-        '<div class="pl-hd">' + (photo ? '<img class="pl-ph" alt="" src="' + esc(photo) + '">' : '') + '<div><h1>' + esc(P.name) + (nfl ? '<img class="nfl" alt="" src="' + esc(nfl) + '">' : '') + '</h1><p class="lede">' + ptag(P.pos) + (P.posRank ? ' #' + P.posRank + ' in points per game' : '') + (ptm ? '<br>' + esc(ptm.name) : '') + '</p></div></div>' +
+        '<div class="pl-hd">' + (photo ? '<img class="pl-ph' + (def ? ' def' : '') + '" alt="" src="' + esc(photo) + '">' : '') + '<div><h1>' + esc(pname) + (nfl ? '<img class="nfl" alt="" src="' + esc(nfl) + '">' : '') + '</h1><p class="lede">' + ptag(P.pos) + (P.posRank ? ' #' + P.posRank + ' in points per game' : '') + (ptm ? '<br>' + esc(ptm.name) : '') + '</p></div></div>' +
         '<div class="ti-grid"><div class="ti-a">' + sh('insights', 'At a Glance') +
         '<div class="ti-tiles six">' + tiles.map(x => '<div class="tile ti-tile" style="--c:' + x[4] + '">' + chip(x[0], x[4]) + '<b>' + x[2] + x[3] + '</b><small>' + esc(x[1]) + '</small></div>').join('') + '</div>' +
         sh('meter', 'Steady or Streaky') + '<div class="card ins-cv"><div class="cv-track"><i style="left:' + cv + '%"></i></div><div class="cv-l"><span>Steady</span><span>Streaky</span></div><p>Scores swing about ' + P.cv + '% from week to week.</p></div>' +
@@ -6444,8 +6454,8 @@ const IC = {
           return card({ id: 'highs', icon: 'star', color: HUE.teal, title: 'Weekly High Points', note: 'Weeks with the league’s top score', rows: s.map(x => row({ link: toTeam(x.t), pic: logo(x.t), name: x.t.name, sub: rec(x.t), val: String(x.c), vsub: x.c === 1 ? 'week' : 'weeks' })) }); },
         trend: (n) => { const rs = (H.trend ? H.trend() : []).slice(0, n || 5);
           return card({ id: 'trend', icon: 'flame', color: HUE.coral, title: 'Trending', all: link(H.pages.trend), none: 'Nothing trending right now', rows: rs.map((x, i) => {
-            const open = !x.def && x.id && (!H.hasPlayer || H.hasPlayer(x.id)), pic = x.def ? H.nfl(x.team) : x.id ? H.photo(x.id) : '';
-            return row({ link: !x.def && x.id && H.card ? H.card(x) : open ? link('#pi/' + encodeURIComponent(x.id)) : '', rank: i + 1, pic: pic ? '<img class="dk-ph' + (x.def ? ' def' : '') + '" alt="" src="' + esc(pic) + '">' : '<span class="dk-ph"></span>',
+            const open = x.id && (!H.hasPlayer || H.hasPlayer(x.id)), pic = x.def ? H.nfl(x.team) : x.id ? H.photo(x.id) : '';
+            return row({ link: x.id && H.card ? H.card(x) : open ? link('#pi/' + encodeURIComponent(x.id)) : '', rank: i + 1, pic: pic ? '<img class="dk-ph' + (x.def ? ' def' : '') + '" alt="" src="' + esc(pic) + '">' : '<span class="dk-ph"></span>',
               name: x.def ? x.name.replace(/^.* /, '') + ' ' + (H.dst || 'D/ST') : x.name, sub: ptag(x.def ? H.dst || 'D/ST' : x.pos || '') + ' ' + esc(x.team || 'FA'), val: kfmt(x.count), vsub: 'adds' }); }) }); }
       };
     };
@@ -6537,13 +6547,14 @@ const IC = {
     // hasn't seen yet, like a free agent, shows their name, position, and NFL team while the card looks up the rest.)
     card: (x) => {
       const id = Number(x.id), b = APP.state.boot || {};
-      if (id && !(b.players || {})[id]) { const xp = APP.state.extraPlayers = APP.state.extraPlayers || {}; xp[id] = Object.assign({ n: x.name, pos: x.pos, tm: x.team || 'FA', inj: TINJ[x.inj] || '' }, xp[id] || {}); }
+      // (a defense as ESPN names it, like "Commanders D/ST")
+      if (id && !(b.players || {})[id]) { const xp = APP.state.extraPlayers = APP.state.extraPlayers || {}; xp[id] = Object.assign({ n: x.def ? String(x.name || '').replace(/^.* /, '') + ' D/ST' : x.name, pos: x.def ? 'DST' : x.pos, tm: x.team || 'FA', inj: TINJ[x.inj] || '' }, xp[id] || {}); }
       return ' data-act="card" data-id="' + esc(x.id) + '" role="button" tabindex="0"';
     },
     // a team's roster: every player, by position, best first (points per game this season)
     roster: (k) => { const ppg = (data() || {}).ppg || {}, ORD = { QB: 0, RB: 1, WR: 2, TE: 3, K: 4 }, dst = (APP.settings().display || {}).dstLabel || 'D/ST';
       return (((APP.state.boot || {}).rosters || {})[k] || []).map(e => { const pl = APP.player(e.id), def = /D\/ST|DEF|DST/.test(pl.pos || '');
-        return { id: def ? null : e.id, def, name: String(pl.n || '').replace(/D\/ST/g, dst), pos: def ? dst : pl.pos, tm: pl.tm, inj: e.slot === 'IR' ? '' : pl.inj, ppg: ppg[e.id] != null ? ppg[e.id] : null, where: e.slot === 'IR' ? 'IR' : '' }; })
+        return { id: e.id, def, name: String(pl.n || '').replace(/D\/ST/g, dst), pos: def ? dst : pl.pos, tm: pl.tm, inj: e.slot === 'IR' ? '' : pl.inj, ppg: ppg[e.id] != null ? ppg[e.id] : null, where: e.slot === 'IR' ? 'IR' : '' }; })
         .sort((a, b) => (a.def ? 5 : a.pos in ORD ? ORD[a.pos] : 9) - (b.def ? 5 : b.pos in ORD ? ORD[b.pos] : 9) || (b.ppg || 0) - (a.ppg || 0)); },
     // (a player's page needs their games: anyone on a roster, or a Trending player the league has stats for)
     hasPlayer: (id) => { const ro = (APP.state.boot || {}).rosters || {}, k = String(id);

@@ -73,8 +73,9 @@
     try { if (LH.backup) { const b = LH.backup.sync(); if (b) done.push(b); } } catch (e) { done.push('backup error: ' + e.message); console.log('Backup Mode sync failed: ' + (e.stack || e)); }
     try { if (!backup && ((league.settings.data.mirror && (LH.PRODUCT || {}).espnTrial) || league.settings.league.mode === 'espn')) { const m = LH.mirror.run(false, clk0); if (m) done.push('mirror: ' + m); } } catch (e) { done.push('mirror error: ' + e.message); console.log('Mirror failed: ' + (e.stack || e)); }
     // Insights: players' pages and Trending, kept in the spreadsheet so they open right away (when this run still has time)
-    try { if (LH.insights && Date.now() - started < 120000) { const p = LH.insights.keepPlayers(); if (p) done.push(p); } } catch (e) { done.push('player pages error: ' + e.message); console.log('Player pages failed: ' + (e.stack || e)); }
-    try { if (LH.insights && Date.now() - started < 150000) { const t = LH.insights.keepTrending(); if (t) done.push(t); } } catch (e) { done.push('trending error: ' + e.message); }
+    // (Trending first: its new players' games feed the players' pages)
+    try { if (LH.insights && Date.now() - started < 120000) { const t = LH.insights.keepTrending(); if (t) done.push(t); } } catch (e) { done.push('trending error: ' + e.message); }
+    try { if (LH.insights && Date.now() - started < 150000) { const p = LH.insights.keepPlayers(); if (p) done.push(p); } } catch (e) { done.push('player pages error: ' + e.message); console.log('Player pages failed: ' + (e.stack || e)); }
     const secs = Math.round((Date.now() - started) / 100) / 10;
     prop('last', JSON.stringify({ at: started, secs, done }));
     return done.join(', ') || 'nothing to do';

@@ -709,6 +709,8 @@ img.nfl{width:16px;height:16px;object-fit:contain;flex:none;vertical-align:-3px}
 .trend{font-size:.85em;margin-left:3px;line-height:1}
 .trend.up{color:var(--up)}
 .trend.down{color:var(--down)}
+/* (a player's arrow before the number: the left team's in a matchup, and in a column of numbers) */
+.trend.pre{margin-left:0;margin-right:3px}
 /* Tables */
 .tbl th,.tbl td{padding:9px 6px}
 .tbl th:first-child,.tbl td:first-child{padding-left:12px}
@@ -1453,6 +1455,8 @@ em.up{color:var(--up)}em.dn{color:var(--down)}
 .ti-facts .ti-tile b{font-size:22px}
 .ti-facts .tile:last-child:nth-child(odd){grid-column:1 / -1}
 .pl-ph{flex:none;width:100px;height:73px;object-fit:cover;background:transparent}
+/* (a defense's page: its NFL team's logo in place of a picture) */
+.pl-ph.def{width:73px;object-fit:contain;padding:4px}
 .pl-hd h1 .nfl{width:28px;height:28px;margin-left:8px;vertical-align:-2px}
 .ins-cv{padding:14px}
 .cv-track{position:relative;height:10px;border-radius:5px;background:linear-gradient(90deg,var(--up),var(--gold),var(--down))}

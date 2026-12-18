@@ -155,8 +155,12 @@ const check = async (label, fn) => { try { await fn(); console.log('ok  ' + labe
     assert.strictEqual(LH.insights.keepPlayers(), '', 'saved pages up to date: nothing to do');
     const kept = LH.store.get('ins_players'); assert.ok(kept && kept.p[pid] && kept.p[pid].id === pid, 'the player’s page is saved');
     assert.strictEqual(call('player', { t: T, id: 1 }).player, null, 'someone the league has no stats for: no page, right away');
-    assert.match(LH.insights.keepTrending(true), /^trending kept: \d+$/);
+    assert.match(LH.insights.keepTrending(true), /^trending kept: \d+/);
     const tr = call('trending', { t: T }).trend;
+    // (a Trending player the league has never had: their games are looked up, so they get a page too)
+    const ex = LH.store.get('ins_extra'), fa = tr.filter(x => x.id && x.has && ex && ex.ids.indexOf(Number(x.id)) > -1)[0];
+    assert.ok(ex && ex.ids.length, 'Trending players the league never had are looked up');
+    if (fa) { const FP = call('player', { t: T, id: fa.id }).player; assert.ok(FP && FP.weekly.length && FP.name, 'a page for ' + fa.name); }
     assert.ok(tr.length && tr.every(x => x.name && x.pos && typeof x.count === 'number'), 'Trending, from Sleeper');
     assert.ok(tr.some(x => x.id), 'Trending players matched to the league’s players');
     await visit(page, '#more', 'ins-more');
