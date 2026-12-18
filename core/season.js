@@ -122,6 +122,27 @@
     return order.slice(0, s.playoffs.teams).map((r, i) => ({ team: r.id, seed: i + 1 }));
   };
 
+  // ---- The seed each team shows. With playoffs by division every division has its own 1 seed (its winner), 2 seed, and
+  // so on, like the NFL's two conferences; otherwise the seed is the bracket's. shownSeeds: the seeded teams' (the same
+  // numbers the bracket shows); seedOrder: every team's, playoff spot or not, as if the season ended today.
+  SE.shownSeeds = (s, seeds) => {
+    const out = {}, n = {}, dp = S.divPlayoffs(s);
+    seeds.slice().sort((a, b) => a.seed - b.seed).forEach(x => { if (dp) { const d = x.division || ''; n[d] = (n[d] || 0) + 1; out[x.team] = n[d]; } else out[x.team] = x.seed; });
+    return out;
+  };
+  SE.seedOrder = (s, standings) => {
+    const out = {}, n = {};
+    if (S.divPlayoffs(s)) { standings.forEach(r => { const d = r.division || ''; n[d] = (n[d] || 0) + 1; out[r.id] = n[d]; }); return out; }
+    let order = standings.slice();
+    if (s.playoffs.divisionWinners) {
+      const winners = [], seen = {};
+      order.forEach(r => { if (r.division && !seen[r.division]) { seen[r.division] = 1; winners.push(r); } });
+      order = winners.concat(order.filter(r => winners.indexOf(r) < 0));
+    }
+    order.forEach((r, i) => { out[r.id] = i + 1; });
+    return out;
+  };
+
   // The usual bracket order so the top two seeds can only meet in the final: 8 → [1,8,4,5,2,7,3,6]
   const order = (n) => { let o = [1]; while (o.length < n) { const m = o.length * 2; o = [].concat.apply([], o.map(x => [x, m + 1 - x])); } return o; };
 
@@ -156,7 +177,9 @@
       const side = (x) => x === TBD ? { team: '', seed: null, tbd: true } : x ? { team: x.team, seed: x.seed } : null;
       for (let i = 0; i < alive.length; i += 2) {
         const a = alive[i], b = alive[i + 1];
-        if (!a && !b) { next.push(null); continue; }   // (an empty part of the bracket)
+        // (an empty part of the bracket, like the missing fourth of three divisions: an empty bye, so every game keeps its
+        // place and each round has half the games of the one before)
+        if (!a && !b) { next.push(null); games.push({ kind: final ? 'final' : 'bracket', a: null, b: null, weeks, winner: '', bye: true }); continue; }
         const g = { kind: final ? 'final' : 'bracket', a: side(a), b: side(b), weeks, winner: '' };
         if (a === TBD || b === TBD) { next.push(TBD); games.push(g); continue; }
         if (!a || !b) { g.winner = a ? 'a' : 'b'; g.bye = true; next.push(a || b); games.push(g); continue; }

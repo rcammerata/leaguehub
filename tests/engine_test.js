@@ -439,11 +439,12 @@ check('playoffs by division: each division has its own bracket, and the division
   const fin = b.rounds[2].games.filter(g => g.kind === 'final')[0];
   assert.notStrictEqual(div[fin.a.team].division, div[fin.b.team].division);
   assert.strictEqual(b.champion, 't1');
-  // three divisions of 2: three division finals, then the champions (one of them with a bye)
+  // three divisions of 2: three division finals (and an empty spot where a fourth division would be, so every game keeps
+  // its place in the bracket), then the champions (one of them with a bye)
   const three = S.apply(s, { 'playoffs.teams': 6, 'playoffs.byDivision': true }); three.playoffs.divCount = 3;
   const t3 = teams.slice(0, 6).map((t, i) => ({ id: t.id, division: ['X', 'Y', 'Z'][i % 3] }));
   const b3 = LH.season.bracket(three, LH.season.seeds(three, t3), (team, weeks) => pts(team) * weeks.length, () => true);
-  assert.strictEqual(b3.rounds.length, S.playoffWeeks(three).length); assert.strictEqual(b3.rounds[0].games.length, 3);
+  assert.strictEqual(b3.rounds.length, S.playoffWeeks(three).length); assert.strictEqual(b3.rounds[0].games.filter(g => !g.bye).length, 3); assert.strictEqual(b3.rounds[0].games.length, 4);
   assert.ok(b3.champion);
 });
 

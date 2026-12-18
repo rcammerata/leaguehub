@@ -22,9 +22,11 @@
   // The playoff round a week is in ("Quarterfinals", "Semifinals"; the last one is the league's own name for its title
   // game, like "Super Bowl"), or '' for a regular season week
   APP.champName = () => APP.settings().league.champLabel || 'Championship';
+  // (a round of two weeks says which one: "Semifinals, Week 2 of 2")
+  APP.roundOf = (w) => { const b = APP.state.realBoot || APP.state.boot, br = b && b.bracket; return (br && br.rounds.filter(x => x.weeks.indexOf(Number(w)) > -1)[0]) || null; };
   APP.roundName = (w) => {
-    const b = APP.state.realBoot || APP.state.boot, br = b && b.bracket, r = br && br.rounds.filter(x => x.weeks.indexOf(Number(w)) > -1)[0];
-    return r ? (r.name === 'Championship' ? APP.champName() : r.name) : '';
+    const r = APP.roundOf(w), n = r ? r.weeks.length : 0;
+    return r ? (r.name === 'Championship' ? APP.champName() : r.name) + (n > 1 ? ', Week ' + (r.weeks.indexOf(Number(w)) + 1) + ' of ' + n : '') : '';
   };
   // "Matchups" with its note, and in the playoffs a Playoff Bracket button at the right, as tall as both lines
   APP.matchupsHead = (playoff, from) => {
@@ -57,6 +59,18 @@
   const noteHtml = (sc, r) => esc(noteFor(sc, r)) + (/^(win|lose|tie)$/.test(r) || isDone(sc) ? '' : APP.trend(sc));
   const gameLabel = (g) => g.kind && g.kind !== 'regular' ? (g.kind === 'final' ? APP.champName() : g.kind === 'bracket' && g.round ? g.round : KIND[g.kind] || g.round || '') : '';
   const colorOf = (g) => COLORS[Math.max(0, ordered().indexOf(g)) % COLORS.length];
+  // A playoff round of two weeks (the scores add up): from its second week a game shows the round's total (the week
+  // before added in), and its result and win probability go by it; in its first week nothing is decided yet (a
+  // finished week just says Final). twoWeek gives null for any other game.
+  const twoWeek = (g, wk) => {
+    const rd = g.kind && g.kind !== 'regular' && g.kind !== 'consolation' ? APP.roundOf(wk) : null;
+    if (!rd || rd.weeks.length < 2) return null;
+    const b = APP.state.boot, i = rd.weeks.indexOf(Number(wk)), prior = (id) => rd.weeks.slice(0, i).reduce((a, w) => a + U.num(((b.results || {})[w] || {})[id]), 0);
+    return { weeks: rd.weeks, first: i === 0, last: i === rd.weeks.length - 1, total: (sc, id) => Object.assign({}, sc, { actual: U.num(sc.actual) + prior(id), proj: U.num(sc.proj) + prior(id), week: U.num(sc.actual) }) };
+  };
+  const notYet = (A, B) => [A.proj > B.proj ? 'fav' : '', B.proj > A.proj ? 'fav' : '', false];
+  // ("Semifinals, Week 1 of 2", then "Semifinals, Weeks 14 and 15 Combined")
+  const twoLabel = (k, tw) => tw.first ? k + ', Week 1 of ' + tw.weeks.length : k + ', Weeks ' + tw.weeks.join(' and ') + ' Combined';
 
   // ---- This Week
   // One team's line in a matchup: its logo, its name over the manager, and its score over its projection (or the result)
@@ -66,7 +80,8 @@
       '<div class="pts"><div class="score">' + APP.pts(sc.actual) + '</div><div class="note">' + noteHtml(sc, res) + '</div></div></div>';
   };
   const matchCard = (g) => {
-    const A = score(g.a), B = score(g.b), r = results(A, B), k = gameLabel(g);
+    const tw = twoWeek(g, APP.state.boot.week.shown), A0 = score(g.a), B0 = score(g.b), k0 = gameLabel(g), k = tw && k0 ? twoLabel(k0, tw) : k0;
+    const A = tw && !tw.first ? tw.total(A0, g.a) : A0, B = tw && !tw.first ? tw.total(B0, g.b) : B0, r = tw && !tw.last ? notYet(A, B) : results(A, B);
     return '<a class="card match" href="' + mHref(g.a, g.b) + '" style="--mc:' + colorOf(g) + '" aria-label="Matchup details for ' + esc(APP.team(g.a).name + ' vs ' + APP.team(g.b).name) + '">' +
       (k ? '<div class="mk">' + esc(k) + '</div>' : '') + sideRow(g.a, A, r[0]) + '<div class="vs"></div>' + sideRow(g.b, B, r[1]) + '</a>';
   };
@@ -89,20 +104,32 @@
     ['.race-list', '.who .tn'], ['.klist', '.who .tn'], ['.klist', '.who .mg'], ['.people', '.tw .tn'], ['.people', '.tw .mg'], ['.status-list', '.tn'], ['.weeks', '.wk .v'], ['.bracket', '.bteam .bnm'], ['.seasons', '.season-cols li .t'],
     ['.list:not(.says)', '.item .tn'], ['.list:not(.says)', '.item .t2'], ['.cmg-list', '.tn']];
   // Selectors on one line: when they don't fit, their buttons get less padding, then narrower letters, then smaller
-  // ones (all of them together); only if that isn't enough do they go onto a second line
+  // ones (all of them together); only if that isn't enough do they go onto a second line. Switches that fill the line
+  // (Standings | Points and the divisions) never go onto a second line: every button the same width while a little
+  // squeezing does it, then each button as wide as its words plus an even share of what's left, squeezed as needed.
   const fitSegs = (root) => root.querySelectorAll('.segs').forEach(row => {
-    const btns = [].slice.call(row.querySelectorAll('button')), fits = () => row.scrollWidth <= row.clientWidth + 1;
+    // (fits: nothing runs past the row's right edge, the invisible copy on Total Points included)
+    const btns = [].slice.call(row.querySelectorAll('button')), fits = () => { const r = row.getBoundingClientRect(), edge = r.right - (parseFloat(getComputedStyle(row).paddingRight) || 0) + 1;
+      return row.scrollWidth <= row.clientWidth + 1 && [].every.call(row.children, k => k.getBoundingClientRect().right <= edge); };
     const clear = () => btns.forEach(b => { b.style.padding = b.style.fontStretch = b.style.fontSize = ''; });
-    row.classList.remove('wrap'); clear();
-    if (fits()) return;
-    let pad = 14, stretch = 100, size = 14;
+    const fill = row.classList.contains('fill');
+    row.classList.remove('wrap', 'loose'); clear();
+    if (fits() || !btns.length) return;
+    const cs = getComputedStyle(btns[0]);
+    let pad = parseFloat(cs.paddingLeft) || 14, stretch = parseFloat(cs.fontStretch) || 100, size = parseFloat(cs.fontSize) || 14;
     const set = () => btns.forEach(b => { b.style.padding = '7px ' + pad + 'px'; b.style.fontStretch = stretch + '%'; b.style.fontSize = size + 'px'; });
+    if (fill) {
+      while (!fits() && pad > 8) { pad -= 1; set(); }
+      while (!fits() && stretch > 88) { stretch -= 3; set(); }
+      if (fits()) return;
+      row.classList.add('loose');
+    }
     while (!fits() && pad > 7) { pad -= 1; set(); }
     while (!fits() && stretch > 76) { stretch -= 3; set(); }
     while (!fits() && pad > 5) { pad -= 1; set(); }
     while (!fits() && size > 13) { size -= 0.5; set(); }
     while (!fits() && stretch > 64) { stretch -= 2; set(); }
-    if (!fits()) { clear(); row.classList.add('wrap'); }
+    if (!fits() && !fill) { clear(); row.classList.add('wrap'); }
   });
   // after every page draw
   APP.fitAll = () => {
@@ -330,14 +357,15 @@
     const b = APP.state.boot, games = b.games || [];
     let g = games.filter(x => (x.a === aId && (!bId || x.b === bId)) || (x.b === aId && (!bId || x.a === bId)))[0];
     if (!g) { if (!bId) return APP.views.teamview(aId); g = { a: aId, b: bId, kind: 'regular' }; }
-    const A = score(g.a), B = score(g.b), r = results(A, B), wk = b.week.shown;
+    const wk = b.week.shown, tw = twoWeek(g, wk), A0 = score(g.a), B0 = score(g.b);
+    const A = tw && !tw.first ? tw.total(A0, g.a) : A0, B = tw && !tw.first ? tw.total(B0, g.b) : B0, r = tw && !tw.last ? notYet(A, B) : results(A, B);
     APP.state.title = APP.team(g.a).name + ' vs ' + APP.team(g.b).name;
     APP.PCARDS = [];
     const head = (id, sc, res, cls) => '<div class="mh-side ' + cls + ' ' + res + '"><div class="mh-top">' + APP.logo(id) + '<div class="mh-score">' + APP.pts(sc.actual) + '</div></div>' +
-      '<div class="tn">' + esc(APP.team(id).name) + '</div><div class="mg">' + (esc([APP.team(id).manager, record(id)].filter(Boolean).join(' ')) || NBSP) + '</div><div class="note">' + noteHtml(sc, res) + '</div>' + (sc.manual ? '<div class="mg">Score entered by the commissioner</div>' : '') + '</div>';
+      '<div class="tn">' + esc(APP.team(id).name) + '</div><div class="mg">' + (esc([APP.team(id).manager, record(id)].filter(Boolean).join(' ')) || NBSP) + '</div><div class="note">' + noteHtml(sc, res) + '</div>' + (tw && !tw.first ? '<div class="mg">Week ' + esc(wk) + ': ' + APP.pts(sc.week) + '</div>' : '') + (sc.manual ? '<div class="mg">Score entered by the commissioner</div>' : '') + '</div>';
     const past = APP.state.pastWk;
     let html = (past ? APP.back('#week/' + past, 'Week ' + past) : APP.back('#home', (APP.homeTab() || [])[0] || 'This Week')) + '<div class="card mh" style="--mc:' + colorOf(g) + '">' +
-      (past ? '<div class="mh-k">' + esc((gameLabel(g) ? gameLabel(g) + ', ' : '') + 'Week ' + wk + ', Final') + '</div>' : gameLabel(g) ? '<div class="mh-k">' + esc(gameLabel(g)) + ' (Week ' + wk + ')</div>' : '') + '<div class="mh-grid">' + head(g.a, A, r[0], 'L') + head(g.b, B, r[1], 'R') + '</div>';
+      (past ? '<div class="mh-k">' + esc((gameLabel(g) ? gameLabel(g) + ', ' : '') + 'Week ' + wk + ', Final') + '</div>' : gameLabel(g) ? '<div class="mh-k">' + esc(tw ? twoLabel(gameLabel(g), tw) : gameLabel(g) + ' (Week ' + wk + ')') + '</div>' : '') + '<div class="mh-grid">' + head(g.a, A, r[0], 'L') + head(g.b, B, r[1], 'R') + '</div>';
     if (APP.settings().display.winProb && (A.starters.length || B.starters.length)) {
       const wpA = APP.winProb(A, B), pa = V.shownPct(wpA, r[2]), my = APP.state.token ? APP.myTeam() : '';
       // (before it's over, a long shot reads under 1% and the favorite over 99%, never 0% or 100%)
@@ -345,7 +373,7 @@
       // your own matchup: your side green when you're favored, red when you're not (the other side plain)
       const side = (mine, pct) => mine ? (pct > 50 ? ' class="me-up"' : pct < 50 ? ' class="me-down"' : '') : my === g.a || my === g.b ? '' : pct > 50 ? ' class="fav"' : '';
       const fa = side(my === g.a, pa), fb = side(my === g.b, 100 - pa);
-      html += '<div class="wpl">Win Probability</div><div class="wp"><b' + fa + '>' + esc(la) + '%</b><div class="wpbar" role="img" aria-label="Win probability ' + esc(la) + ' to ' + esc(lb) + ' percent"><i' + fa + ' style="width:' + pa + '%"></i><i' + fb + ' style="width:' + (100 - pa) + '%"></i></div><b' + fb + '>' + esc(lb) + '%</b></div>';
+      html += '<div class="wpl">Win Probability' + (tw && !tw.last ? ' (This Week)' : '') + '</div><div class="wp"><b' + fa + '>' + esc(la) + '%</b><div class="wpbar" role="img" aria-label="Win probability ' + esc(la) + ' to ' + esc(lb) + ' percent"><i' + fa + ' style="width:' + pa + '%"></i><i' + fb + ' style="width:' + (100 - pa) + '%"></i></div><b' + fb + '>' + esc(lb) + '%</b></div>';
     }
     html += '</div>';
     const ta = APP.team(g.a).name, tb = APP.team(g.b).name;
@@ -466,22 +494,22 @@
   });
   APP.actions.card = (el) => APP.openCard(el.getAttribute('data-id'), el);
 
-  // ---- Another team: its lineup this week
+  // ---- Another team's page: like My Team (each player's spot in its position's color, the picture, the name with the NFL
+  // logo, the game, the stats, and the points over the projection; tap a player for their card), to look at only
   APP.views.teamview = (id) => {
     const b = APP.state.boot, sc = score(id), t = APP.team(id);
     APP.state.title = t.name;
-    const row = (p) => {
-      if (!p || !p.id) return '<div class="item"><span class="slot">' + esc(APP.slot(p && p.slot)) + '</span><div><div class="tn faint" style="font-weight:500">Empty</div><div class="t2">' + NBSP + '</div><div class="t3">' + NBSP + '</div></div><div></div></div>';
-      const g = gameOf(p);
-      return '<div class="item tap" data-act="card" data-id="' + p.id + '"><span class="slot">' + esc(APP.slot(p.slot)) + '</span><div><div class="tn">' + esc(p.n) + APP.injTag(p.inj) + '</div>' +
-        '<div class="t2">' + esc([APP.pos(p.pos), p.tm].filter(Boolean).join(', ')) + (g ? ' ' + APP.gameLine(g) : '') + '</div><div class="t3">' + ((p.started ? APP.statLine(p.pos, p.sa) : '') || '–') + '</div></div>' +
-        '<div class="val"><b>' + (p.started ? APP.pts(p.a) : '–') + '</b><small>' + APP.projLine(p) + '</small></div></div>';
-    };
-    const r = (b.standings || []).filter(x => x.id === id)[0];
-    return APP.back('#standings', 'Standings') + APP.head(APP.logo(id, 'md'), t.name, APP.joinLine([t.manager, r ? record(id) + ', ' + APP.ordinal(r.rank) : ''])) +
-      (b.week.shown ? '<div class="tiles"><div class="tile"><b>' + APP.pts(sc.actual) + '</b><small>Week ' + b.week.shown + ' Points</small></div><div class="tile"><b>' + APP.projPts(sc.proj, sc.actual) + '</b><small>Proj.' + APP.trend(sc) + '</small></div></div>' : '') +
-      APP.section('Starters') + '<div class="card list">' + (sc.starters.map(row).join('') || '<div class="item two"><div class="faint">No lineup yet.</div><div></div></div>') + '</div>' +
-      (sc.bench.length ? APP.section('Bench') + '<div class="card list">' + sc.bench.map(row).join('') + '</div>' : '') +
-      (APP.myTeam() && APP.myTeam() !== id && !APP.onEspn() ? '<div class="btns"><button class="btn" data-go="#trades/new/' + esc(id) + '">Propose a Trade</button><button class="btn" data-go="#messages/dm/' + esc(id) + '">Send a Message</button></div>' : APP.myTeam() && APP.myTeam() !== id ? '<div class="btns"><button class="btn" data-go="#messages/dm/' + esc(id) + '">Send a Message</button></div>' : '');
+    const row = (p, k) => APP.rosterRow(p && p.id ? Object.assign({}, APP.player(p.id), p) : null, k);
+    const sec = (h) => APP.section(h).replace('<div class="sh">', '<div class="sh tsh">');
+    const none = (x) => '<div class="item two"><div class="faint">' + x + '</div><div></div></div>';
+    const r = (b.standings || []).filter(x => x.id === id)[0], info = APP.joinLine([t.manager, r ? record(id) + ', ' + APP.ordinal(r.rank) : '']);
+    const head = '<div class="th th2">' + APP.logo(id, 'md') + '<div class="thn"><h1>' + esc(t.name) + '</h1>' + (info ? '<p class="lede">' + esc(info) + '</p>' : '') + '</div>' +
+      (b.week.shown ? '<div class="ths"><b>' + APP.pts(sc.actual) + '</b><small>' + (sc.final ? 'Final' : 'Proj. ' + APP.projPts(sc.proj, sc.actual) + APP.trend(sc)) + '</small></div>' : '') + '</div>';
+    const bench = sc.bench.filter(p => p.slot !== 'IR'), ir = sc.bench.filter(p => p.slot === 'IR');
+    return APP.back('#standings', 'Standings') + head +
+      sec('Starters') + '<div class="card list rlist">' + (sc.starters.map(p => row(p, p.slot)).join('') || none('No lineup yet.')) + '</div>' +
+      (bench.length ? sec('Bench') + '<div class="card list rlist">' + bench.map(p => row(p, 'BN')).join('') + '</div>' : '') +
+      (ir.length ? sec('IR') + '<div class="card list rlist">' + ir.map(p => row(p, 'IR')).join('') + '</div>' : '') +
+      (APP.myTeam() && APP.myTeam() !== id && !APP.onEspn() ? '<div class="btns" style="margin-top:12px"><button class="btn" data-go="#trades/new/' + esc(id) + '">Propose a Trade</button><button class="btn" data-go="#messages/dm/' + esc(id) + '">Send a Message</button></div>' : APP.myTeam() && APP.myTeam() !== id ? '<div class="btns" style="margin-top:12px"><button class="btn" data-go="#messages/dm/' + esc(id) + '">Send a Message</button></div>' : '');
   };
 })();

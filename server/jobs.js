@@ -2,7 +2,8 @@
  * Server, part 7: the job Google runs every 10 minutes. It's kept light (Google allows a free account 90 minutes of
  * scheduled work a day, shared by all its scripts): it rolls the week over, processes waivers when they're due,
  * settles trades, re-checks last week for stat corrections, sets automatic lineups, warns about starters who are out,
- * sends the weekly summary, runs the draft clock, and (when it's on) copies an ESPN league for a trial run.
+ * sends the weekly summary, runs the draft clock, (when it's on) copies an ESPN league for a trial run, and keeps
+ * Insights' players' pages and Trending saved, ready to open.
  */
 (function (root) {
   const LH = root.LH, U = LH.util, S = LH.settings, ST = LH.store, G = LH.league, M = LH.moves, N = LH.notify;
@@ -71,6 +72,9 @@
     try { const h = LH.extras.historyJob(clk0); if (h) done.push(h); } catch (e) { done.push('history error: ' + e.message); }
     try { if (LH.backup) { const b = LH.backup.sync(); if (b) done.push(b); } } catch (e) { done.push('backup error: ' + e.message); console.log('Backup Mode sync failed: ' + (e.stack || e)); }
     try { if (!backup && ((league.settings.data.mirror && (LH.PRODUCT || {}).espnTrial) || league.settings.league.mode === 'espn')) { const m = LH.mirror.run(false, clk0); if (m) done.push('mirror: ' + m); } } catch (e) { done.push('mirror error: ' + e.message); console.log('Mirror failed: ' + (e.stack || e)); }
+    // Insights: players' pages and Trending, kept in the spreadsheet so they open right away (when this run still has time)
+    try { if (LH.insights && Date.now() - started < 120000) { const p = LH.insights.keepPlayers(); if (p) done.push(p); } } catch (e) { done.push('player pages error: ' + e.message); console.log('Player pages failed: ' + (e.stack || e)); }
+    try { if (LH.insights && Date.now() - started < 150000) { const t = LH.insights.keepTrending(); if (t) done.push(t); } } catch (e) { done.push('trending error: ' + e.message); }
     const secs = Math.round((Date.now() - started) / 100) / 10;
     prop('last', JSON.stringify({ at: started, secs, done }));
     return done.join(', ') || 'nothing to do';

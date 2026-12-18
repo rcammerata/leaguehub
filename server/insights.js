@@ -1,10 +1,11 @@
 /*
  * Server, part 13: Insights. The numbers behind the Insights pages (Power, Rosters, Odds, Luck, and Awards, a team's
  * page, and a player's page), worked out here from the league's own data with the same helpers the rest of the app
- * uses, and Trending (Sleeper's most-added players in the last day, matched to this league's players). Each is kept a
- * while (the league's numbers until the league changes, at most 10 minutes; a player's the same; Trending 3 hours), so
- * a page full of people asking costs one run. The app asks by POST (insights, player, trending); the league's own
- * website asks the same by GET (?a=insights, ?a=player&id=, ?a=trending).
+ * uses, and Trending (Sleeper's most-added players in the last day, matched to this league's players). The league's
+ * numbers are kept a while (until the league changes, at most 10 minutes), so a page full of people asking costs one
+ * run; players' pages and Trending are kept in the league's spreadsheet by the 10-minute job, so they open from saved
+ * text. The app asks by POST (insights, player, trending); the league's own website asks the same by GET
+ * (?a=insights, ?a=player&id=, ?a=trending).
  */
 (function (root) {
   const LH = root.LH, U = LH.util;
@@ -145,6 +146,7 @@
   // Points race through the last week
   const champ = {}, fin = {}, tp1 = {}, tp3 = {}, winNow = {}; ids.forEach(t => { champ[t] = 0; fin[t] = 0; tp1[t] = 0; tp3[t] = 0; winNow[t] = 0; });
   const seedsNow = PO ? LH.season.seeds(s, STAND) : [], seedOf = {}; seedsNow.forEach(x => { seedOf[x.team] = x.seed; });
+  const shownSeed = LH.season.shownSeeds(s, seedsNow), seedNext = PO ? {} : LH.season.seedOrder(s, STAND);
   const tpSoFar = {}; ids.forEach(t => { tpSoFar[t] = finals.filter(w => w <= lastWk).reduce((a, w) => a + score(w, t), 0); });
   const status = {}, gameNow = {};
   const roundLabel = (r, g) => g.kind === 'third' ? 'Third Place Game' : r.name === 'Championship' ? CHAMP : r.name;
@@ -153,12 +155,14 @@
     const liveFinal = (t) => { const x = SC[t] || {}, a = Number(x.actual) || 0, p = Math.max(a, Number(x.proj) || 0), rem = p - a; return p + (rem > 0 ? 2.4 * Math.sqrt(rem) * gauss() : 0); };
     const later = (t, w) => (isBB(w) ? T[t].per : T[t].mu) + T[t].sigma * gauss();
     const nowGames = weekGames(cur).filter(g => g.kind !== 'consolation');
+    // (a playoff round of two weeks is decided by both weeks together)
+    const curRound = (BR.rounds || []).filter(r => r.weeks.indexOf(cur) > -1)[0], curWeeks = curRound ? curRound.weeks : [cur];
     for (let i = 0; i < SIMS; i++) {
       const sim = {}; ids.forEach(t => { sim[t] = {}; for (let w = cur; w <= lastWk; w++) sim[t][w] = w === cur ? liveFinal(t) : later(t, w); });
       const ptsOf = (team, weeks) => weeks.reduce((a, w) => a + (sd.final && sd.final[w] ? score(w, team) : sim[team][w]), 0);
       const br = LH.season.bracket(s, seedsNow, ptsOf, () => true, () => 0);
       if (br && br.champion) { champ[br.champion]++; fin[br.champion]++; if (br.runnerUp) fin[br.runnerUp]++; }
-      nowGames.forEach(g => { if (sim[g.a][cur] >= sim[g.b][cur]) winNow[g.a]++; else winNow[g.b]++; });
+      nowGames.forEach(g => { if (ptsOf(g.a, curWeeks) >= ptsOf(g.b, curWeeks)) winNow[g.a]++; else winNow[g.b]++; });
       const tot = ids.map(t => { let v = tpSoFar[t]; for (let w = cur; w <= lastWk; w++) v += sim[t][w]; return [t, v]; }).sort((a, b) => b[1] - a[1]);
       tp1[tot[0][0]]++; tot.slice(0, 3).forEach(x => { tp3[x[0]]++; });
     }
@@ -227,13 +231,24 @@
     few ? null : { k: 'clover', title: 'Luckiest Win', t: winners[0].win, big: f1(winners[0].ws), unit: 'pts', sub: 'only the week’s ' + ord(place(winners[0].win)) + '-highest score' },
     few ? null : { k: 'cloud', title: 'Toughest Loss', t: losers[0].lose, big: f1(losers[0].ls), unit: 'pts', sub: 'the week’s ' + ord(place(losers[0].lose)) + '-highest score' }
   ].filter(Boolean);
+  // ---- Weeks with the league's top score: every finished week, playoffs included (a shared top score counts as a part
+  // of one, the way Money splits the weekly high score); Weekly High Points in a league that pays them, Top Scores otherwise
+  const highs = {}; ids.forEach(t => { highs[t] = 0; });
+  finals.forEach(w => { const r = sd.results[w] || {}, k = ids.filter(t => r[t] != null); if (!k.length) return; const top = Math.max.apply(null, k.map(t => Number(r[t]) || 0)), who = k.filter(t => (Number(r[t]) || 0) === top); who.forEach(t => { highs[t] += 1 / who.length; }); });
+  const whp = !!(s.money && s.money.enabled && Number(s.money.weeklyPrize) > 0);
+  // ---- Where each team stood right after the draft: the power ranking before any games, which is each roster's best
+  // lineup by the first week's projections (the first week with saved lineups: the drafted teams, plus any moves before
+  // it). No arrows when that week's projections aren't there.
+  const w1 = finals.filter(w => Object.keys((sd.lineups || {})[w] || {}).length)[0];
+  const startPer = {}; ids.forEach(t => { const ro = w1 ? ((sd.lineups[w1] || {})[t] || []) : []; startPer[t] = ro.length ? L.bestBall(s, ro, info, id => proj(w1, id) || 0).total : 0; });
+  const startRank = w1 && ids.every(t => startPer[t] > 0) ? rankBy(t => startPer[t]) : null;
   // ---- Team list
   const teamOut = ids.map(t => { const x = T[t], tm = teams.filter(y => y.id === t)[0];
     return { id: t, name: tm.name,
       w: x.w, l: x.l, tie: x.tie, pf: r1(x.pf), pa: r1(x.pa), apW: x.apW, apL: x.apL, ew: r1(x.ew), luck: r1(x.w + x.tie / 2 - x.ew),
       avg: r1(x.avg), last3: r1(x.last3), sd: r1(x.sd), eff: Math.round(x.effAvg * 100), leftTot: r1(x.leftTot), mu: r1(x.mu),
       weeks: played.map(w => r1(x.weeks[w])), wl: played.map(w => x.wl[w] || ''), opp: played.map(w => x.opp[w] || ''), kind: played.map(w => x.kind[w] || (w <= reg ? 'regular' : '')),
-      seed: seedOf[t] || null, status: status[t] || null, game: gameNow[t] || null, champ: sure(Math.round(champ[t] / SIMS * 1000) / 10, can.champ[t]), fin: sure(Math.round(fin[t] / SIMS * 1000) / 10, can.fin[t]),
+      seed: shownSeed[t] || null, pseed: seedNext[t] || null, hs: Math.round(highs[t] * 100) / 100, start: startRank ? startRank[t] : null, status: status[t] || null, game: gameNow[t] || null, champ: sure(Math.round(champ[t] / SIMS * 1000) / 10, can.champ[t]), fin: sure(Math.round(fin[t] / SIMS * 1000) / 10, can.fin[t]),
       tp: sure(Math.round(tp1[t] / SIMS * 1000) / 10, can.tp[t]), tp3: Math.round(tp3[t] / SIMS * 1000) / 10, tpRank: tpRank[t], tpTotal: r1(tpSoFar[t]),
       power: powerRank[t], prev: prevRank[t], stand: standRank[t], cols: Object.keys(cols).reduce((o, c) => { o[c] = cols[c][t]; return o; }, {}), colRank: Object.keys(colRank).reduce((o, c) => { o[c] = colRank[c][t]; return o; }, {}),
       ros: r1(x.ros), now: r1(x.now), odds: sure(Math.round(make[t] / SIMS * 1000) / 10, can.odds[t]), first: Math.round(first[t] / SIMS * 1000) / 10, lastPl: Math.round(lastPl[t] / SIMS * 1000) / 10, projW: r1(expW[t] / SIMS),
@@ -263,7 +278,7 @@
   const player = opts.pid ? playerOf(opts.pid) : null;
   const slotCols = SLOTS.map(k => ({ key: 's_' + k, label: slotLabel(k) }));
   const onRoster = {}; ids.forEach(t => (st.rosters[t] || []).forEach(e => { if (ppg[e.id] != null) onRoster[e.id] = r1(ppg[e.id]); }));
-  return { ppg: onRoster, slotCols, league: { name: s.league.name, season: s.league.season, cur, last, reg, lastWeek: lastWk, po: PO, tp: TP, champ: CHAMP, n: N, spots, playoffStart: s.playoffs.startWeek, me, weeks: played, regWeeks: regPlayed, medians, sims: SIMS, K, awardsWeek: w0, awardsRound: round0 }, teams: teamOut, awards: awards.map(a => Object.assign(a, { name: teams.filter(y => y.id === a.t)[0].name, otherName: a.other ? teams.filter(y => y.id === a.other)[0].name : '' })), player };
+  return { ppg: onRoster, slotCols, league: { name: s.league.name, season: s.league.season, cur, last, reg, lastWeek: lastWk, po: PO, tp: TP, champ: CHAMP, n: N, spots, playoffStart: s.playoffs.startWeek, me, weeks: played, regWeeks: regPlayed, medians, sims: SIMS, K, awardsWeek: w0, awardsRound: round0, whp }, teams: teamOut, awards: awards.map(a => Object.assign(a, { name: teams.filter(y => y.id === a.t)[0].name, otherName: a.other ? teams.filter(y => y.id === a.other)[0].name : '' })), player };
 
   };
 
@@ -284,28 +299,63 @@
     if (!ready()) return { ins: null };
     return { ins: kept('LH_INS_' + version(), 600, () => INS.compute({ boot: boot() })) };
   };
-  // A player's page: worked out along with every rostered player's at once, and kept for a few hours (until a week is
-  // finished or a roster changes), so the next player opens right away instead of working the season out again
+  // A player's page: worked out along with everyone else's at once. The 10-minute job keeps them all in the league's
+  // spreadsheet (its hidden "_d_ins_players" tab) and works them out again once a week is finished, or when rosters
+  // have changed (at most once an hour), so a page opens from saved text instead of being worked out while someone
+  // waits; each one is in the script cache too, for speed.
   const playersKey = () => {
     const sd = LH.store.get('season') || {}, st = LH.store.get('state') || {}, r = JSON.stringify(st.rosters || {});
     let h = 5381; for (let i = 0; i < r.length; i++) h = ((h << 5) + h + r.charCodeAt(i)) | 0;
     return Object.keys(sd.final || {}).filter(w => sd.final[w]).length + '_' + (h >>> 0).toString(36);
   };
+  const PAGES = 'ins_players';
+  const finCount = () => { const sd = LH.store.get('season') || {}; return Object.keys(sd.final || {}).filter(w => sd.final[w]).length; };
+  const pageKey = (k, p) => 'LH_INSP3_' + p + '_' + k;
+  const cachePages = (k, pages) => {
+    const c = cache(); if (!c) return;
+    try { const o = {}; let n = 0; Object.keys(pages).forEach(p => { o[pageKey(k, p)] = JSON.stringify(pages[p]); if (++n % 100 === 0) { c.putAll(o, 21600); Object.keys(o).forEach(x => delete o[x]); } }); if (Object.keys(o).length) c.putAll(o, 21600); } catch (e) {}
+  };
   // (a player with no games this season has no page)
   const page = (P) => P && P.weekly.some(x => x.a != null) ? P : null;
+  // (everyone who can have a page: anyone on a roster now, and anyone whose stats the league has saved this season)
+  const onRoster = (pid) => { const st = LH.store.get('state') || {}; return Object.keys(st.rosters || {}).some(t => (st.rosters[t] || []).some(e => Number(e.id) === pid)); };
+  const pagePids = (extra) => {
+    const st = LH.store.get('state') || {}, fin = (LH.store.get('season') || {}).final || {}, ids = {};
+    (extra || []).forEach(id => { ids[Number(id)] = 1; });
+    Object.keys(st.rosters || {}).forEach(t => (st.rosters[t] || []).forEach(e => { ids[Number(e.id)] = 1; }));
+    Object.keys(fin).filter(w => fin[w]).forEach(w => Object.keys((LH.store.get('stats_' + w) || {}).rows || {}).forEach(id => { ids[Number(id)] = 1; }));
+    return Object.keys(ids).map(Number).filter(Boolean);
+  };
+  const workOut = (pids) => {
+    const lg = LH.store.get('league') || {}, season = ((lg.settings || {}).league || {}).season;
+    const lookup = (w, ids) => LH.data.lookup(season, w, ids, LH.league.keepStats(lg.settings));
+    const all = INS.compute({ boot: boot(), pids, playerOnly: true, lookup }).players, out = {};
+    Object.keys(all).forEach(p => { out[p] = page(all[p]); });
+    return out;
+  };
+  // (the job: '' when the saved pages are up to date)
+  INS.keepPlayers = (force) => {
+    if (!ready()) return '';
+    const k = playersKey(), saved = LH.store.get(PAGES);
+    if (!force && saved && saved.p && (saved.key === k || (saved.fin === finCount() && Date.now() - saved.at < 3600000))) return '';
+    const p = workOut(pagePids());
+    LH.store.put(PAGES, { key: k, fin: finCount(), at: Date.now(), p });
+    cachePages(k, p);
+    return 'player pages kept: ' + Object.keys(p).length;
+  };
   INS.forPlayer = (id) => {
     const pid = Number(id);
     if (!pid) throw new Error('Which player?');
     if (!ready()) return { player: null };
-    const c = cache(), k = playersKey(), key = (p) => 'LH_INSP3_' + p + '_' + k;
-    if (c) { try { const hit = c.get(key(pid)); if (hit) return { player: JSON.parse(hit) }; } catch (e) {} }
-    const st = LH.store.get('state') || {}, pids = [pid];
-    Object.keys(st.rosters || {}).forEach(t => (st.rosters[t] || []).forEach(e => { if (pids.indexOf(Number(e.id)) < 0) pids.push(Number(e.id)); }));
-    const lg = LH.store.get('league') || {}, season = ((lg.settings || {}).league || {}).season;
-    const lookup = (w, ids) => LH.data.lookup(season, w, ids, LH.league.keepStats(lg.settings));
-    const all = INS.compute({ boot: boot(), pids, playerOnly: true, lookup }).players;
-    if (c) { try { const o = {}; let n = 0; Object.keys(all).forEach(p => { o[key(p)] = JSON.stringify(page(all[p])); if (++n % 100 === 0) { c.putAll(o, 21600); Object.keys(o).forEach(x => delete o[x]); } }); if (Object.keys(o).length) c.putAll(o, 21600); } catch (e) {} }
-    return { player: page(all[pid]) };
+    const c = cache(), k = playersKey();
+    if (c) { try { const hit = c.get(pageKey(k, pid)); if (hit) return { player: JSON.parse(hit) }; } catch (e) {} }
+    // the saved pages (someone added to a roster since they were saved is worked out now, with everyone else)
+    const saved = LH.store.get(PAGES);
+    if (saved && saved.p && (pid in saved.p || !onRoster(pid))) return { player: saved.p[pid] || null };
+    // nothing saved yet: everyone's worked out now, and kept in the cache
+    const out = workOut(pagePids([pid]));
+    cachePages(k, out);
+    return { player: out[pid] || null };
   };
 
   // ---- Trending: Sleeper's most-added players in the last 24 hours, each matched to this league's player by name (a
@@ -313,7 +363,7 @@
   const norm = (x) => String(x || '').toLowerCase().replace(/\b(jr|sr|ii|iii|iv|v)\b\.?/g, '').replace(/[^a-z]/g, '');
   const ESPN_TM = { WAS: 'WSH', LA: 'LAR', JAC: 'JAX' };
   const objectAt = (text, i) => { let depth = 0, inStr = false; for (let j = i; j < text.length; j++) { const ch = text[j]; if (inStr) { if (ch === '\\') j++; else if (ch === '"') inStr = false; continue; } if (ch === '"') inStr = true; else if (ch === '{') depth++; else if (ch === '}') { depth--; if (!depth) return text.slice(i, j + 1); } } return ''; };
-  INS.trending = () => kept('LH_TREND', 3 * 3600, () => {
+  const trendNow = () => {
     const get = (url) => { const r = UrlFetchApp.fetch(url, { muteHttpExceptions: true }); if (r.getResponseCode() !== 200) throw new Error('Sleeper answered ' + r.getResponseCode()); return r.getContentText(); };
     const top = JSON.parse(get('https://api.sleeper.app/v1/players/nfl/trending/add?lookback_hours=24&limit=25')) || [];
     const all = get('https://api.sleeper.app/v1/players/nfl');
@@ -331,5 +381,21 @@
       return name && p.position ? { name, pos: p.position, team, count: x.count, inj: p.injury_status || '', id: id ? Number(id) : null, has: !!(id && seen[id]) } : null;
     }).filter(Boolean);
     return { at: Date.now(), trend: rows };
-  });
+  };
+  // (kept in the league's spreadsheet by the 10-minute job, every 3 hours while Insights are on; worked out on the spot
+  // only when nothing is saved)
+  const TREND = 'ins_trend';
+  INS.keepTrending = (force) => {
+    if (!ready()) return '';
+    const saved = LH.store.get(TREND);
+    if (!force && saved && Date.now() - saved.at < 3 * 3600000) return '';
+    const t = trendNow();
+    LH.store.put(TREND, t);
+    return 'trending kept: ' + t.trend.length;
+  };
+  INS.trending = () => {
+    const saved = LH.store.get(TREND);
+    if (saved && saved.trend && Date.now() - saved.at < 12 * 3600000) return saved;
+    return kept('LH_TREND', 3 * 3600, trendNow);
+  };
 })(typeof globalThis !== 'undefined' ? globalThis : this);

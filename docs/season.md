@@ -74,10 +74,17 @@ undoes moves and changes this week's lineups on ESPN; everything else here works
 
 - This Week shows the round under the week number (Quarterfinals, Semifinals, and your league's own name for the
   title game, like Super Bowl), with a **Playoff Bracket** button beside Matchups.
-- **Playoff Bracket** is also first under **More** (or **League**, for anyone not signed in). On a wide screen it shows
-  every round side by side, with each round's name and week above its games and the third-place game under the title
-  game; otherwise, one round at a time (swipe or use the arrows). While a game is on, each team's projection shows
-  under its score. Each game opens its matchup, with a back link to the bracket.
+- **Playoff Bracket** is also first under **More** (or **League**, for anyone not signed in). On a computer it shows
+  every round side by side when every team's name fits, with each round's name and week at the top of its column,
+  lines joining each game to the one it leads to, and the third-place game under the title game; otherwise two rounds
+  at a time, with arrows beside the title. On a phone it's one round at a time (swipe or use the arrows). While a game
+  is on, each team's projection shows under its score. Each game opens its matchup, with a back link to the bracket.
+- The **Standings** page shows the bracket under the standings once the playoffs start (two rounds at a time on a
+  computer, with the playoff teams in the cards beside it).
+- With **two-week playoff rounds** (scores add up), This Week says which week of the round it is ("Semifinals, Week 1
+  of 2"). In the round's second week each game shows the round's total so far ("Weeks 14 and 15 Combined"), with this
+  week's score under it on the matchup page, and the projection, the win probability, and the result go by the round's
+  total. The bracket adds the weeks up as they're played.
 - Weeks where the bench counts (if your league has them) use each team's best possible lineup at the end of the week.
 
 ## After the Last Game

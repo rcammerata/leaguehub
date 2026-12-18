@@ -150,6 +150,12 @@ const check = async (label, fn) => { try { await fn(); console.log('ok  ' + labe
     const pid = Number(Object.keys(I.ppg)[0]); assert.ok(pid, 'points per game for the rostered players');
     const P = call('player', { t: T, id: pid }).player;
     assert.ok(P && P.id === pid && P.weekly.some(x => x.a != null), 'a rostered player’s page');
+    // (the 10-minute job keeps everyone's page, and Trending, in the spreadsheet; a page then opens from there)
+    assert.match(LH.insights.keepPlayers(true), /^player pages kept: \d+$/);
+    assert.strictEqual(LH.insights.keepPlayers(), '', 'saved pages up to date: nothing to do');
+    const kept = LH.store.get('ins_players'); assert.ok(kept && kept.p[pid] && kept.p[pid].id === pid, 'the player’s page is saved');
+    assert.strictEqual(call('player', { t: T, id: 1 }).player, null, 'someone the league has no stats for: no page, right away');
+    assert.match(LH.insights.keepTrending(true), /^trending kept: \d+$/);
     const tr = call('trending', { t: T }).trend;
     assert.ok(tr.length && tr.every(x => x.name && x.pos && typeof x.count === 'number'), 'Trending, from Sleeper');
     assert.ok(tr.some(x => x.id), 'Trending players matched to the league’s players');

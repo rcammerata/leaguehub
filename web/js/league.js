@@ -117,10 +117,11 @@
       else {
         // (each week's card opens that week's matchups)
         html += '<div class="weeks">' + hi.map(h => '<a class="card wk" href="#week/' + h.n + '" data-go="#week/' + h.n + '" data-from="#points|Total Points"><div class="k">Week ' + h.n + '</div>' + h.teams.map(id => '<div class="v">' + esc(APP.team(id).name) + (h.teams.length > 1 ? ' <span class="sub">(1/' + h.teams.length + ')</span>' : '') + '</div>').join('') + '<div class="s">' + APP.pts(h.score) + '</div></a>').join('') + '</div>';
-        const tally = {};
+        // (each team opens its insights, while Insights is on)
+        const tally = {}, ins = !!(APP.insightsOn && APP.insightsOn());
         hi.forEach(h => h.teams.forEach(id => { const t = tally[id] = tally[id] || { wins: 0, won: 0 }; t.wins += 1 / h.teams.length; t.won += s.money.weeklyPrize / h.teams.length; }));
         html += '<div class="card" style="margin-top:12px"><table class="tbl cn"><thead><tr><th>Team</th><th class="num">Wins</th></tr></thead><tbody>' +
-          Object.keys(tally).sort((x, y) => tally[y].wins - tally[x].wins || tally[y].won - tally[x].won).map(id => '<tr><td class="tm">' + nameCell(id) + '</td><td class="num big">' + U.round(tally[id].wins, 2) + '</td></tr>').join('') + '</tbody></table></div>';
+          Object.keys(tally).sort((x, y) => tally[y].wins - tally[x].wins || tally[y].won - tally[x].won).map(id => '<tr' + (ins ? ' class="tap" data-go="#league/ti/' + esc(id) + '" data-from="#points|Total Points"' : '') + '><td class="tm">' + nameCell(id) + '</td><td class="num big">' + U.round(tally[id].wins, 2) + '</td></tr>').join('') + '</tbody></table></div>';
       }
     }
     return html;
@@ -145,13 +146,19 @@
         '<div class="card status-list">' + rows.map((r, i) => '<div class="st alive"><span class="sd">' + (i + 1) + '</span>' + nameCell(r.id) + '<span class="tag">' + r.w + '-' + r.l + (r.t ? '-' + r.t : '') + '</span></div>').join('') + '</div>';
     }
     const hl = APP.state.hlTeam || '', status = {}, from = inStandings === true ? '#standings|Standings' : '#playoffs|Playoff Bracket';
+    const seeds = LH.season.seeds(s, b.standings || []), shown = LH.season.shownSeeds(s, seeds), sd = (x) => (x && x.team && shown[x.team]) || (x && x.seed) || '';
     const rname = (r) => r.name === 'Championship' ? APP.champName() : r.name;
     const glab = (name, week) => '<div class="glab"><b>' + esc(name) + '</b><span>' + esc(week) + '</span></div>';
     const view = (x, g, r) => {
-      if (!x || x.tbd || !x.team) return { team: '', seed: x && x.seed, score: null, proj: null, done: false };
-      const live = r.weeks.indexOf(wk) > -1 && r.weeks.length === 1, sc = (b.scores || {})[x.team];
-      if (live && sc) return { team: x.team, seed: x.seed, score: sc.actual, proj: sc.proj, done: !!(sc.final || sc.done), sc };
-      return { team: x.team, seed: x.seed, score: x.score != null ? x.score : null, proj: null, done: !!g.winner };
+      if (!x || x.tbd || !x.team) return { team: '', seed: '', score: null, proj: null, done: false };
+      // (this week's round: the live score; a round of two weeks adds the week before it, and shows its projection only
+      // in its last week, when that's the round's total)
+      const sc = (b.scores || {})[x.team];
+      if (r.weeks.indexOf(wk) > -1 && sc) {
+        const before = r.weeks.filter(w => w < wk).reduce((a, w) => a + U.num(((b.results || {})[w] || {})[x.team]), 0), last = wk === r.weeks[r.weeks.length - 1];
+        return { team: x.team, seed: sd(x), score: before + U.num(sc.actual), proj: last ? before + U.num(sc.proj) : null, done: last && !!(sc.final || sc.done), sc };
+      }
+      return { team: x.team, seed: sd(x), score: x.score != null ? x.score : null, proj: null, done: !!g.winner };
     };
     // which round is this week's (the first one not finished once the season's over)
     let at = br.rounds.findIndex(r => r.weeks.indexOf(wk) > -1);
@@ -184,25 +191,33 @@
         const to = !A.team || !B.team || future ? '' : r.weeks.indexOf(wk) > -1 ? '#m/' + A.team + '/' + B.team : past ? '#wm/' + last + '/' + A.team + '/' + B.team : '';
         return to && !copy ? '<a class="' + cls + '" href="' + esc(to) + '" data-go="' + esc(to) + '" data-from="' + esc(from) + '" aria-label="Matchup details for ' + esc(APP.team(A.team).name + ' vs ' + APP.team(B.team).name) + '">' + inner + '</a>' : '<div class="' + cls + '">' + inner + '</div>';
       };
-      // The round's name and week over its first game (on a phone, in the row with the arrows instead), and the third
-      // place game right under the championship with its own name and week over it. (On a computer an unseen copy of
-      // the third place game sits above the championship, so the championship stays level with the games before it.)
+      // Each game has its own slot, in bracket order (a bye keeps its place, unseen), so on a computer every game sits
+      // between the two that lead to it, with lines between them. The round's name and week go over its first game (on
+      // a phone, in the row with the arrows instead), and the third place game right under the championship with its
+      // own name and week over it (an unseen copy of it above the championship keeps the championship level with the
+      // games before it).
       const main = games.filter(g => g.kind !== 'third'), third = games.filter(g => g.kind === 'third')[0];
-      const wkName = 'Week ' + r.weeks.join(' and '), cells = main.map(g => cell(g)).filter(Boolean);
+      const wkName = 'Week ' + r.weeks.join(' and '), firstAt = main.findIndex(g => !g.bye);
       const thirdBox = (copy) => '<div class="gthird' + (copy ? ' ghost" aria-hidden="true' : '') + '">' + glab('Third Place Game', wkName) + cell(third, copy) + '</div>';
-      return '<div class="round' + (i === at ? ' now' : '') + (third ? ' fin' : '') + '" data-i="' + i + '" data-rn="' + esc(rname(r)) + '" data-rw="' + esc(wkName) + '"><div class="games">' + (third ? thirdBox(true) : '') +
-        cells.map((c, j) => j ? c : '<div class="gfirst">' + glab(rname(r), wkName) + c + '</div>').join('') + (third ? thirdBox(false) : '') + '</div></div>';
+      const slot = (g, j) => g.bye ? '<div class="gslot bye"></div>' : '<div class="gslot">' + (third ? thirdBox(true) : '') + '<div class="gbox' + (j === firstAt ? ' gfirst' : '') + '">' + (j === firstAt ? glab(rname(r), wkName) : '') + cell(g) + '</div>' + (third ? thirdBox(false) : '') + '</div>';
+      return '<div class="round' + (i === at ? ' now' : '') + (third ? ' fin' : '') + '" data-i="' + i + '" data-rn="' + esc(rname(r)) + '" data-rw="' + esc(wkName) + '"><div class="rhd">' + glab(rname(r), wkName) + '</div><div class="games">' + main.map(slot).join('') + '</div></div>';
     }).join('');
-    const seeds = LH.season.seeds(s, b.standings || []);
-    const list = seeds.map(x => { const st = status[x.team] || { label: 'Alive' }; return '<button type="button" class="st ' + (st.out ? 'out' : 'alive') + (hl === x.team ? ' hl' : '') + '" data-act="hlTeam" data-id="' + esc(x.team) + '"><span class="sd">' + x.seed + '</span>' + nameCell(x.team) + '<span class="tag">' + esc(st.label) + '</span></button>'; }).join('');
+    APP.state.poList = seeds.map(x => { const st0 = status[x.team] || { label: 'Alive' }; return { team: x.team, seed: shown[x.team] || x.seed, label: st0.label, out: !!st0.out }; });
+    const list = seeds.map(x => { const st = status[x.team] || { label: 'Alive' }; return '<button type="button" class="st ' + (st.out ? 'out' : 'alive') + (hl === x.team ? ' hl' : '') + '" data-act="hlTeam" data-id="' + esc(x.team) + '"><span class="sd">' + (shown[x.team] || x.seed) + '</span>' + nameCell(x.team) + '<span class="tag">' + esc(st.label) + '</span></button>'; }).join('');
     // (a phone: one row with the arrows, the round on screen, the dots, and its week; a computer shows every round)
     const n = br.rounds.length, nav = '<div class="bk-nav"><button type="button" class="wkstep" data-act="bkStep" data-d="-1" aria-label="Round before">' + APP.icon('back') + '</button>' +
       '<b class="bk-r">' + esc(rname(br.rounds[at])) + '</b><div class="bk-dots" aria-hidden="true">' + br.rounds.map((r, i) => '<i' + (i === at ? ' class="on"' : '') + '></i>').join('') + '</div>' +
       '<span class="bk-w">Week ' + br.rounds[at].weeks.join(' and ') + '</span><button type="button" class="wkstep nx" data-act="bkStep" data-d="1" aria-label="Round after">' + APP.icon('back') + '</button></div>';
+    // (a computer, when the whole bracket doesn't fit, and always on the Standings page: two rounds at a time, with the
+    // arrows by the heading)
+    const arrows = n > 2 ? '<div class="bk-arr"><button type="button" class="wkstep" data-act="bkStep" data-d="-1" aria-label="Rounds before">' + APP.icon('back') + '</button>' +
+      '<button type="button" class="wkstep nx" data-act="bkStep" data-d="1" aria-label="Rounds after">' + APP.icon('back') + '</button></div>' : '';
     APP.onScreen(() => bkInit(at));
-    return (inStandings === true ? APP.section('Playoff Bracket', 'Click matchup for further details') : APP.title('Playoff Bracket', 'Click matchup for further details')) +
-      '<div class="bk' + (n > 1 ? ' multi' : '') + (inStandings === true ? '' : ' dk-wide') + (st.bkAll ? ' all' : '') + '">' + (n > 1 ? nav : '') + '<div class="bracket' + (hl ? ' focus' : '') + '" style="--rounds:' + n + '">' + rounds + '</div></div>' +
-      (list ? APP.section('Playoff Teams') + '<div class="card status-list">' + list + '</div>' : '');
+    const inSt = inStandings === true;
+    return (inSt ? '<div class="bk-hd' + (st.bkTwo ? ' two' : '') + '">' + APP.section('Playoff Bracket', 'Click matchup for further details') + arrows + '</div>'
+      : APP.title('Playoff Bracket', 'Click matchup for further details').replace('<div class="ph', '<div class="ph bk-ph' + (st.bkTwo ? ' two' : '')).replace('</h1>', '</h1>' + arrows)) +
+      '<div class="bk' + (n > 1 ? ' multi' : '') + (inSt ? ' in-st' : '') + (st.bkAll ? ' all' : '') + (st.bkTwo ? ' two' : '') + '">' + (n > 1 ? nav : '') + '<div class="bracket' + (hl ? ' focus' : '') + '" style="--rounds:' + n + '">' + rounds + '</div></div>' +
+      (list ? '<div class="po-teams' + (inSt ? ' in-st' : '') + '">' + APP.section('Playoff Teams') + '<div class="card status-list">' + list + '</div></div>' : '');
   };
   // The phone's one-round view: starts at this week's round (or the one already on screen), and the arrows and dots
   // follow the swipe
@@ -218,15 +233,32 @@
     if (r && rn) rn.textContent = r.getAttribute('data-rn') || ''; if (r && rw) rw.textContent = r.getAttribute('data-rw') || '';
     const btns = document.querySelectorAll('.bk-nav .wkstep'); if (btns.length === 2) { btns[0].disabled = i <= 0; btns[1].disabled = i >= n - 1; }
   };
-  // every round side by side when each gets about 340 pixels (room for its names), on a computer; otherwise one at a
-  // time, with the arrows
+  // On a computer, the bracket's own page shows the whole bracket when every round gets at least 230 pixels (after the
+  // room for the lines between rounds) and every team's name fits its column (its letters narrowed a little at most);
+  // the Standings page, or a bracket that doesn't fit, shows two rounds at a time, with arrows by the heading. A phone
+  // shows one round at a time.
+  const namesFit = (bk, w) => { const c = namesFit.c || (namesFit.c = document.createElement('canvas').getContext('2d')); c.font = '700 14.5px Archivo, Arial, sans-serif';
+    return [].every.call(bk.querySelectorAll('.bteam .bnm'), e => c.measureText(e.textContent).width * 0.82 <= w - 145); };
   const bkLayout = () => {
     const bk = document.querySelector('.bk'), el = bkScroller(); if (!bk || !el) return;
-    st.bkAll = window.innerWidth >= 760 && bk.clientWidth / Math.max(1, el.children.length) >= 340;
-    bk.classList.toggle('all', st.bkAll);
+    const n = Math.max(1, el.children.length), wide = window.innerWidth >= 760, w = (bk.clientWidth - (n - 1) * 36) / n;
+    const all = wide && !bk.classList.contains('in-st') && w >= 230 && namesFit(bk, w), two = wide && !all && n > 1;
+    st.bkAll = all || two; st.bkTwo = two;
+    bk.classList.toggle('all', all || two); bk.classList.toggle('two', two);
+    const hd = document.querySelector('.bk-hd, .bk-ph'); if (hd) hd.classList.toggle('two', two);
+    if (two) bkWindow();
   };
-  window.addEventListener('resize', () => { if (!document.querySelector('.bk')) return; const was = st.bkAll; bkLayout(); if (was !== st.bkAll) { bkMark(); if (APP.fitAll) APP.fitAll(); } });
+  // (two rounds at a time: this week's round and the next, or the last two)
+  const bkWindow = () => {
+    const el = bkScroller(); if (!el) return;
+    const n = el.children.length, k = Math.max(0, Math.min(st.bkK != null && st.bkKFor === location.hash ? st.bkK : st.bkAt0 || 0, n - 2));
+    st.bkK = k; st.bkKFor = location.hash;
+    [].forEach.call(el.children, (r, i) => { r.classList.toggle('off', i < k || i > k + 1); r.classList.toggle('w0', i === k); r.classList.toggle('w1', i === k + 1); });
+    const b = document.querySelectorAll('.bk-arr .wkstep'); if (b.length === 2) { b[0].disabled = k <= 0; b[1].disabled = k >= n - 2; }
+  };
+  window.addEventListener('resize', () => { if (!document.querySelector('.bk')) return; const was = st.bkAll + ':' + st.bkTwo; bkLayout(); if (was !== st.bkAll + ':' + st.bkTwo) { bkMark(); if (APP.fitAll) APP.fitAll(); } });
   const bkInit = (at) => {
+    st.bkAt0 = at;
     bkLayout();
     const el = bkScroller(); if (!el) return;
     const keep = st.bkAt != null && st.bkFor === location.hash ? st.bkAt : at;
@@ -234,7 +266,9 @@
     if (!el._bk) { el._bk = true; el.addEventListener('scroll', () => { clearTimeout(el._bkT); el._bkT = setTimeout(() => { st.bkAt = bkIndex(el); st.bkFor = location.hash; bkMark(); }, 80); }, { passive: true }); }
     bkMark();
   };
-  APP.actions.bkStep = (btn) => { const el = bkScroller(); if (!el) return; const i = Math.max(0, Math.min(el.children.length - 1, bkIndex(el) + Number(btn.getAttribute('data-d')))); el.scrollTo({ left: i * el.clientWidth, behavior: 'smooth' }); };
+  APP.actions.bkStep = (btn) => { const el = bkScroller(); if (!el) return;
+    if (st.bkTwo) { st.bkK = Math.max(0, Math.min(el.children.length - 2, (st.bkK || 0) + Number(btn.getAttribute('data-d')))); st.bkKFor = location.hash; bkWindow(); if (APP.fitAll) APP.fitAll(); return; }
+    const i = Math.max(0, Math.min(el.children.length - 1, bkIndex(el) + Number(btn.getAttribute('data-d')))); el.scrollTo({ left: i * el.clientWidth, behavior: 'smooth' }); };
   APP.actions.hlTeam = (el) => { const id = el.getAttribute('data-id'); APP.state.hlTeam = APP.state.hlTeam === id ? '' : id; APP.render(); };
 
   // ---- Activity

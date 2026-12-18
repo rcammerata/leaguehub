@@ -119,8 +119,13 @@ const IC = {
     const slotCols = I.slotCols, tKey = (t) => String(t.id), short = (t) => t.name, DST = H.dst || 'D/ST';
     const rec = (t) => t.w + '-' + t.l + (t.tie ? '-' + t.tie : '');
     const alive = (t) => !!(t.status && t.status.st === 'alive');
-    const heat = (rank) => { const p = (rank - 1) / (N - 1); return p <= .25 ? 'h1' : p <= .45 ? 'h2' : p < .58 ? 'h3' : p < .78 ? 'h4' : 'h5'; };
-    const move = (t) => { const d = t.prev - t.power; return d > 0 ? '<span class="mv up" title="Up ' + d + '">' + svg('up') + d + '</span>' : d < 0 ? '<span class="mv dn" title="Down ' + (-d) + '">' + svg('down') + (-d) + '</span>' : ''; };
+    // a rank's color: about the top 30% green, the bottom 30% red, the rest yellow (with 10 teams: 1 to 3, 4 to 7, 8 to 10)
+    const heat = (rank) => { const g = Math.max(1, Math.round(N * 0.3)); return rank <= g ? 'h1' : rank > N - g ? 'h5' : 'h3'; };
+    // (a rank's share of a bar: #1 fills it, and each place below takes a tenth off with 10 teams, a twelfth with 12)
+    const fillOf = (rank) => Math.round((N - rank + 1) / N * 1000) / 10;
+    // how far a team has moved in the power rankings since right after the draft (t.start), up or down
+    const moved = (t) => t.start == null ? 0 : t.start - t.power;
+    const move = (t) => { const d = moved(t); return d > 0 ? '<span class="mv up" title="Up ' + d + ' since the draft">' + svg('up') + d + '</span>' : d < 0 ? '<span class="mv dn" title="Down ' + (-d) + ' since the draft">' + svg('down') + (-d) + '</span>' : ''; };
     const sh = (icon, title, note) => '<div class="sh ins-sh"><h2>' + chip(icon, HUE.gold) + '<span>' + esc(title) + '</span></h2>' + (note ? '<p class="lede">' + esc(note) + '</p>' : '') + '</div>';
     const logo = (t, size) => H.logo(t, size);
     const go = (route, from) => H.go(route, from);
@@ -141,7 +146,7 @@ const IC = {
     // Rosters: R.O.S. is each team's best lineup by the players' values for the weeks left; Week # is this week's
     const rcols = [{ key: 'ros', label: 'R.O.S.' }, { key: 'now', label: 'Week ' + L.cur }].concat(slotCols, [{ key: 'bench', label: 'Bench' }]);
     const byRos = teams.slice().sort((a, b) => b.cols.ros - a.cols.ros || a.power - b.power);
-    const rostersPanel = '<div class="card tbl-wrap ins-tw"><table class="tbl ins-tbl" style="--cols:' + rcols.length + '"><colgroup><col class="c-team">' + rcols.map(() => '<col>').join('') + '</colgroup><thead><tr><th class="stk">Team</th>' + rcols.map(c => '<th class="num">' + ptag(c.label) + '</th>').join('') + '</tr></thead><tbody>' +
+    const rostersPanel = '<div class="card tbl-wrap ins-tw"><table class="tbl ins-tbl" style="--cols:' + rcols.length + '"><colgroup><col class="c-team">' + rcols.map(() => '<col>').join('') + '</colgroup><thead><tr><th class="stk">Team</th>' + rcols.map(c => '<th class="num">' + esc(c.label) + '</th>').join('') + '</tr></thead><tbody>' +
       byRos.map(t => '<tr class="tap' + (H.me && tKey(t) === H.me ? ' mine' : '') + '" data-team="' + esc(tKey(t)) + '"' + toTeam(t, FROM) + '><td class="stk"><span class="tn">' + esc(short(t)) + '</span></td>' + rcols.map(c => '<td class="num"><span class="hm ' + heat(t.colRank[c.key]) + '">' + t.cols[c.key] + '</span></td>').join('') + '</tr>').join('') + '</tbody></table></div>';
     let oddsPanel;
     if (PO) {
@@ -179,6 +184,8 @@ const IC = {
         return '<button type="button" class="card ins-aw"' + (t ? toTeam(t, FROM) : '') + '><span class="aw-h">' + chip(a.k, AC[a.k] || HUE.gold) + '<span class="aw-t">' + esc(a.title) + '</span></span>' +
           '<span class="aw-n"><b>' + esc(a.name) + '</b></span><span class="aw-v">' + (a.pre ? '<small>' + esc(a.pre) + '</small>' : '') + '<b>' + esc(a.big) + '</b>' + (a.unit ? '<small>' + esc(a.unit) + '</small>' : '') + '</span>' +
           (a.otherName ? '<span class="aw-o">over ' + esc(a.otherName) + '</span>' : a.sub ? '<span class="aw-o">' + esc(a.sub) + '</span>' : '') + '</button>'; }).join('') + '</div>';
+    // (a Trending player opens their player card, which leads to their insights; without a card, straight to the insights)
+    const trendTap = (x) => !x.def && x.id ? (H.card ? H.card(x) : (!H.hasPlayer || H.hasPlayer(x.id) ? go('#pi/' + encodeURIComponent(x.id), FROM) : '')) : '';
     // Trending: the most-added players in Sleeper leagues today; a free agent says FA, and a player on a team says whose
     // (on a phone, the team's name on its own line under the player's position)
     const trendPanel = () => {
@@ -186,8 +193,8 @@ const IC = {
       if (!rows.length) return '<div class="card"><p class="faint" style="padding:14px">' + (H.trendBusy && H.trendBusy() ? 'Getting the trending players…' : 'Nothing trending right now.') + '</p></div>';
       return '<div class="card list ins-list tr">' + rows.map((x, i) => {
         const o = x.owner ? byId[x.owner] : null, pic = x.def ? H.nfl(x.team) : x.id ? H.photo(x.id) : '';
-        const open = !x.def && x.id && (!H.hasPlayer || H.hasPlayer(x.id));
-        return (open ? '<button type="button" class="ins-row tr"' + go('#pi/' + encodeURIComponent(x.id), FROM) + '>' : '<div class="ins-row tr">') + '<span class="ins-rk"><b>' + (i + 1) + '</b></span>' + (pic ? '<img class="tr-ph' + (x.def ? ' def' : '') + '" alt="" src="' + esc(pic) + '">' : '<span class="tr-ph none"></span>') +
+        const tap = trendTap(x), open = !!tap;
+        return (open ? '<button type="button" class="ins-row tr"' + tap + '>' : '<div class="ins-row tr">') + '<span class="ins-rk"><b>' + (i + 1) + '</b></span>' + (pic ? '<img class="tr-ph' + (x.def ? ' def' : '') + '" alt="" src="' + esc(pic) + '">' : '<span class="tr-ph none"></span>') +
           '<span class="ins-tn"><b>' + esc(x.def ? x.name.replace(/^.* /, '') + ' ' + DST : x.name) + (x.inj ? ' <i class="tr-inj">' + esc(x.inj === 'Questionable' ? 'Q' : x.inj === 'Out' ? 'O' : x.inj.charAt(0)) + '</i>' : '') + '</b>' +
           '<small>' + ptag(x.def ? DST : x.pos || '') + ' ' + esc(x.team || 'FA') + '</small>' + (o ? '<small class="tr-team ph-only">' + esc(o.name) + '</small>' : '') + '</span>' +
           '<span class="tr-n"><b>' + kfmt(x.count) + '</b><small>adds</small></span>' +
@@ -215,21 +222,24 @@ const IC = {
       return '<div class="card ins-chart"><div class="wk-bars' + (n > 15 ? ' many' : '') + '">' + band + cols.map(c => c.next ? '<div class="wb wnext"><span class="wb-c"></span><span class="wb-x">' + c.w + '</span></div>'
         : '<div class="wb" title="Week ' + c.w + ': ' + r1(c.v) + '"><span class="wb-c"><i class="' + (c.res === 'W' ? 'w' : c.res === 'L' ? 'l' : 't') + '" style="height:' + (c.v / mx * 100) + '%"></i><em style="bottom:' + (c.med / mx * 100) + '%"></em><span class="wb-v" style="bottom:' + lab(c.v / mx * 100, c.med / mx * 100) + '%">' + Math.round(c.v) + '</span></span><span class="wb-x">' + c.w + '</span></div>').join('') + '</div>' +
         '<div class="ins-key">' + (APP ? '<span><i class="w"></i>Win</span><span><i class="l"></i>Loss</span>' : '<span><i class="w"></i>Above the median</span><span><i class="l"></i>Below</span>') + '<span><em></em>League median</span>' + (band ? '<span><i class="ipo"></i>Playoffs</span>' : '') + '</div></div>'; };
+    // (a count of weeks: a shared top score counts as a part of one)
+    const count = (n) => String(Math.round((Number(n) || 0) * 100) / 100);
+    const seedsSet = PO || teams.some(x => x.seed);
     const teamPage = (t) => {
       const k = tKey(t), best = t.weeks.indexOf(Math.max(...t.weeks)), worst = t.weeks.indexOf(Math.min(...t.weeks)), trend = t.last3 - t.avg;
       const me = '#ti/' + encodeURIComponent(k) + '|' + t.name;
-      // every tile opens all the teams ranked by its number (Power, Odds, and Luck open those Insights tabs with this team marked)
-      const powerTile = ['power', 'Power Rank', '#' + t.power, t.prev !== t.power ? (t.prev > t.power ? '<em class="up">' + svg('up') + (t.prev - t.power) + '</em>' : '<em class="dn">' + svg('down') + (t.power - t.prev) + '</em>') : '', HUE.gold, '#insights/power/' + encodeURIComponent(k)];
-      const luckTile = ['clover', 'Luck', sgn(t.luck), '<em class="' + (t.luck >= 0 ? 'up' : 'dn') + '">wins</em>', HUE.violet, '#insights/luck/' + encodeURIComponent(k)];
-      const lineupTile = APP ? ['target', 'Best Lineups', t.eff + '%', '', HUE.teal, '#rank/eff/' + encodeURIComponent(k)] : ['star', 'Weekly High Points', String(t.hs), '', HUE.teal, '#rank/highs/' + encodeURIComponent(k)];
-      const oddsTo = '#insights/odds/' + encodeURIComponent(k);
-      // (in the playoffs: the title game's odds, and Total Points' odds for a league that pays it, with Luck in Quick Facts)
-      const tiles = PO ? [powerTile, ['odds', CH + ' Odds', pct(t.champ), '', HUE.green, oddsTo]].concat(TPL ? [['bars', 'Total Points Odds', pct(t.tp), '', HUE.blue, oddsTo], lineupTile] : [luckTile, lineupTile])
-        : [powerTile, APP ? ['odds', 'Playoff Odds', pct(t.odds), '', HUE.green, oddsTo] : ['odds', CH + ' Odds', pct(t.champ), '', HUE.green, oddsTo], luckTile, lineupTile];
-      // (on the current site, Weekly High Points comes right after Power Rank)
-      if (!APP) tiles.splice(1, 0, tiles.splice(tiles.indexOf(lineupTile), 1)[0]);
+      // At a Glance, in this order: the Power Rank (and how far it has moved since the draft), Weekly High Points (in a
+      // league that pays them; otherwise Top Scores, the same count of weeks with the league's top score), the title
+      // game's odds, and the Total Points odds (in a league that pays Total Points; otherwise the playoff seed: the
+      // projected one, by the league's own seeding, until the bracket is set, then the real one). Every tile opens all
+      // the teams ranked by its number (Power and the odds open those Insights tabs with this team marked).
+      const d = moved(t), oddsTo = '#insights/odds/' + encodeURIComponent(k);
+      const powerTile = ['power', 'Power Rank', '#' + t.power, d > 0 ? '<em class="up">' + svg('up') + d + '</em>' : d < 0 ? '<em class="dn">' + svg('down') + (-d) + '</em>' : '', HUE.gold, '#insights/power/' + encodeURIComponent(k)];
+      const highsTile = ['star', L.whp ? 'Weekly High Points' : 'Top Scores', count(t.hs), '', HUE.teal, '#rank/highs/' + encodeURIComponent(k)];
+      const seedTile = seedsSet ? ['bracket', 'Seed', t.seed ? '#' + t.seed : 'Out', '', HUE.violet, '#rank/seed/' + encodeURIComponent(k)] : ['order', 'Projected Seed', t.pseed ? '#' + t.pseed : '–', '', HUE.violet, '#rank/pseed/' + encodeURIComponent(k)];
+      const tiles = [powerTile, highsTile, ['odds', CH + ' Odds', pct(t.champ), '', HUE.green, oddsTo], TPL ? ['bars', 'Total Points Odds', pct(t.tp), '', HUE.blue, oddsTo] : seedTile];
       const spots = slotCols.concat([{ key: 'bench', label: 'Bench' }]).map(c => { const r = t.colRank[c.key];
-        return '<button type="button" class="sp-row"' + go('#rank/spot-' + encodeURIComponent(c.key) + '/' + encodeURIComponent(k), me) + '><span class="sp-l">' + ptag(c.label) + '</span><span class="bar ' + heat(r) + '"><i style="width:' + t.cols[c.key] + '%"></i></span><span class="sp-r ' + heat(r) + '">#' + r + '</span></button>'; }).join('');
+        return '<button type="button" class="sp-row"' + go('#rank/spot-' + encodeURIComponent(c.key) + '/' + encodeURIComponent(k), me) + '><span class="sp-l">' + ptag(c.label) + '</span><span class="bar ' + heat(r) + '"><i style="width:' + fillOf(r) + '%"></i></span><span class="sp-r ' + heat(r) + '">#' + r + '</span></button>'; }).join('');
       // this week's game opens its matchup; a later one opens that team's insights
       const gameTo = H.game ? H.game(k) : '';
       const nextRow = (w, o, line, right, cls, to) => '<button type="button" class="item ins-next"' + go(to, me) + '><span class="nx-w">Wk ' + w + '</span><span class="tw">' + logo(o) + '<span class="nx-t"><span class="tn">' + esc(o.name) + '</span><span class="t2">' + esc(line) + '</span></span></span><span class="nx-p ' + (cls || '') + '">' + right + '</span></button>';
@@ -255,12 +265,14 @@ const IC = {
         const done = g.a === g.p && g.oa === g.op && g.a + g.oa > 0;
         left = o ? nextRow(L.cur, o, r1(g.a) + ' to ' + r1(g.oa) + (done ? ', Final' : ', Proj. ' + r1(g.p) + ' to ' + r1(g.op)), done ? (g.chance >= 50 ? 'Won' : 'Lost') : chance(g.chance), chanceCls(g.chance), gameTo || '#ti/' + encodeURIComponent(tKey(o))) : '';
       }
+      // Quick Facts, in this order (Last 3 Weeks and Week to Week once three weeks are played)
       const facts = [
-        ['up', 'Best Week', r1(t.weeks[best]), 'Week ' + L.weeks[best], HUE.green, '#rank/best/' + encodeURIComponent(k)], ['down', 'Worst Week', r1(t.weeks[worst]), 'Week ' + L.weeks[worst], HUE.coral, '#rank/worst/' + encodeURIComponent(k)],
+        ['up', 'Best Week', r1(t.weeks[best]), 'Week ' + L.weeks[best], HUE.green, '#rank/best/' + encodeURIComponent(k)], ['down', 'Worst Week', r1(t.weeks[worst]), 'Week ' + L.weeks[worst], HUE.coral, '#rank/worst/' + encodeURIComponent(k)]
+      ].concat(L.weeks.length >= 3 ? [
         ['pulse', 'Last 3 Weeks', r1(t.last3), (trend >= 0 ? '+' : '−') + Math.abs(trend).toFixed(1) + ' vs. average', HUE.gold, '#rank/last3/' + encodeURIComponent(k)],
-        ['scale', 'Expected Wins', r1(t.ew), t.w + (t.w === 1 ? ' actual win' : ' actual wins'), HUE.violet, '#rank/xw/' + encodeURIComponent(k)]
-      ].concat(PO && TPL ? [['clover', 'Luck', sgn(t.luck), 'Wins vs. expected', HUE.violet, '#insights/luck/' + encodeURIComponent(k)]] : [],
-        [APP ? ['bench', 'Left on Bench', r1(t.leftTot), 'Points, all season', HUE.teal, '#rank/bench/' + encodeURIComponent(k)] : ['meter', 'Week to Week', '±' + r1(t.sd), 'Typical swing', HUE.teal, '#rank/sd/' + encodeURIComponent(k)]]);
+        ['meter', 'Week to Week', '±' + r1(t.sd), 'Typical swing', HUE.teal, '#rank/sd/' + encodeURIComponent(k)]] : [], [
+        ['scale', 'Expected Wins', r1(t.ew), t.w + (t.w === 1 ? ' actual win' : ' actual wins'), HUE.violet, '#rank/xw/' + encodeURIComponent(k)],
+        ['clover', 'Luck', sgn(t.luck), 'Wins vs. expected', HUE.violet, '#insights/luck/' + encodeURIComponent(k)]]);
       // the roster, last: every player by position, best first (points per game this season); each opens their insights
       const roster = (H.roster ? H.roster(k) : []).map(p => {
         const open = p.id && !p.def && (!H.hasPlayer || H.hasPlayer(p.id)), pic = p.def ? H.nfl(p.tm) : p.id ? H.photo(p.id) : '';
@@ -293,7 +305,11 @@ const IC = {
     const rank = (metric, mark) => {
       RK = '#rank/' + encodeURIComponent(metric) + (mark ? '/' + encodeURIComponent(mark) : '');
       if (metric === 'eff') return rankPage('target', HUE.teal, 'Best Lineups', ranked(t => t.eff), x => val(x.n + '%'), '', mark);
-      if (metric === 'highs') return rankPage('star', HUE.teal, 'Weekly High Points', ranked(t => t.hs), x => val(String(x.n), x.n === 1 ? 'week' : 'weeks'), '', mark);
+      if (metric === 'highs') return rankPage('star', HUE.teal, L.whp ? 'Weekly High Points' : 'Top Scores', ranked(t => Number(t.hs) || 0), x => val(count(x.n), x.n === 1 ? 'week' : 'weeks'), 'Weeks with the league’s top score', mark);
+      // (the seeds: the bracket's, or, before it's set, where each team would be seeded if the season ended today)
+      if (metric === 'seed' || metric === 'pseed') { const real = metric === 'seed', sd = (t) => real ? t.seed : t.pseed;
+        const rows = teams.slice().sort((a, b) => (sd(a) || 99) - (sd(b) || 99) || a.stand - b.stand).map(t => ({ t, n: sd(t), rank: sd(t) || '–' }));
+        return rankPage(real ? 'bracket' : 'order', HUE.violet, real ? 'Playoff Seeds' : 'Projected Seeds', rows, x => val(x.n ? '#' + x.n : 'Out'), real ? '' : 'If the season ended today', mark); }
       if (metric === 'best') return rankPage('up', HUE.green, 'Best Week', ranked(t => Math.max(...t.weeks)), x => val(r1(x.n), 'Week ' + L.weeks[x.t.weeks.indexOf(x.n)]), '', mark);
       if (metric === 'worst') return rankPage('down', HUE.coral, 'Worst Week', ranked(t => Math.min(...t.weeks)), x => val(r1(x.n), 'Week ' + L.weeks[x.t.weeks.indexOf(x.n)]), '', mark);
       if (metric === 'last3') return rankPage('pulse', HUE.gold, 'Last 3 Weeks', ranked(t => t.last3), x => val(r1(x.n), 'a week'), '', mark);
@@ -372,7 +388,7 @@ const IC = {
       const rec = (t) => t.w + '-' + t.l + (t.tie ? '-' + t.tie : '');
       // (weeks with the league's top score: the site's own count, or worked out from the weekly scores)
       const highs = (t) => { if (t.hs != null) return t.hs; let c = 0; L.weeks.forEach((w, i) => { const mx = Math.max(...teams.map(x => x.weeks[i] || 0)); if (mx > 0 && t.weeks[i] === mx) c++; }); return c; };
-      const move = (t) => { const d = t.prev - t.power; return d > 0 ? '<span class="mv up">' + svg('up') + d + '</span>' : d < 0 ? '<span class="mv dn">' + svg('down') + (-d) + '</span>' : '<span class="mv">–</span>'; };
+      const move = (t) => { const d = t.start == null ? 0 : t.start - t.power; return d > 0 ? '<span class="mv up" title="Up ' + d + ' since the draft">' + svg('up') + d + '</span>' : d < 0 ? '<span class="mv dn" title="Down ' + (-d) + ' since the draft">' + svg('down') + (-d) + '</span>' : '<span class="mv">–</span>'; };
       return {
         points: (n) => { const s = teams.slice().sort((a, b) => b.tpTotal - a.tpTotal).slice(0, n || 5);
           return card({ id: 'points', icon: 'bars', color: HUE.blue, title: 'Total Points', all: link(H.pages.points), rows: s.map((t, i) => row({ link: toTeam(t), rank: i + 1, pic: logo(t), name: t.name, sub: i ? n1(s[0].tpTotal - t.tpTotal) + ' behind' : 'Leader', val: n1(t.tpTotal) })) }); },
@@ -392,7 +408,7 @@ const IC = {
         trend: (n) => { const rs = (H.trend ? H.trend() : []).slice(0, n || 5);
           return card({ id: 'trend', icon: 'flame', color: HUE.coral, title: 'Trending', all: link(H.pages.trend), none: 'Nothing trending right now', rows: rs.map((x, i) => {
             const open = !x.def && x.id && (!H.hasPlayer || H.hasPlayer(x.id)), pic = x.def ? H.nfl(x.team) : x.id ? H.photo(x.id) : '';
-            return row({ link: open ? link('#pi/' + encodeURIComponent(x.id)) : '', rank: i + 1, pic: pic ? '<img class="dk-ph' + (x.def ? ' def' : '') + '" alt="" src="' + esc(pic) + '">' : '<span class="dk-ph"></span>',
+            return row({ link: !x.def && x.id && H.card ? H.card(x) : open ? link('#pi/' + encodeURIComponent(x.id)) : '', rank: i + 1, pic: pic ? '<img class="dk-ph' + (x.def ? ' def' : '') + '" alt="" src="' + esc(pic) + '">' : '<span class="dk-ph"></span>',
               name: x.def ? x.name.replace(/^.* /, '') + ' ' + (H.dst || 'D/ST') : x.name, sub: ptag(x.def ? H.dst || 'D/ST' : x.pos || '') + ' ' + esc(x.team || 'FA'), val: kfmt(x.count), vsub: 'adds' }); }) }); }
       };
     };

@@ -16,6 +16,7 @@
   const keyNow = () => { const b = APP.state.boot; return b ? b.at + ':' + ((b.week || {}).current || '') : ''; };
   // (Insights is on while the season is: once its first week is over, until the season ends)
   const insOn = () => { const b = APP.state.boot || {}; return !!(b.week && b.week.shown) && Object.keys(b.finals || {}).some(w => b.finals[w]); };
+  APP.insightsOn = insOn;
   const data = () => {
     if (!insOn()) return null;
     const k = keyNow();
@@ -51,6 +52,8 @@
     return (store.trend || []).slice(0, 15).map(x => Object.assign({}, x, { def: x.pos === 'DEF', owner: x.id ? owner[x.id] || owner[Number(x.id)] || null : null }));
   };
 
+  // (Sleeper's injury words as the app's tags)
+  const TINJ = { Questionable: 'Q', Doubtful: 'D', Out: 'O', 'Injured Reserve': 'IR', IR: 'IR', Suspended: 'SSPD', PUP: 'O' };
   // ---- This site, for the pages
   const gameRoute = (k) => { const g = ((APP.state.boot || {}).games || []).filter(x => x.a === k || x.b === k)[0]; return g ? '#m/' + g.a + '/' + g.b : ''; };
   const host = () => ({
@@ -62,6 +65,13 @@
     back: (href, label) => APP.back(R(href), label),
     home: APP.visitor() ? ['#league', 'League'] : ['#more', 'More'],
     game: gameRoute, trend: trendRows, trendBusy: () => !store.trend && store.tbusy,
+    // (a Trending player opens their player card, signed in or not; the card leads to their insights. Someone the app
+    // hasn't seen yet, like a free agent, shows their name, position, and NFL team while the card looks up the rest.)
+    card: (x) => {
+      const id = Number(x.id), b = APP.state.boot || {};
+      if (id && !(b.players || {})[id]) { const xp = APP.state.extraPlayers = APP.state.extraPlayers || {}; xp[id] = Object.assign({ n: x.name, pos: x.pos, tm: x.team || 'FA', inj: TINJ[x.inj] || '' }, xp[id] || {}); }
+      return ' data-act="card" data-id="' + esc(x.id) + '" role="button" tabindex="0"';
+    },
     // a team's roster: every player, by position, best first (points per game this season)
     roster: (k) => { const ppg = (data() || {}).ppg || {}, ORD = { QB: 0, RB: 1, WR: 2, TE: 3, K: 4 }, dst = (APP.settings().display || {}).dstLabel || 'D/ST';
       return (((APP.state.boot || {}).rosters || {})[k] || []).map(e => { const pl = APP.player(e.id), def = /D\/ST|DEF|DST/.test(pl.pos || '');
@@ -115,7 +125,9 @@
   let pcId = null;
   const cardButton = () => {
     const el = document.getElementById('pcard'), tiles = el && el.querySelector('.pc-tiles');
-    if (!tiles || el.querySelector('.pc-ins') || pcId == null) return;
+    // (only while Insights are on, and for a player who has a page: anyone on a roster, or a Trending player the league
+    // has games for)
+    if (!tiles || el.querySelector('.pc-ins') || pcId == null || !insOn() || !host().hasPlayer(pcId)) return;
     tiles.insertAdjacentHTML('afterend', '<button type="button" class="pc-ins" data-go="#league/pi/' + esc(pcId) + '">' + svg('insights') + '<span>Insights<br><small>Trends, boom and bust weeks, and value</small></span>' + APP.icon('chev', 'go') + '</button>');
   };
   const openCard = APP.openCard, refreshCard = APP.refreshCard;
@@ -219,6 +231,13 @@
       rows: H.roster(me).map(p => { const pic = p.def ? H.nfl(p.tm) : p.id ? H.photo(p.id) : '';
         return INS.desk.row({ link: !p.def && p.id ? deskLink('#pi/' + p.id, from) : '', pic: pic ? '<img class="dk-ph' + (p.def ? ' def' : '') + '" alt="" src="' + esc(pic) + '">' : '<span class="dk-ph"></span>', name: p.name, sub: INS.ptag(p.pos) + ' ' + esc(p.tm || 'FA'), val: p.ppg != null ? INS.r1(p.ppg) : '–' }); }) });
   };
+  // the Standings page in the playoffs: the playoff teams, each with how it's doing (a tap marks its path in the bracket)
+  const poTeamsCard = () => {
+    const L = (APP.state.boot || {}).bracket ? APP.state.poList : null; if (!L || !L.length) return '';
+    return INS.desk.card({ id: 'poteams', icon: 'bracket', color: HUE[3], title: 'Playoff Teams', rows: L.map(x => INS.desk.row({ cls: 'dk-po' + (x.out ? ' out' : '') + (APP.state.hlTeam === x.team ? ' hl' : ''),
+      link: ' data-act="hlTeam" data-id="' + esc(x.team) + '" role="button" tabindex="0"', rank: x.seed, pic: APP.logo(x.team, 'sm'), name: APP.team(x.team).name, sub: APP.team(x.team).manager || '',
+      val: '<span class="dk-tag' + (x.out ? '' : ' on') + '">' + esc(x.label) + '</span>' })) });
+  };
   const deskSide = () => {
     const b = APP.state.boot; if (!b || b.setup || b.private || b.preseason) return '';
     const r = APP.route(), signed = !!(APP.state.token && APP.myTeam()), LBL = { home: (APP.homeTab() || ['This Week'])[0], team: 'My Team', players: 'Players', standings: 'Standings', points: 'Total Points', playoffs: 'Playoff Bracket', m: 'Matchup' };
@@ -232,7 +251,7 @@
       home: () => [signed ? myGameCard(from) : '', PO ? c('odds') : c('standings'), c('points')],
       team: () => [I ? glanceCard(I, from) : '', waiversCard(from), activityCard(from, APP.myTeam())],
       players: () => [INS.desk.cards({ league: { weeks: [] }, teams: [] }, H, from).trend(), rosterCard(from)],
-      standings: () => [c('points'), c('power'), c('odds')],
+      standings: () => [c('points'), c('power'), c('odds'), poTeamsCard()],
       points: () => [c('standings'), PO && I.league.tp ? c('tpOdds') : c('odds'), c('power')],
       playoffs: () => [c('odds'), c('points'), c('power')],
       m: () => [gamesCard(from), c('points')]

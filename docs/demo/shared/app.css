@@ -779,14 +779,16 @@ img.nfl{width:16px;height:16px;object-fit:contain;flex:none;vertical-align:-3px}
 .empty p{margin:0 0 3px;font-size:15px}
 .empty p:last-child{margin:0}
 .empty .sub{font-size:14.5px}
-/* Playoffs: one round at a time (swiped, or the arrows, in one row with the round's name, the dots, and its week); or,
-   on a computer with room for it, every round side by side, each later round's games between the ones that lead to
-   them, the round's name and week over its first game, and the third place game right under the championship (an
-   unseen copy of it above the championship keeps the championship level with the games before it) */
+/* Playoffs: on a phone one round at a time (swiped, or the arrows, in one row with the round's name, the dots, and its
+   week); on a computer with room for it, the whole bracket: every round side by side, each game between the two that
+   lead to it with lines joining them, the round's name and week over its first game, and the third place game right
+   under the championship (an unseen copy of it above the championship keeps the championship level with the games
+   before it) */
 .bracket{grid-auto-columns:100%;gap:16px;scroll-snap-type:x mandatory;scrollbar-width:none;overscroll-behavior-x:contain;align-items:start;overflow-y:hidden;transition:height .2s ease}
 .bracket::-webkit-scrollbar{display:none}
 .bracket .round{scroll-snap-align:start;scroll-snap-stop:always}
 .bracket .games{justify-content:flex-start}
+.gslot.bye,.gthird.ghost{display:none}
 .bk-nav{display:flex;align-items:center;gap:10px;margin:0 0 12px}
 .bk-r,.bk-w{flex:1 1 0;min-width:0;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
 .bk-r{font-size:15px}
@@ -794,15 +796,50 @@ img.nfl{width:16px;height:16px;object-fit:contain;flex:none;vertical-align:-3px}
 .bk-dots{display:flex;gap:7px}
 .bk-dots i{width:8px;height:8px;border-radius:50%;background:var(--line)}
 .bk-dots i.on{background:var(--gold)}
-.bk.multi .gfirst > .glab,.gthird.ghost{display:none}
-/* (every round side by side, when each one has room for its names; otherwise one at a time, as on a phone) */
+.bk.multi .gfirst > .glab{display:none}
+/* (the whole bracket, when every round has room for its names; otherwise one round at a time, as on a phone) */
 .bk.all .bk-nav{display:none}
-.bk.all .bracket{grid-auto-columns:minmax(0,1fr);overflow:visible;scroll-snap-type:none;align-items:stretch;height:auto!important}
-.bk.all .bracket .games{justify-content:space-around;padding-top:30px}
-.bk.all .bracket .round.fin .games{justify-content:center}
-.bk.all .gfirst{position:relative}
-.bk.all .gfirst > .glab{display:flex;position:absolute;left:0;right:0;bottom:100%}
-.bk.all .gthird.ghost{display:block;visibility:hidden}
+.bk.all .bracket{grid-auto-columns:minmax(0,1fr);column-gap:36px;overflow:visible;scroll-snap-type:none;align-items:stretch;height:auto!important}
+.bk.all .bracket .games{gap:0}
+.bk.all .gslot{flex:1 1 0;display:flex;flex-direction:column;justify-content:center;position:relative;padding:6px 0}
+.bk.all .gslot.bye{display:flex;visibility:hidden}
+.bk.all .gbox{position:relative}
+/* (each round's name and week head its column; on a phone they're in the row with the arrows) */
+.rhd{display:none}
+.bk.all .rhd{display:block}
+.bk.all .gfirst > .glab{display:none}
+.bk.all .gthird{margin:12px 0 0}
+.bk.all .gthird.ghost{display:block;visibility:hidden;margin:0 0 12px}
+/* (the lines: out of each game to the right, down or up to the middle of its pair, and into the game the pair leads to) */
+.bk.all .round:not(:last-child) .gslot::after{content:"";position:absolute;right:-18px;width:18px;border:0 solid var(--line)}
+.bk.all .round:not(:last-child) .gslot:nth-child(odd)::after{top:50%;bottom:0;border-top-width:2px;border-right-width:2px;border-top-right-radius:10px}
+.bk.all .round:not(:last-child) .gslot:nth-child(even)::after{top:0;bottom:50%;border-bottom-width:2px;border-right-width:2px;border-bottom-right-radius:10px}
+.bk.all .round:not(:first-child) .gslot::before{content:"";position:absolute;left:-18px;top:50%;width:18px;border-top:2px solid var(--line)}
+/* (a little smaller in the bracket, so the names fit) */
+.bk.all .bteam{grid-template-columns:16px 26px minmax(0,1fr) auto;column-gap:7px;padding:6px 8px 6px 4px;min-height:40px}
+.bk.all .bteam .sd{font-size:13px}
+.bk.all .bteam .tl{width:26px;height:26px;border-radius:7px}
+.bk.all .bteam .bnm{font-size:14.5px}
+.bk.all .bteam .bsc{font-size:19px}
+.bk.all .bteam .pj{font-size:11.5px;line-height:14px}
+/* Two rounds at a time on a computer (when the whole bracket doesn't fit, and the app's Standings page): the arrows at
+   the right of the title or the heading move one round at a time, each round's name and week head its column, and the
+   cards keep their phone size */
+.bk-hd{display:flex;align-items:flex-end;justify-content:space-between;gap:12px}
+.bk-hd > .sh{flex:1 1 auto;min-width:0}
+.ph.bk-ph{display:grid;grid-template-columns:minmax(0,1fr);grid-auto-columns:auto;grid-auto-flow:column;column-gap:12px;align-items:center}
+.ph.bk-ph > .lede{grid-row:2;grid-column:1/-1}
+.bk-arr{display:none;align-items:center;gap:8px;flex:none}
+.bk-hd.two .bk-arr,.bk-ph.two .bk-arr{display:flex}
+.bk-hd.two .bk-arr{margin:0 0 9px}
+.bk.two .round.off{display:none}
+.bk.two .round.w0 .gslot::before,.bk.two .round.w1 .gslot::after{display:none}
+.bk.two .bteam{grid-template-columns:20px 30px minmax(0,1fr) auto;column-gap:9px;padding:8px 8px 8px 6px;min-height:46px}
+.bk.two .bteam .sd{font-size:14.5px}
+.bk.two .bteam .tl{width:30px;height:30px;border-radius:8px}
+.bk.two .bteam .bnm{font-size:16px}
+.bk.two .bteam .bsc{font-size:21px}
+.bk.two .bteam .pj{font-size:12.5px;line-height:15px}
 /* League Rules: a chip for each part, then short tables at the left (the label column as wide as its longest label) */
 .chips{display:flex;gap:6px;flex-wrap:wrap;margin:0 0 12px}
 .chip{display:inline-block;border:1px solid var(--line);background:var(--panel);border-radius:999px;padding:6px 12px;font-weight:600;font-size:13.5px;cursor:pointer;color:var(--muted);text-decoration:none}
@@ -829,14 +866,22 @@ img.nfl{width:16px;height:16px;object-fit:contain;flex:none;vertical-align:-3px}
   .wordmark{font-size:16px}
   .season-cols{grid-template-columns:minmax(0,1fr) minmax(0,1fr);gap:12px}
 }
+/* every page at least as tall as the screen: a page shorter than the screen (the League menu) made the bottom of the
+   screen jump in the iPhone's home-screen app */
+body{min-height:100vh}
 /* ===== SHARED LAYOUT END ===== */
+/* (the app's Standings page: on a computer the Playoff Teams go to the side column) */
+@media (min-width:1100px){body.dk-rail .po-teams.in-st{display:none}}
 /* Standings | Points and the division choices: across the whole line, each button as wide as its words plus an even
    share of what's left (each group's share set by its number of buttons), at the same height as before. On Total
    Points an invisible copy of the division choices keeps Standings | Points the same size as on Standings. */
 .segs.fill{max-width:620px}
-/* (every button in a switch the same width: as wide as its longest label, or wider to fill the line; two switches
-   that don't fit on one line each take a whole line) */
+/* (every button in a switch the same width: as wide as its longest label, or wider to fill the line) */
 .segs.fill .seg{display:grid;grid-auto-flow:column;grid-auto-columns:1fr;flex:1 1 0;min-width:max-content}
+/* (never two lines: when every button can't be the same width, each is as wide as its words plus an even share of
+   what's left) */
+.segs.fill,.segs.fill.two{flex-wrap:nowrap}
+.segs.fill.loose .seg{grid-auto-columns:auto}
 .segs.fill .seg[data-ghost]{visibility:hidden;height:0;padding-top:0;padding-bottom:0;border-top-width:0;border-bottom-width:0;overflow:hidden}
 .segs.fill.two .seg button{font-stretch:100%}
 @media (max-width:520px){.segs.fill.two .seg button{font-stretch:88%}}
@@ -1294,7 +1339,9 @@ img.tl{background:transparent}
 .hm.h1,:is(.ins,.dk-side) .bar.h1 i{background:color-mix(in srgb,var(--up) 78%,transparent)}
 .hm.h1{color:#fff}
 .hm.h2,:is(.ins,.dk-side) .bar.h2 i{background:color-mix(in srgb,var(--up) 34%,transparent)}
-.hm.h3,:is(.ins,.dk-side) .bar.h3 i{background:color-mix(in srgb,var(--muted) 26%,transparent)}
+/* (the middle third: the theme's gold, so ranks read green, yellow, and red everywhere) */
+.hm.h3{background:color-mix(in srgb,#ffb612 34%,transparent);color:#6b4a00}
+:is(.ins,.dk-side) .bar.h3 i{background:#ffb612}
 .hm.h4,:is(.ins,.dk-side) .bar.h4 i{background:color-mix(in srgb,var(--down) 34%,transparent)}
 .hm.h5,:is(.ins,.dk-side) .bar.h5 i{background:color-mix(in srgb,var(--down) 78%,transparent)}
 .hm.h5{color:#fff}
@@ -1378,7 +1425,7 @@ em.up{color:var(--up)}em.dn{color:var(--down)}
 .sp-row{display:grid;grid-template-columns:62px minmax(0,1fr) 38px;align-items:center;gap:10px;width:100%;margin:0;padding:3px 0;border:0;background:transparent;font:inherit;color:inherit;text-align:left;cursor:pointer}
 .sp-l{font-size:13px;font-weight:800}
 .sp-r{font-size:13px;font-weight:800;text-align:right}
-.sp-r.h1,.sp-r.h2{color:var(--up)}.sp-r.h4,.sp-r.h5{color:var(--down)}.sp-r.h3{color:var(--muted)}
+.sp-r.h1,.sp-r.h2{color:var(--up)}.sp-r.h4,.sp-r.h5{color:var(--down)}.sp-r.h3{color:#8f6200}
 .ins-chart{padding:12px 10px 4px}
 .wk-bars{display:grid;grid-auto-flow:column;grid-auto-columns:minmax(0,1fr);gap:4px;height:184px;padding-top:16px;box-sizing:border-box}
 :is(.ins,.dk-side) .wb{display:flex;flex-direction:column;align-items:center;min-width:0}
@@ -1446,6 +1493,7 @@ em.up{color:var(--up)}em.dn{color:var(--down)}
 .ins-hint{display:flex;align-items:center;gap:6px;margin:6px 0 0;font-size:13px;font-weight:600;color:var(--muted)}
 .ins-hint svg{flex:none;width:15px;height:15px;color:var(--gold-text)}
 tr.ins-tap{cursor:pointer}
+@media (hover:hover){.tbl tr.ins-tap:hover td{background:var(--panel2)}}
 .ins-chip{display:inline-grid;place-items:center;width:26px;height:26px;margin-left:auto;border-radius:8px;color:var(--gold-text);background:color-mix(in srgb,var(--gold) 14%,transparent);flex:none;cursor:pointer}
 .ins-chip svg{width:15px;height:15px}
 .pc-ins{display:flex;align-items:center;gap:10px;width:100%;margin:10px 0 2px;padding:10px 12px;border-radius:12px;border:1px solid color-mix(in srgb,var(--gold) 45%,var(--line));background:color-mix(in srgb,var(--gold) 12%,var(--panel));color:var(--text);font:inherit;font-weight:800;font-size:15px;text-align:left;cursor:pointer}
@@ -1501,14 +1549,14 @@ tr.ins-tap{cursor:pointer}
 /* dark mode: the same colors, clean (a tint with the number in its color, never a muddy fill) */
 @media (prefers-color-scheme: dark){:root:not([data-theme="light"]) .hm.h1{background:color-mix(in srgb,var(--up) 30%,transparent);color:color-mix(in srgb,var(--up) 70%,#fff)}
   :root:not([data-theme="light"]) .hm.h2{background:color-mix(in srgb,var(--up) 15%,transparent);color:color-mix(in srgb,var(--up) 80%,var(--text))}
-  :root:not([data-theme="light"]) .hm.h3{background:color-mix(in srgb,var(--muted) 16%,transparent);color:var(--text)}
+  :root:not([data-theme="light"]) .hm.h3{background:color-mix(in srgb,#ffb612 18%,transparent);color:#ffc53d}
   :root:not([data-theme="light"]) .hm.h4{background:color-mix(in srgb,var(--down) 15%,transparent);color:color-mix(in srgb,var(--down) 80%,var(--text))}
   :root:not([data-theme="light"]) .hm.h5{background:color-mix(in srgb,var(--down) 30%,transparent);color:color-mix(in srgb,var(--down) 70%,#fff)}
   :root:not([data-theme="light"]) .bar.h2 i{background:color-mix(in srgb,var(--up) 50%,transparent)}
   :root:not([data-theme="light"]) .bar.h4 i{background:color-mix(in srgb,var(--down) 50%,transparent)}}
 :root[data-theme="dark"] .hm.h1{background:color-mix(in srgb,var(--up) 30%,transparent);color:color-mix(in srgb,var(--up) 70%,#fff)}
 :root[data-theme="dark"] .hm.h2{background:color-mix(in srgb,var(--up) 15%,transparent);color:color-mix(in srgb,var(--up) 80%,var(--text))}
-:root[data-theme="dark"] .hm.h3{background:color-mix(in srgb,var(--muted) 16%,transparent);color:var(--text)}
+:root[data-theme="dark"] .hm.h3{background:color-mix(in srgb,#ffb612 18%,transparent);color:#ffc53d}
 :root[data-theme="dark"] .hm.h4{background:color-mix(in srgb,var(--down) 15%,transparent);color:color-mix(in srgb,var(--down) 80%,var(--text))}
 :root[data-theme="dark"] .hm.h5{background:color-mix(in srgb,var(--down) 30%,transparent);color:color-mix(in srgb,var(--down) 70%,#fff)}
 :root[data-theme="dark"] .bar.h2 i{background:color-mix(in srgb,var(--up) 50%,transparent)}
@@ -1544,7 +1592,7 @@ tr.ins-tap{cursor:pointer}
   .ins-list.two.nr .ins-meter{justify-content:flex-start}
   .ins-list.two.nr .ins-meter b{min-width:44px;text-align:right}
 }
-/* Trending: a player opens their insights */
+/* Trending: a player opens their player card */
 .ins-list.tr button.ins-row{cursor:pointer}
 /* Position Ranks: green at the top, the theme’s gold in the middle, red at the bottom (the same gold on every site) */
 .ins-spots .sp-row .bar.h1 i,.ins-spots .sp-row .bar.h2 i{background:var(--up)}
@@ -1627,6 +1675,11 @@ a.dk-game:hover{background:color-mix(in srgb,var(--gold) 8%,transparent)}
 .dk-gt em small{font-weight:600;font-size:11px;color:var(--muted);margin-left:4px;font-stretch:100%}
 .dk-gt.won b,.dk-gt.won em{color:var(--text)}
 
+/* the side column's Playoff Teams: each team's place, in gold while it's still alive (a team that's out is dimmed) */
+.dk-tag{font-size:12px;font-weight:800;color:var(--muted)}
+.dk-tag.on{color:var(--gold-text)}
+.dk-row.dk-po.out .dk-tn b{color:var(--muted)}
+.dk-row.dk-po.hl{background:color-mix(in srgb,var(--gold) 11%,transparent)}
 
 /* ===== The new look: depth, icons, and a color for each position ===== */
 :root{--lift:0 1px 0 rgba(255,255,255,.045) inset,0 1px 2px rgba(0,0,0,.28),0 10px 24px -14px rgba(0,0,0,.65);--lift-sm:0 1px 0 rgba(255,255,255,.06) inset,0 1px 2px rgba(0,0,0,.3);--sheen:linear-gradient(180deg,rgba(255,255,255,.035),rgba(255,255,255,0) 46%);--edge:color-mix(in srgb,var(--line) 78%,transparent);--glass:color-mix(in srgb,var(--bg) 82%,transparent)}
