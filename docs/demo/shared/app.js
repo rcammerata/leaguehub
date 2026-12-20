@@ -1,6 +1,6 @@
-/* League Hub app, built 2026-12-20 18:36 */
+/* League Hub app, built 2026-12-20 19:22 */
 ;
-window.LH_CONFIG = {"api":"","product":{"id":"leaguehub","name":"League Hub","shortName":"League Hub","tabTitle":"","color":"#2f81f7","logo":{"type":"preset","value":"football","color":"#2f81f7"},"marks":{},"defaults":{"brand.color":"#2f81f7","brand.logo":{"type":"preset","value":"football","color":"#2f81f7"}},"appUrl":"","docsUrl":"https://github.com/rcammerata/leaguehub/blob/main/docs/setup.md","history":[],"publicTabs":null,"espnTrial":false,"txRule":null,"feedback":false,"iconUrl":"https://raw.githubusercontent.com/rcammerata/leaguehub/main/docs/images/icon-192.png","logoBase":"https://rcammerata.github.io/leaguehub/logos/","oneTime":[],"selfHost":true},"version":"2026-12-20 18:36","demo":true};
+window.LH_CONFIG = {"api":"","product":{"id":"leaguehub","name":"League Hub","shortName":"League Hub","tabTitle":"","color":"#2f81f7","logo":{"type":"preset","value":"football","color":"#2f81f7"},"marks":{},"defaults":{"brand.color":"#2f81f7","brand.logo":{"type":"preset","value":"football","color":"#2f81f7"}},"appUrl":"","docsUrl":"https://github.com/rcammerata/leaguehub/blob/main/docs/setup.md","history":[],"publicTabs":null,"espnTrial":false,"txRule":null,"feedback":false,"iconUrl":"https://raw.githubusercontent.com/rcammerata/leaguehub/main/docs/images/icon-192.png","logoBase":"https://rcammerata.github.io/leaguehub/logos/","oneTime":[],"selfHost":true},"version":"2026-12-20 19:22","demo":true};
 ;
 /*
  * League engine, part 1: shared helpers.
@@ -6282,12 +6282,12 @@ const IC = {
       // projected one, by the league's own seeding, until the bracket is set, then the real one). Every tile opens all
       // the teams ranked by its number (Power and the odds open those Insights tabs with this team marked).
       const d = moved(t), oddsTo = '#insights/odds/' + encodeURIComponent(k);
-      const powerTile = ['power', 'Power Rank', '#' + t.power, d > 0 ? '<em class="up">' + svg('up') + d + '</em>' : d < 0 ? '<em class="dn">' + svg('down') + (-d) + '</em>' : '', HUE.gold, '#insights/power/' + encodeURIComponent(k)];
+      const powerTile = ['power', 'Power Rank', ordinal(t.power), d > 0 ? '<em class="up">' + svg('up') + d + '</em>' : d < 0 ? '<em class="dn">' + svg('down') + (-d) + '</em>' : '', HUE.gold, '#insights/power/' + encodeURIComponent(k)];
       const highsTile = ['star', L.whp ? 'Weekly High Points' : 'Top Scores', count(t.hs), '', HUE.teal, '#rank/highs/' + encodeURIComponent(k)];
-      const seedTile = seedsSet ? ['bracket', 'Seed', t.seed ? '#' + t.seed : 'Out', '', HUE.violet, '#rank/seed/' + encodeURIComponent(k)] : ['order', 'Projected Seed', t.pseed ? '#' + t.pseed : '–', '', HUE.violet, '#rank/pseed/' + encodeURIComponent(k)];
+      const seedTile = seedsSet ? ['bracket', 'Seed', t.seed ? ordinal(t.seed) : 'Out', '', HUE.violet, '#rank/seed/' + encodeURIComponent(k)] : ['order', 'Projected Seed', t.pseed ? ordinal(t.pseed) : '–', '', HUE.violet, '#rank/pseed/' + encodeURIComponent(k)];
       const tiles = [powerTile, highsTile, ['odds', CH + ' Odds', pct(t.champ), '', HUE.green, oddsTo], TPL ? ['bars', 'Total Points Odds', pct(t.tp), '', HUE.blue, oddsTo] : seedTile];
       const spots = slotCols.concat([{ key: 'bench', label: 'Bench' }]).map(c => { const r = t.colRank[c.key];
-        return '<button type="button" class="sp-row"' + go('#rank/spot-' + encodeURIComponent(c.key) + '/' + encodeURIComponent(k), me) + '><span class="sp-l">' + ptag(c.label) + '</span><span class="bar ' + heat(r) + '"><i style="width:' + fillOf(r) + '%"></i></span><span class="sp-r ' + heat(r) + '">#' + r + '</span></button>'; }).join('');
+        return '<button type="button" class="sp-row"' + go('#rank/spot-' + encodeURIComponent(c.key) + '/' + encodeURIComponent(k), me) + '><span class="sp-l">' + ptag(c.label) + '</span><span class="bar ' + heat(r) + '"><i style="width:' + fillOf(r) + '%"></i></span><span class="sp-r ' + heat(r) + '">' + ordinal(r) + '</span></button>'; }).join('');
       // this week's game opens its matchup; a later one opens that team's insights
       const gameTo = H.game ? H.game(k) : '';
       const nextRow = (w, o, line, right, cls, to) => '<button type="button" class="item ins-next"' + go(to, me) + '><span class="nx-w">Wk ' + w + '</span><span class="tw">' + logo(o) + '<span class="nx-t"><span class="tn">' + esc(o.name) + '</span><span class="t2">' + esc(line) + '</span></span></span><span class="nx-p ' + (cls || '') + '">' + right + '</span></button>';
@@ -6357,7 +6357,7 @@ const IC = {
       // (the seeds: the bracket's, or, before it's set, where each team would be seeded if the season ended today)
       if (metric === 'seed' || metric === 'pseed') { const real = metric === 'seed', sd = (t) => real ? t.seed : t.pseed;
         const rows = teams.slice().sort((a, b) => (sd(a) || 99) - (sd(b) || 99) || a.stand - b.stand).map(t => ({ t, n: sd(t), rank: sd(t) || '–' }));
-        return rankPage(real ? 'bracket' : 'order', HUE.violet, real ? 'Playoff Seeds' : 'Projected Seeds', rows, x => val(x.n ? '#' + x.n : 'Out'), real ? '' : 'If the season ended today', mark); }
+        return rankPage(real ? 'bracket' : 'order', HUE.violet, real ? 'Playoff Seeds' : 'Projected Seeds', rows, x => val(x.n ? ordinal(x.n) : 'Out'), real ? '' : 'If the season ended today', mark); }
       if (metric === 'best') return rankPage('up', HUE.green, 'Best Week', ranked(t => Math.max(...t.weeks)), x => val(r1(x.n), 'Week ' + L.weeks[x.t.weeks.indexOf(x.n)]), '', mark);
       if (metric === 'worst') return rankPage('down', HUE.coral, 'Worst Week', ranked(t => Math.min(...t.weeks)), x => val(r1(x.n), 'Week ' + L.weeks[x.t.weeks.indexOf(x.n)]), '', mark);
       if (metric === 'last3') return rankPage('pulse', HUE.gold, 'Last 3 Weeks', ranked(t => t.last3), x => val(r1(x.n), 'a week'), '', mark);
@@ -6686,7 +6686,7 @@ const IC = {
   const glanceCard = (I, from) => {
     const me = APP.myTeam(), t = I.teams.filter(x => String(x.id) === String(me))[0]; if (!t) return '';
     const L = I.league, PO = !!L.po, CH = L.champ || 'Championship', ic = (n, c) => INS.chip(n, c), to = deskLink('#ti/' + encodeURIComponent(me), from);
-    const rows = [INS.desk.row({ link: to, pic: ic('power', HUE[0]), name: 'Power Rank', val: '#' + t.power }),
+    const rows = [INS.desk.row({ link: to, pic: ic('power', HUE[0]), name: 'Power Rank', val: INS.ordinal(t.power) }),
       INS.desk.row({ link: to, pic: ic('odds', HUE[5]), name: PO ? CH + ' Odds' : 'Playoff Odds', val: INS.pct(PO ? t.champ : t.odds) }),
       PO && L.tp ? INS.desk.row({ link: to, pic: ic('bars', HUE[2]), name: 'Total Points Odds', val: INS.pct(t.tp) }) : INS.desk.row({ link: to, pic: ic('clover', HUE[3]), name: 'Luck', val: INS.sgn(t.luck), vsub: 'wins' }),
       INS.desk.row({ link: to, pic: ic('target', HUE[1]), name: 'Best Lineups', val: t.eff + '%' })];

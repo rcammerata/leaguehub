@@ -205,7 +205,7 @@
   const glanceCard = (I, from) => {
     const me = APP.myTeam(), t = I.teams.filter(x => String(x.id) === String(me))[0]; if (!t) return '';
     const L = I.league, PO = !!L.po, CH = L.champ || 'Championship', ic = (n, c) => INS.chip(n, c), to = deskLink('#ti/' + encodeURIComponent(me), from);
-    const rows = [INS.desk.row({ link: to, pic: ic('power', HUE[0]), name: 'Power Rank', val: '#' + t.power }),
+    const rows = [INS.desk.row({ link: to, pic: ic('power', HUE[0]), name: 'Power Rank', val: INS.ordinal(t.power) }),
       INS.desk.row({ link: to, pic: ic('odds', HUE[5]), name: PO ? CH + ' Odds' : 'Playoff Odds', val: INS.pct(PO ? t.champ : t.odds) }),
       PO && L.tp ? INS.desk.row({ link: to, pic: ic('bars', HUE[2]), name: 'Total Points Odds', val: INS.pct(t.tp) }) : INS.desk.row({ link: to, pic: ic('clover', HUE[3]), name: 'Luck', val: INS.sgn(t.luck), vsub: 'wins' }),
       INS.desk.row({ link: to, pic: ic('target', HUE[1]), name: 'Best Lineups', val: t.eff + '%' })];
