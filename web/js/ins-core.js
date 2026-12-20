@@ -141,7 +141,7 @@ const IC = {
     const powerPanel = '<div class="card list ins-list">' + byPower.map(t => row(t, '', FROM) +
         '<span class="ins-rk ins-rkc"><b>' + t.power + '</b>' + move(t) + '</span>' + logo(t) +
         '<span class="ins-tn"><b>' + esc(short(t)) + '</b><small>' + rec(t) + ', ' + r1(t.avg) + ' a week</small></span>' +
-        '<span class="ins-chips">' + slotCols.map(c => '<i class="hm ' + heat(t.colRank[c.key]) + '" title="' + esc(c.label) + ': #' + t.colRank[c.key] + '">' + esc(c.label) + '</i>').join('') + '</span>' +
+        '<span class="ins-chips">' + slotCols.map(c => '<i class="hm ' + heat(t.colRank[c.key]) + '" title="' + esc(c.label) + ': ' + ordinal(t.colRank[c.key]) + '">' + esc(c.label) + '</i>').join('') + '</span>' +
         '<span class="ins-meter"><span class="bar"><i style="width:' + t.cols.power + '%"></i></span><b>' + t.cols.power + '</b></span></button>').join('') + '</div>';
     // Rosters: R.O.S. is each team's best lineup by the players' values for the weeks left; Week # is this week's
     const rcols = [{ key: 'ros', label: 'R.O.S.' }, { key: 'now', label: 'Week ' + L.cur }].concat(slotCols, [{ key: 'bench', label: 'Bench' }]);
@@ -179,11 +179,11 @@ const IC = {
       byLuck.map((t, i) => row(t, '', FROM) + logo(t) + '<span class="ins-tn"><b>' + esc(short(t)) + '</b><small>' + rec(t) + '<span class="ph-only">, ' + r1(t.ew) + ' expected wins</span></small></span>' +
         '<span class="ins-c ins-w">' + winsOf(t) + '</span><span class="ins-c">' + r1(t.ew) + '</span>' +
         '<span class="ins-luck"><span class="dv"><i class="' + (t.luck >= 0 ? 'pos' : 'neg') + '" style="width:' + (Math.abs(t.luck) / maxLuck * 50) + '%"></i></span><b class="' + (t.luck >= 0 ? 'pos' : 'neg') + '">' + sgn(t.luck) + '</b></span></button>').join('') + '</div>';
-    // (each award: its number, what the number is in, and a line saying what it means: who they beat, or when)
+    // (each award: its number, what the number is in, and a line saying what it means: who they beat and when, or when)
     const awardsPanel = '<div class="ins-awards n' + I.awards.length + '">' + I.awards.map(a => { const t = teams.filter(x => x.name === a.name)[0];
         return '<button type="button" class="card ins-aw"' + (t ? toTeam(t, FROM) : '') + '><span class="aw-h">' + chip(a.k, AC[a.k] || HUE.gold) + '<span class="aw-t">' + esc(a.title) + '</span></span>' +
           '<span class="aw-n"><b>' + esc(a.name) + '</b></span><span class="aw-v">' + (a.pre ? '<small>' + esc(a.pre) + '</small>' : '') + '<b>' + esc(a.big) + '</b>' + (a.unit ? '<small>' + esc(a.unit) + '</small>' : '') + '</span>' +
-          (a.otherName ? '<span class="aw-o">over ' + esc(a.otherName) + '</span>' : a.sub ? '<span class="aw-o">' + esc(a.sub) + '</span>' : '') + '</button>'; }).join('') + '</div>';
+          (a.otherName ? '<span class="aw-o">over ' + esc(a.otherName) + (a.sub ? ' in ' + esc(a.sub) : '') + '</span>' : a.sub ? '<span class="aw-o">' + esc(a.sub) + '</span>' : '') + '</button>'; }).join('') + '</div>';
     // (a Trending player opens their player card, which leads to their insights; without a card, straight to the insights)
     const trendTap = (x) => x.id ? (H.card ? H.card(x) : (!H.hasPlayer || H.hasPlayer(x.id) ? go('#pi/' + encodeURIComponent(x.id), FROM) : '')) : '';
     // Trending: the most-added players in Sleeper leagues today; a free agent says FA, and a player on a team says whose
@@ -213,15 +213,18 @@ const IC = {
     // ---- A team's insights
     // a bar's number sits on the bar, or above its marker line when that line is just over the bar
     const lab = (bar, mark) => mark != null && mark > bar && mark - bar < 8 ? mark : bar;
-    const weekBars = (t) => { const mx = Math.max(...teams.map(x => Math.max(...x.weeks))) * 1.04;
-      const cols = L.weeks.map((w, i) => ({ w, v: t.weeks[i], med: L.medians[i], res: APP ? t.wl[i] : (t.weeks[i] >= L.medians[i] ? 'W' : 'L') }));
+    // (each bar is the week's score, green for a win and red for a loss, and its line the team's projection for that
+    // week; without the wins and losses, green is above the league's median and red below)
+    const weekBars = (t) => { const nums = (a) => (a || []).filter(v => v != null && isFinite(v)), mx = Math.max(...teams.map(x => Math.max(...nums(x.weeks), ...nums(x.proj)))) * 1.04;
+      const wl = (t.wl || []).some(Boolean), pr = (i) => t.proj && t.proj[i] != null ? t.proj[i] : null;
+      const cols = L.weeks.map((w, i) => ({ w, v: t.weeks[i], pr: pr(i), res: wl ? t.wl[i] : APP ? '' : (t.weeks[i] >= L.medians[i] ? 'W' : 'L') })), anyPr = cols.some(c => c.pr != null);
       // (with Total Points, the playoff weeks still to come too, so the chart runs to the last week; the playoffs sit in a band)
       if (PO && TPL) for (let w = statLast + 1; w <= L.lastWeek; w++) cols.push({ w, next: true });
       const n = cols.length, k = cols.findIndex(c => c.w > L.reg), m = k < 0 ? 0 : n - k;
       const band = PO && TPL && m ? '<span class="wk-po" style="left:calc((100% - ' + (n - 1) * 4 + 'px) / ' + n + ' * ' + k + ' + ' + (k * 4 - 2) + 'px);width:calc((100% - ' + (n - 1) * 4 + 'px) / ' + n + ' * ' + m + ' + ' + ((m - 1) * 4 + 2) + 'px)"></span>' : '';
       return '<div class="card ins-chart"><div class="wk-bars' + (n > 15 ? ' many' : '') + '">' + band + cols.map(c => c.next ? '<div class="wb wnext"><span class="wb-c"></span><span class="wb-x">' + c.w + '</span></div>'
-        : '<div class="wb" title="Week ' + c.w + ': ' + r1(c.v) + '"><span class="wb-c"><i class="' + (c.res === 'W' ? 'w' : c.res === 'L' ? 'l' : 't') + '" style="height:' + (c.v / mx * 100) + '%"></i><em style="bottom:' + (c.med / mx * 100) + '%"></em><span class="wb-v" style="bottom:' + lab(c.v / mx * 100, c.med / mx * 100) + '%">' + Math.round(c.v) + '</span></span><span class="wb-x">' + c.w + '</span></div>').join('') + '</div>' +
-        '<div class="ins-key">' + (APP ? '<span><i class="w"></i>Win</span><span><i class="l"></i>Loss</span>' : '<span><i class="w"></i>Above the median</span><span><i class="l"></i>Below</span>') + '<span><em></em>League median</span>' + (band ? '<span><i class="ipo"></i>Playoffs</span>' : '') + '</div></div>'; };
+        : '<div class="wb" title="Week ' + c.w + ': ' + r1(c.v) + (c.pr != null ? ', projected ' + r1(c.pr) : '') + '"><span class="wb-c"><i class="' + (c.res === 'W' ? 'w' : c.res === 'L' ? 'l' : 't') + '" style="height:' + (c.v / mx * 100) + '%"></i>' + (c.pr != null ? '<em style="bottom:' + (c.pr / mx * 100) + '%"></em>' : '') + '<span class="wb-v" style="bottom:' + lab(c.v / mx * 100, c.pr != null ? c.pr / mx * 100 : null) + '%">' + Math.round(c.v) + '</span></span><span class="wb-x">' + c.w + '</span></div>').join('') + '</div>' +
+        '<div class="ins-key">' + (wl || APP ? '<span><i class="w"></i>Win</span><span><i class="l"></i>Loss</span>' : '<span><i class="w"></i>Above the median</span><span><i class="l"></i>Below</span>') + (anyPr ? '<span><em></em>Projected</span>' : '') + (band ? '<span><i class="ipo"></i>Playoffs</span>' : '') + '</div></div>'; };
     // (a count of weeks: a shared top score counts as a part of one)
     const count = (n) => String(Math.round((Number(n) || 0) * 100) / 100);
     const seedsSet = PO || teams.some(x => x.seed);
@@ -253,12 +256,12 @@ const IC = {
         } else {
           hasGames = true;
           const o = byId[String(g.opp)] || teams.filter(x => x.name === g.opp)[0], lv = t.live || {}, on = !APP && lv.a + lv.oa > 0, done = on && lv.a === lv.p && lv.oa === lv.op;
-          const line = g.round + ', ' + (APP ? rec(o) + ', Power #' + o.power : (on ? r1(lv.a) + ' to ' + r1(lv.oa) + (done ? ', Final' : ', Proj. ' + r1(lv.p) + ' to ' + r1(lv.op)) : 'Proj. ' + r1(lv.p) + ' to ' + r1(lv.op)));
+          const line = g.round + ', ' + (APP ? rec(o) + ', ' + ordinal(o.power) + ' in power' : (on ? r1(lv.a) + ' to ' + r1(lv.oa) + (done ? ', Final' : ', Proj. ' + r1(lv.p) + ' to ' + r1(lv.op)) : 'Proj. ' + r1(lv.p) + ' to ' + r1(lv.op)));
           left = nextRow(g.w, o, line, done || g.done ? (g.chance >= 50 ? 'Won' : 'Lost') : chance(g.chance), chanceCls(g.chance), g.w === L.cur && gameTo ? gameTo : '#ti/' + encodeURIComponent(tKey(o)));
         }
       } else if (APP) {
         hasGames = t.left.length > 0;
-        left = t.left.length ? t.left.map(g => { const o = byId[String(g.opp)]; return nextRow(g.w, o, rec(o) + ', Power #' + o.power, chance(g.chance), chanceCls(g.chance), g.w === L.cur && gameTo ? gameTo : '#ti/' + encodeURIComponent(tKey(o))); }).join('')
+        left = t.left.length ? t.left.map(g => { const o = byId[String(g.opp)]; return nextRow(g.w, o, rec(o) + ', ' + ordinal(o.power) + ' in power', chance(g.chance), chanceCls(g.chance), g.w === L.cur && gameTo ? gameTo : '#ti/' + encodeURIComponent(tKey(o))); }).join('')
           : '<div class="item two"><span class="faint">No regular season games left</span></div>';
       } else {
         const g = t.live || {}, o = teams.filter(x => x.name === g.opp)[0];
@@ -342,7 +345,7 @@ const IC = {
       const def = /DEF|DST|D\/ST/.test(P.pos || ''), photo = def ? (P.tm ? H.nfl(P.tm) : '') : H.photo(P.id), nfl = !def && P.tm ? H.nfl(P.tm) : '';
       const pname = def ? String(P.name || '').replace(/\s*D\/ST$/, '') + ' ' + DST : P.name;
       return (H.playerBack ? H.playerBack(P) : H.back('#insights', 'Insights')) + '<div class="ins pl-ins">' +
-        '<div class="pl-hd">' + (photo ? '<img class="pl-ph' + (def ? ' def' : '') + '" alt="" src="' + esc(photo) + '">' : '') + '<div><h1>' + esc(pname) + (nfl ? '<img class="nfl" alt="" src="' + esc(nfl) + '">' : '') + '</h1><p class="lede">' + ptag(P.pos) + (P.posRank ? ' #' + P.posRank + ' in points per game' : '') + (ptm ? '<br>' + esc(ptm.name) : '') + '</p></div></div>' +
+        '<div class="pl-hd">' + (photo ? '<img class="pl-ph' + (def ? ' def' : '') + '" alt="" src="' + esc(photo) + '">' : '') + '<div><h1>' + esc(pname) + (nfl ? '<img class="nfl" alt="" src="' + esc(nfl) + '">' : '') + '</h1><p class="lede">' + ptag(P.pos) + (P.posRank ? ' ' + ordinal(P.posRank) + ' in points per game' : '') + (ptm ? '<br>' + esc(ptm.name) : '') + '</p></div></div>' +
         '<div class="ti-grid"><div class="ti-a">' + sh('insights', 'At a Glance') +
         '<div class="ti-tiles six">' + tiles.map(x => '<div class="tile ti-tile" style="--c:' + x[4] + '">' + chip(x[0], x[4]) + '<b>' + x[2] + x[3] + '</b><small>' + esc(x[1]) + '</small></div>').join('') + '</div>' +
         sh('meter', 'Steady or Streaky') + '<div class="card ins-cv"><div class="cv-track"><i style="left:' + cv + '%"></i></div><div class="cv-l"><span>Steady</span><span>Streaky</span></div><p>Scores swing about ' + P.cv + '% from week to week.</p></div>' +

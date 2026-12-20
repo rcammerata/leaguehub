@@ -207,31 +207,46 @@
   const Phi = (z) => { const t = 1 / (1 + 0.2316419 * Math.abs(z)), d = 0.3989423 * Math.exp(-z * z / 2), p = d * t * (0.3193815 + t * (-0.3565638 + t * (1.781478 + t * (-1.821256 + t * 1.330274)))); return z > 0 ? 1 - p : p; };
   const winChance = (a, b) => Phi((T[a].mu - T[b].mu) / Math.sqrt(T[a].sigma * T[a].sigma + T[b].sigma * T[b].sigma));
   const standRank = rankBy(t => (T[t].w + T[t].tie / 2) * 1e5 + T[t].pf);
-  // ---- Awards for the last finished week
-  // (in a playoff week, the bracket's games: the others are just for fun)
-  const w0 = last, wgAll = weekGames(w0), wgPO = wgAll.filter(g => g.kind !== 'consolation'), wg0 = w0 > reg && wgPO.length ? wgPO : wgAll;
-  const games0 = wg0.map(g => { const a = score(w0, g.a), b = score(w0, g.b), bw = g.kind === 'consolation' || g.kind === 'regular' ? '' : bracketWinner(w0, g.a, g.b);
-    const aWon = bw ? bw === g.a : a >= b; return aWon ? { win: g.a, lose: g.b, ws: a, ls: b, m: a - b } : { win: g.b, lose: g.a, ws: b, ls: a, m: b - a }; });
-  // (whose score counts that week: everyone's in the regular season or with Total Points, otherwise the bracket's teams)
-  const busy0 = {}; wg0.forEach(g => { busy0[g.a] = busy0[g.b] = 1; });
-  const cnt0 = TP || w0 <= reg ? ids : ids.filter(t => busy0[t]);
-  const sc0 = cnt0.map(t => ({ t, v: score(w0, t) })).sort((a, b) => b.v - a.v);
-  let round0 = ''; if (w0 > reg && BR) BR.rounds.forEach(r => { if (r.weeks.indexOf(w0) > -1) round0 = r.name === 'Championship' ? CHAMP : r.name; });
-  const winners = games0.slice().sort((a, b) => a.ws - b.ws), losers = games0.slice().sort((a, b) => b.ls - a.ls);
-  const beatCount = (t) => cnt0.filter(o => o !== t && score(w0, t) > score(w0, o)).length;
-  // (one decimal place, like everywhere else; no closest game with one game, and no luckiest win or toughest loss when
-  // only a few teams played)
-  const f1 = (x) => (Math.round(x * 10) / 10).toFixed(1), few = cnt0.length < 6;
-  // each award: its number (big), what it's in (unit), and a line saying what it means (sub) or who it was against (other)
+  // ---- Awards for the season so far: every finished week, playoffs included, each saying when it happened
+  // (in a playoff week, the bracket's games, the others being just for fun; whose score counts: everyone's in the
+  // regular season or with Total Points, otherwise the bracket's teams')
+  const roundOf = (w) => { let n = ''; if (w > reg && BR) BR.rounds.forEach(r => { if (r.weeks.indexOf(w) > -1) n = r.name === 'Championship' ? CHAMP : r.name; }); return n; };
+  const multiWeek = (w) => !!(BR && BR.rounds.some(r => r.weeks.indexOf(w) > -1 && r.weeks.length > 1));
+  const seasonScores = [], seasonGames = [];
+  finals.forEach(w => {
+    const wgAll = weekGames(w), wgPO = wgAll.filter(g => g.kind !== 'consolation'), wg = w > reg && wgPO.length ? wgPO : wgAll;
+    const busy = {}; wg.forEach(g => { busy[g.a] = busy[g.b] = 1; });
+    const cnt = (TP || w <= reg ? ids : ids.filter(t => busy[t])).filter(t => isFinite(score(w, t)));
+    const place = (t) => cnt.filter(o => o !== t && score(w, o) > score(w, t)).length + 1;
+    cnt.forEach(t => seasonScores.push({ w, t, v: score(w, t) }));
+    // (a playoff round of two weeks or more is one game over all of them, so it isn't set against one-week games)
+    if (multiWeek(w)) return;
+    wg.forEach(g => {
+      const a = score(w, g.a), b = score(w, g.b), bw = g.kind === 'consolation' || g.kind === 'regular' ? '' : bracketWinner(w, g.a, g.b);
+      if (!isFinite(a) || !isFinite(b) || (!bw && a === b)) return;   // (a tie isn't a win or a loss)
+      const x = (bw ? bw === g.a : a > b) ? { win: g.a, lose: g.b, ws: a, ls: b } : { win: g.b, lose: g.a, ws: b, ls: a };
+      seasonGames.push(Object.assign(x, { w, m: x.ws - x.ls, few: cnt.length < 6, wp: place(x.win), lp: place(x.lose) }));
+    });
+  });
+  // (one decimal place, like everywhere else; a tie goes to the earlier week; no closest game with one game, and the
+  // luckiest win and toughest loss only from weeks when most of the league played)
+  const f1 = (x) => (Math.round(x * 10) / 10).toFixed(1);
   const ord = (n) => { const x = ['th', 'st', 'nd', 'rd'], v = n % 100; return n + (x[(v - 20) % 10] || x[v] || x[0]); };
-  const place = (t) => cnt0.filter(o => o !== t && score(w0, o) > score(w0, t)).length + 1, wkLabel = 'Week ' + w0 + (round0 ? ', ' + round0 : '');
+  const nth = (p) => (p > 1 ? ord(p) + '-' : '') + 'highest score', when = (w) => 'Week ' + w + (roundOf(w) ? ', ' + roundOf(w) : '');
+  const awFirst = (list, cmp) => list.slice().sort((a, b) => cmp(a, b) || a.w - b.w)[0];
+  const awHi = awFirst(seasonScores, (a, b) => b.v - a.v), awLo = awFirst(seasonScores, (a, b) => a.v - b.v);
+  const awWon = seasonGames.filter(g => g.m > 0), awMost = seasonGames.filter(g => !g.few);
+  const awBlow = awFirst(awWon, (a, b) => b.m - a.m), awClose = awFirst(awWon, (a, b) => a.m - b.m);
+  const awLucky = awFirst(awMost, (a, b) => b.wp - a.wp || a.ws - b.ws), awTough = awFirst(awMost, (a, b) => a.lp - b.lp || b.ls - a.ls);
+  // each award: its number (big), what it's in (unit), a line saying what it means and when (sub), and who it was
+  // against (other)
   const awards = [
-    { k: 'flame', title: 'Top Score', t: sc0[0].t, big: f1(sc0[0].v), unit: 'pts', sub: wkLabel },
-    { k: 'snow', title: 'Lowest Score', t: sc0[sc0.length - 1].t, big: f1(sc0[sc0.length - 1].v), unit: 'pts', sub: wkLabel },
-    (() => { const g = games0.slice().sort((a, b) => b.m - a.m)[0]; return { k: 'hammer', title: 'Biggest Blowout', t: g.win, other: g.lose, pre: 'by', big: f1(g.m), unit: 'pts' }; })(),
-    games0.length < 2 ? null : (() => { const g = games0.slice().sort((a, b) => a.m - b.m)[0]; return { k: 'scale', title: 'Closest Game', t: g.win, other: g.lose, pre: 'by', big: f1(g.m), unit: 'pts' }; })(),
-    few ? null : { k: 'clover', title: 'Luckiest Win', t: winners[0].win, big: f1(winners[0].ws), unit: 'pts', sub: 'only the week’s ' + ord(place(winners[0].win)) + '-highest score' },
-    few ? null : { k: 'cloud', title: 'Toughest Loss', t: losers[0].lose, big: f1(losers[0].ls), unit: 'pts', sub: 'the week’s ' + ord(place(losers[0].lose)) + '-highest score' }
+    awHi && { k: 'flame', title: 'Top Score', t: awHi.t, big: f1(awHi.v), unit: 'pts', sub: when(awHi.w) },
+    awLo && { k: 'snow', title: 'Lowest Score', t: awLo.t, big: f1(awLo.v), unit: 'pts', sub: when(awLo.w) },
+    awBlow && { k: 'hammer', title: 'Biggest Blowout', t: awBlow.win, other: awBlow.lose, pre: 'by', big: f1(awBlow.m), unit: 'pts', sub: 'Week ' + awBlow.w },
+    awWon.length < 2 ? null : { k: 'scale', title: 'Closest Game', t: awClose.win, other: awClose.lose, pre: 'by', big: f1(awClose.m), unit: 'pts', sub: 'Week ' + awClose.w },
+    awLucky && { k: 'clover', title: 'Luckiest Win', t: awLucky.win, big: f1(awLucky.ws), unit: 'pts', sub: 'only the ' + nth(awLucky.wp) + ' in Week ' + awLucky.w },
+    awTough && { k: 'cloud', title: 'Toughest Loss', t: awTough.lose, big: f1(awTough.ls), unit: 'pts', sub: 'the ' + nth(awTough.lp) + ' in Week ' + awTough.w }
   ].filter(Boolean);
   // ---- Weeks with the league's top score: every finished week, playoffs included (a shared top score counts as a part
   // of one, the way Money splits the weekly high score); Weekly High Points in a league that pays them, Top Scores otherwise
@@ -244,12 +259,18 @@
   const w1 = finals.filter(w => Object.keys((sd.lineups || {})[w] || {}).length)[0];
   const startPer = {}; ids.forEach(t => { const ro = w1 ? ((sd.lineups[w1] || {})[t] || []) : []; startPer[t] = ro.length ? L.bestBall(s, ro, info, id => proj(w1, id) || 0).total : 0; });
   const startRank = w1 && ids.every(t => startPer[t] > 0) ? rankBy(t => startPer[t]) : null;
+  // ---- Each team's projection for each finished week: its starters' projections that week (with the bench counting,
+  // its best lineup by projections), the line on its Week by Week chart; none when that week's lineup or projections
+  // aren't saved
+  const projOf = (w, t) => { const ro = ((sd.lineups || {})[w] || {})[t] || []; if (!ro.length) return null;
+    const tot = isBB(w) ? L.bestBall(s, ro, info, id => proj(w, id) || 0).total : ro.filter(e => L.isStarter(e.slot)).reduce((a, e) => a + (proj(w, e.id) || 0), 0);
+    return tot > 0 ? r1(tot) : null; };
   // ---- Team list
   const teamOut = ids.map(t => { const x = T[t], tm = teams.filter(y => y.id === t)[0];
     return { id: t, name: tm.name,
       w: x.w, l: x.l, tie: x.tie, pf: r1(x.pf), pa: r1(x.pa), apW: x.apW, apL: x.apL, ew: r1(x.ew), luck: r1(x.w + x.tie / 2 - x.ew),
       avg: r1(x.avg), last3: r1(x.last3), sd: r1(x.sd), eff: Math.round(x.effAvg * 100), leftTot: r1(x.leftTot), mu: r1(x.mu),
-      weeks: played.map(w => r1(x.weeks[w])), wl: played.map(w => x.wl[w] || ''), opp: played.map(w => x.opp[w] || ''), kind: played.map(w => x.kind[w] || (w <= reg ? 'regular' : '')),
+      weeks: played.map(w => r1(x.weeks[w])), proj: played.map(w => projOf(w, t)), wl: played.map(w => x.wl[w] || ''), opp: played.map(w => x.opp[w] || ''), kind: played.map(w => x.kind[w] || (w <= reg ? 'regular' : '')),
       seed: shownSeed[t] || null, pseed: seedNext[t] || null, hs: Math.round(highs[t] * 100) / 100, start: startRank ? startRank[t] : null, status: status[t] || null, game: gameNow[t] || null, champ: sure(Math.round(champ[t] / SIMS * 1000) / 10, can.champ[t]), fin: sure(Math.round(fin[t] / SIMS * 1000) / 10, can.fin[t]),
       tp: sure(Math.round(tp1[t] / SIMS * 1000) / 10, can.tp[t]), tp3: Math.round(tp3[t] / SIMS * 1000) / 10, tpRank: tpRank[t], tpTotal: r1(tpSoFar[t]),
       power: powerRank[t], prev: prevRank[t], stand: standRank[t], cols: Object.keys(cols).reduce((o, c) => { o[c] = cols[c][t]; return o; }, {}), colRank: Object.keys(colRank).reduce((o, c) => { o[c] = colRank[c][t]; return o; }, {}),
@@ -280,7 +301,7 @@
   const player = opts.pid ? playerOf(opts.pid) : null;
   const slotCols = SLOTS.map(k => ({ key: 's_' + k, label: slotLabel(k) }));
   const onRoster = {}; ids.forEach(t => (st.rosters[t] || []).forEach(e => { if (ppg[e.id] != null) onRoster[e.id] = r1(ppg[e.id]); }));
-  return { ppg: onRoster, slotCols, league: { name: s.league.name, season: s.league.season, cur, last, reg, lastWeek: lastWk, po: PO, tp: TP, champ: CHAMP, n: N, spots, playoffStart: s.playoffs.startWeek, me, weeks: played, regWeeks: regPlayed, medians, sims: SIMS, K, awardsWeek: w0, awardsRound: round0, whp }, teams: teamOut, awards: awards.map(a => Object.assign(a, { name: teams.filter(y => y.id === a.t)[0].name, otherName: a.other ? teams.filter(y => y.id === a.other)[0].name : '' })), player };
+  return { ppg: onRoster, slotCols, league: { name: s.league.name, season: s.league.season, cur, last, reg, lastWeek: lastWk, po: PO, tp: TP, champ: CHAMP, n: N, spots, playoffStart: s.playoffs.startWeek, me, weeks: played, regWeeks: regPlayed, medians, sims: SIMS, K, whp }, teams: teamOut, awards: awards.map(a => Object.assign(a, { name: teams.filter(y => y.id === a.t)[0].name, otherName: a.other ? teams.filter(y => y.id === a.other)[0].name : '' })), player };
 
   };
 
