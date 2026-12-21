@@ -1,6 +1,6 @@
-/* League Hub app, built 2026-12-20 23:59 */
+/* League Hub app, built 2026-12-21 01:20 */
 ;
-window.LH_CONFIG = {"api":"","product":{"id":"leaguehub","name":"League Hub","shortName":"League Hub","tabTitle":"","color":"#2f81f7","logo":{"type":"preset","value":"football","color":"#2f81f7"},"marks":{},"defaults":{"brand.color":"#2f81f7","brand.logo":{"type":"preset","value":"football","color":"#2f81f7"}},"appUrl":"","docsUrl":"https://github.com/rcammerata/leaguehub/blob/main/docs/setup.md","history":[],"publicTabs":null,"espnTrial":false,"txRule":null,"feedback":false,"iconUrl":"https://raw.githubusercontent.com/rcammerata/leaguehub/main/docs/images/icon-192.png","logoBase":"https://rcammerata.github.io/leaguehub/logos/","oneTime":[],"selfHost":true},"version":"2026-12-20 23:59","demo":true};
+window.LH_CONFIG = {"api":"","product":{"id":"leaguehub","name":"League Hub","shortName":"League Hub","tabTitle":"","color":"#2f81f7","logo":{"type":"preset","value":"football","color":"#2f81f7"},"marks":{},"defaults":{"brand.color":"#2f81f7","brand.logo":{"type":"preset","value":"football","color":"#2f81f7"}},"appUrl":"","docsUrl":"https://github.com/rcammerata/leaguehub/blob/main/docs/setup.md","history":[],"publicTabs":null,"espnTrial":false,"txRule":null,"feedback":false,"iconUrl":"https://raw.githubusercontent.com/rcammerata/leaguehub/main/docs/images/icon-192.png","logoBase":"https://rcammerata.github.io/leaguehub/logos/","oneTime":[],"selfHost":true},"version":"2026-12-21 01:20","demo":true};
 ;
 /*
  * League engine, part 1: shared helpers.
@@ -3092,12 +3092,15 @@ window.LH_CONFIG = {"api":"","product":{"id":"leaguehub","name":"League Hub","sh
   // starter is compared with their own original projection.
   const liveOf = (p) => { const g = APP.nflGame(p.tm); if (g && g !== 'BYE' ? g.s === 'post' : p.started && Number(p.r) === 0) return U.num(p.a); return (g && g !== 'BYE' ? g.s === 'in' : p.started && Number(p.r) > 0) ? V.player(p) : U.num(p.p); };
   APP.trendOf = (sc) => (sc && sc.starters || []).filter(p => p && p.id).reduce((t, p) => t + liveOf(p) - U.num(p.p), 0);
-  APP.trend = (sc) => { const d = APP.trendOf(sc); return d >= 10 ? '<span class="trend up" title="' + APP.projPts(d) + ' above the starters’ projections">▲</span>' : d <= -10 ? '<span class="trend down" title="' + APP.projPts(-d) + ' below the starters’ projections">▼</span>' : ''; };
-  // A player's own arrow, like the team's: their projection now (their score, once their game is over) 3 or more points
-  // above (or below) what they were projected for the week. In a matchup it sits on the outer side of the number (the
-  // team on the left has it on the left, the team on the right on the right); in a column of numbers, before them.
+  // (until the team's score is final: then there's no projection left to move)
+  APP.trend = (sc) => { if (!sc || isDone(sc)) return ''; const d = APP.trendOf(sc); return d >= 10 ? '<span class="trend up" title="' + APP.projPts(d) + ' above the starters’ projections">▲</span>' : d <= -10 ? '<span class="trend down" title="' + APP.projPts(-d) + ' below the starters’ projections">▼</span>' : ''; };
+  // A player's own arrow, like the team's: their live projection 3 or more points above (or below) what they were
+  // projected for the week, only while their game is on (not before it, and not once it's over). In a matchup it sits
+  // on the outer side of the number (the team on the left has it on the left, the team on the right on the right); in a
+  // column of numbers, before them.
+  const playing = (p) => { const g = APP.nflGame(p.tm); return g && g !== 'BYE' ? g.s === 'in' : !!p.started && Number(p.r) > 0; };
   APP.ptrend = (p, before) => {
-    if (!p || !p.id || !p.started) return '';
+    if (!p || !p.id || !p.started || !playing(p)) return '';
     const d = liveOf(p) - U.num(p.p), cls = before ? ' pre' : '';
     return d >= 3 ? '<span class="trend up' + cls + '" title="' + APP.projPts(d) + ' above the projection">▲</span>' : d <= -3 ? '<span class="trend down' + cls + '" title="' + APP.projPts(-d) + ' below the projection">▼</span>' : '';
   };
