@@ -220,6 +220,8 @@ const check = async (label, fn) => { try { await fn(); console.log('ok  ' + labe
     if (!base) { assert.ok(!tabs.some(t => t[0] === 'Logos'), 'no Logos tab without a set'); await page.evaluate(() => APP.closeDialog()); return; }
     assert.deepStrictEqual(tabs[0], ['Logos', 'true'], 'a team with no logo starts on the Logos tab');
     await page.waitForSelector('.lg-pick[data-g="wolf"] img');
+    // (the pictures load one by one: wait up to 10 seconds for them)
+    await page.waitForFunction(() => [...document.querySelectorAll('.lg-pick img')].filter(i => i.complete && i.naturalWidth > 0).length >= 6, null, { timeout: 10000 }).catch(() => {});
     const shown = await page.$$eval('.lg-pick img', imgs => imgs.filter(i => i.complete && i.naturalWidth > 0).length);
     assert.ok(shown >= 6, 'the logos show (' + shown + ')');
     await page.click('.lg-pick[data-g="wolf"]');
