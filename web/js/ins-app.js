@@ -194,7 +194,7 @@
     const side = (t) => { const x = (B.scores || {})[t] || {}, a = Number(x.actual) || 0;
       return '<span class="dk-gt"><span class="dk-pic">' + APP.logo(t, 'sm') + '</span><b>' + esc(APP.team(t).name) + '</b><em>' + (a > 0 || x.done ? pts(a) : '<small>Proj.</small> ' + pts(x.proj)) + '</em></span>'; };
     return INS.desk.card({ id: 'games', icon: 'week', color: HUE[2], title: 'Week ' + wk + ' Games', all: deskLink('#home', from), allLabel: 'This Week',
-      rows: (B.games || []).map(g => '<a class="dk-game' + (open.indexOf(g.a) > -1 && open.indexOf(g.b) > -1 ? ' cur' : '') + '"' + deskLink('#m/' + g.a + '/' + g.b, from) + '>' + side(g.a) + side(g.b) + '</a>') });
+      rows: (APP.orderedGames ? APP.orderedGames() : (B.games || [])).map(g => '<a class="dk-game' + (open.indexOf(g.a) > -1 && open.indexOf(g.b) > -1 ? ' cur' : '') + '"' + deskLink('#m/' + g.a + '/' + g.b, from) + '>' + side(g.a) + side(g.b) + '</a>') });
   };
   // (your matchup: both teams, each opening the matchup)
   const myGameCard = (from) => {

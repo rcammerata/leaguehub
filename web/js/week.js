@@ -11,13 +11,15 @@
     PHI: 'Philadelphia Eagles', PIT: 'Pittsburgh Steelers', SEA: 'Seattle Seahawks', SF: 'San Francisco 49ers', TB: 'Tampa Bay Buccaneers', TEN: 'Tennessee Titans',
     WSH: 'Washington Commanders', FA: 'Free Agent' };
   APP.NFL = NFL;
-  // Matchup colors, the same six as the league site: your own matchup is first and black (yellow in dark mode),
-  // then the rest in schedule order
+  // Matchup colors, the same six as the league site: your own matchup is first and black (yellow in dark mode), then
+  // (in the playoffs) the bracket's games, then the rest, each in schedule order; signed out, no matchup is yours
   const COLORS = ['var(--mc-black)', '#cc0000', '#3d85c6', '#6aa84f', '#8e7cc3', '#e69138'];
   const ordered = () => {
     const my = APP.myTeam(), games = (APP.state.boot.games || []).slice();
-    return games.sort((x, y) => ((y.a === my || y.b === my) - (x.a === my || x.b === my)));
+    const group = (g) => my && (g.a === my || g.b === my) ? 0 : g.kind && g.kind !== 'regular' && g.kind !== 'consolation' ? 1 : 2;
+    return games.map((g, i) => ({ g, i })).sort((x, y) => group(x.g) - group(y.g) || x.i - y.i).map(x => x.g);
   };
+  APP.orderedGames = ordered;
   const KIND = { final: 'Championship', third: 'Third Place', bracket: 'Playoffs', consolation: 'Consolation' };
   // The playoff round a week is in ("Quarterfinals", "Semifinals"; the last one is the league's own name for its title
   // game, like "Super Bowl"), or '' for a regular season week

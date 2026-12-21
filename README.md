@@ -27,7 +27,7 @@ Either way, one import brings your ESPN league in: settings, scoring, teams, sch
 
 ## What Your League Gets
 
-- **This Week**: every matchup with live scores, projected points that follow the game clock, and a win probability, plus a Top Scores strip. **Past Weeks** shows any finished week the same way, marked Final.
+- **This Week**: every matchup with live scores, projected points that follow the game clock, and a win probability, plus a Top Scores strip. Your own matchup comes first, then (in the playoffs) the bracket's games, then the rest. **Past Weeks** shows any finished week the same way, marked Final.
 - **Matchups**: both lineups side by side with each player's game, stat line, injury tag, points, and projection (with a green or red arrow when a player is running 3 or more points above or below where they started, like the team's arrow for 10 or more). Click a player for their card: photo, this week's points and projection, bye week, season points and average, an injury report with the estimated return, and score details.
 - **My Team**: tap a spot to change your lineup. **Set Best Lineup** in one tap, or **Set Automatically Every Week** and never start a player who's out or on a bye. Pick a week to see a past lineup and its points, or set a later week's lineup ahead.
 - **Players**: search, filter by position, add free agents, and put in waiver claims (with a drop and a bid when needed) in the order you want them tried.

@@ -1,6 +1,6 @@
-/* League Hub app, built 2026-12-20 19:22 */
+/* League Hub app, built 2026-12-20 23:59 */
 ;
-window.LH_CONFIG = {"api":"","product":{"id":"leaguehub","name":"League Hub","shortName":"League Hub","tabTitle":"","color":"#2f81f7","logo":{"type":"preset","value":"football","color":"#2f81f7"},"marks":{},"defaults":{"brand.color":"#2f81f7","brand.logo":{"type":"preset","value":"football","color":"#2f81f7"}},"appUrl":"","docsUrl":"https://github.com/rcammerata/leaguehub/blob/main/docs/setup.md","history":[],"publicTabs":null,"espnTrial":false,"txRule":null,"feedback":false,"iconUrl":"https://raw.githubusercontent.com/rcammerata/leaguehub/main/docs/images/icon-192.png","logoBase":"https://rcammerata.github.io/leaguehub/logos/","oneTime":[],"selfHost":true},"version":"2026-12-20 19:22","demo":true};
+window.LH_CONFIG = {"api":"","product":{"id":"leaguehub","name":"League Hub","shortName":"League Hub","tabTitle":"","color":"#2f81f7","logo":{"type":"preset","value":"football","color":"#2f81f7"},"marks":{},"defaults":{"brand.color":"#2f81f7","brand.logo":{"type":"preset","value":"football","color":"#2f81f7"}},"appUrl":"","docsUrl":"https://github.com/rcammerata/leaguehub/blob/main/docs/setup.md","history":[],"publicTabs":null,"espnTrial":false,"txRule":null,"feedback":false,"iconUrl":"https://raw.githubusercontent.com/rcammerata/leaguehub/main/docs/images/icon-192.png","logoBase":"https://rcammerata.github.io/leaguehub/logos/","oneTime":[],"selfHost":true},"version":"2026-12-20 23:59","demo":true};
 ;
 /*
  * League engine, part 1: shared helpers.
@@ -3047,13 +3047,15 @@ window.LH_CONFIG = {"api":"","product":{"id":"leaguehub","name":"League Hub","sh
     PHI: 'Philadelphia Eagles', PIT: 'Pittsburgh Steelers', SEA: 'Seattle Seahawks', SF: 'San Francisco 49ers', TB: 'Tampa Bay Buccaneers', TEN: 'Tennessee Titans',
     WSH: 'Washington Commanders', FA: 'Free Agent' };
   APP.NFL = NFL;
-  // Matchup colors, the same six as the league site: your own matchup is first and black (yellow in dark mode),
-  // then the rest in schedule order
+  // Matchup colors, the same six as the league site: your own matchup is first and black (yellow in dark mode), then
+  // (in the playoffs) the bracket's games, then the rest, each in schedule order; signed out, no matchup is yours
   const COLORS = ['var(--mc-black)', '#cc0000', '#3d85c6', '#6aa84f', '#8e7cc3', '#e69138'];
   const ordered = () => {
     const my = APP.myTeam(), games = (APP.state.boot.games || []).slice();
-    return games.sort((x, y) => ((y.a === my || y.b === my) - (x.a === my || x.b === my)));
+    const group = (g) => my && (g.a === my || g.b === my) ? 0 : g.kind && g.kind !== 'regular' && g.kind !== 'consolation' ? 1 : 2;
+    return games.map((g, i) => ({ g, i })).sort((x, y) => group(x.g) - group(y.g) || x.i - y.i).map(x => x.g);
   };
+  APP.orderedGames = ordered;
   const KIND = { final: 'Championship', third: 'Third Place', bracket: 'Playoffs', consolation: 'Consolation' };
   // The playoff round a week is in ("Quarterfinals", "Semifinals"; the last one is the league's own name for its title
   // game, like "Super Bowl"), or '' for a regular season week
@@ -6675,7 +6677,7 @@ const IC = {
     const side = (t) => { const x = (B.scores || {})[t] || {}, a = Number(x.actual) || 0;
       return '<span class="dk-gt"><span class="dk-pic">' + APP.logo(t, 'sm') + '</span><b>' + esc(APP.team(t).name) + '</b><em>' + (a > 0 || x.done ? pts(a) : '<small>Proj.</small> ' + pts(x.proj)) + '</em></span>'; };
     return INS.desk.card({ id: 'games', icon: 'week', color: HUE[2], title: 'Week ' + wk + ' Games', all: deskLink('#home', from), allLabel: 'This Week',
-      rows: (B.games || []).map(g => '<a class="dk-game' + (open.indexOf(g.a) > -1 && open.indexOf(g.b) > -1 ? ' cur' : '') + '"' + deskLink('#m/' + g.a + '/' + g.b, from) + '>' + side(g.a) + side(g.b) + '</a>') });
+      rows: (APP.orderedGames ? APP.orderedGames() : (B.games || [])).map(g => '<a class="dk-game' + (open.indexOf(g.a) > -1 && open.indexOf(g.b) > -1 ? ' cur' : '') + '"' + deskLink('#m/' + g.a + '/' + g.b, from) + '>' + side(g.a) + side(g.b) + '</a>') });
   };
   // (your matchup: both teams, each opening the matchup)
   const myGameCard = (from) => {
