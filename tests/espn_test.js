@@ -193,6 +193,39 @@ check('mirror: earlier weeks’ lineups come in when they add up to the week’s
   assert.ok(P.getProperty(key), 'once');
   assert.ok((call('mirror', { t: T }).log || []).some(x => /Brought in the lineups/.test(x.text)), 'and the mirror log says so');
 });
+check('mirror: a score edit on ESPN (Adjust Scoring) counts, comes off again, is left alone where the week already has ESPN’s total, and is left out where the bench counts', () => {
+  const sd0 = LH.league.seasonDoc(), map = LH.league.load().espn.teams;
+  const weeks = Object.keys(sd0.results || {}).map(Number).filter(x => (sd0.final || {})[x]).sort((x, y) => x - y), w = weeks[0], w2 = weeks[1];
+  const game = fake.schedule.filter(m => m.matchupPeriodId === w)[0], t = map[game.home.teamId], other = map[game.away.teamId], before = sd0.results[w][t], otherBefore = sd0.results[w][other];
+  const g2 = fake.schedule.filter(m => m.matchupPeriodId === w2)[0], t2 = map[g2.home.teamId], tot1 = game.home.totalPoints, tot2 = g2.home.totalPoints;
+  // ESPN adds an edit to its own total; week w2 was brought in after the edit, so it already has ESPN's new total
+  game.home.adjustment = 3.5; game.away.adjustment = 0; game.home.totalPoints = tot1 + 3.5;
+  g2.home.adjustment = 2; g2.home.totalPoints = tot2 + 2;
+  LH.store.locked(() => { const sd = LH.league.seasonDoc(); sd.results[w2][t2] = U.round(tot2 + 2, 2); LH.store.put('season', sd); });
+  try {
+    call('mirror', { t: T, run: true });
+    const sd = LH.league.seasonDoc();
+    assert.strictEqual(sd.results[w][t], U.round(before + 3.5, 2), 'week ' + w + ': ' + before + ' + 3.5');
+    assert.strictEqual(sd.results[w][other], otherBefore, 'the other team doesn’t move');
+    assert.strictEqual(sd.espnAdj[w][t], 3.5);
+    assert.strictEqual(sd.results[w2][t2], U.round(tot2 + 2, 2), 'a week that already has ESPN’s total isn’t moved again');
+    assert.ok((call('mirror', { t: T }).log || []).some(x => x.kind === 'adjust' && /Week \d+: ESPN score edit \+3\.5/.test(x.text)), 'the mirror log says so');
+    call('mirror', { t: T, run: true });
+    assert.strictEqual(LH.league.seasonDoc().results[w][t], U.round(before + 3.5, 2), 'a second run changes nothing');
+    // the bench counts in every week: the edit is kept but doesn't count in the score
+    LH.store.locked(() => { const lg = LH.league.load(); lg.settings.lineup.bestBall = 'all'; LH.store.put('league', lg); });
+    const lg = LH.league.load(), bb = LH.league.scores(lg, LH.league.state(), LH.league.clock(lg, Date.now()), w, LH.league.seasonDoc());
+    LH.store.locked(() => { const l2 = LH.league.load(); l2.settings.lineup.bestBall = 'off'; LH.store.put('league', l2); });
+    assert.ok(!bb[t].espnAdj, 'not counted in a best-ball week');
+    // taken off on ESPN
+    game.home.adjustment = 0; game.home.totalPoints = tot1; g2.home.adjustment = 0; g2.home.totalPoints = tot2;
+    call('mirror', { t: T, run: true });
+    const sd2 = LH.league.seasonDoc();
+    assert.strictEqual(sd2.results[w][t], before, 'set back to 0 on ESPN: back to ' + before);
+    assert.strictEqual(sd2.results[w2][t2], U.round(tot2, 2), 'and the other week back to ESPN’s total');
+    assert.ok(!(sd2.espnAdj || {})[w] && !(sd2.espnAdj || {})[w2], 'no edits kept');
+  } finally { game.home.totalPoints = tot1; g2.home.totalPoints = tot2; delete game.home.adjustment; delete game.away.adjustment; delete g2.home.adjustment; }
+});
 // The trial run makes moves the way a manager would here. (Games may be under way while this runs, so nobody's locked.)
 // (no game locks, and no week's waivers: from Tuesday's rollover until Wednesday's run everyone is on waivers, which
 // would change these checks on a Tuesday)

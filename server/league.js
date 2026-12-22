@@ -142,6 +142,10 @@
       const roster = (lineups && lineups[t.id]) || st.rosters[t.id] || [];
       const score = W.teamScore(s, week, roster, id => G.row(league, clk, week, id, rows));
       score.final = !!(sd.final || {})[week];
+      // A league that plays on ESPN: a score edit made there (LM Tools, Adjust Scoring) counts too. Not in a week when
+      // the bench counts: the app plays each best lineup itself, and an edit there only makes ESPN match it.
+      const ea = raw ? 0 : U.num(((sd.espnAdj || {})[week] || {})[t.id]);
+      if (ea && !S.bestBallWeek(s, week)) { score.actual = U.round(U.num(score.actual) + ea, 2); score.proj = U.round(U.num(score.proj) + ea, 2); score.espnAdj = ea; }
       out[t.id] = score;
     });
     // Backup Mode: a score the commissioner typed in for a team that week counts (and stays)

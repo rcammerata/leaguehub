@@ -513,6 +513,36 @@
         });
         scoreLog[w] = clk.now;
       });
+      // 5. Score edits made on ESPN (LM Tools, Adjust Scoring), every week ESPN lists: kept (sd.espnAdj) and counted in
+      // the team's score (not in a week when the bench counts: the app plays the best lineup there, and an edit only
+      // makes ESPN match it; see G.scores). A finished week's score moves by the change in the edit, unless it's
+      // already ESPN's own total (a week brought in from ESPN's final scores has the edit in it).
+      const adjNow = {}, adjSeen = {}, espnTot = {};
+      (d.schedule || []).forEach(g => [g.home, g.away].forEach(side => {
+        if (!side || !map[side.teamId]) return;
+        const w = Number(g.matchupPeriodId);
+        if (side.totalPoints != null && g.winner !== 'UNDECIDED') (espnTot[w] = espnTot[w] || {})[map[side.teamId]] = U.round(Number(side.totalPoints) || 0, 2);
+        if (side.adjustment == null) return;
+        const v = U.round(Number(side.adjustment) || 0, 2);
+        adjSeen[w] = true;
+        if (Math.abs(v) >= 0.01) (adjNow[w] = adjNow[w] || {})[map[side.teamId]] = v;
+      }));
+      const adjWas = sd.espnAdj || {};
+      Object.keys(adjSeen).map(Number).forEach(w => {
+        const a = adjWas[w] || {}, b = adjNow[w] || {}, moved = U.uniq(Object.keys(a).concat(Object.keys(b))).filter(t => U.num(a[t]) !== U.num(b[t]));
+        if (!moved.length) return;
+        sd.espnAdj = sd.espnAdj || {};
+        if (Object.keys(b).length) sd.espnAdj[w] = b; else delete sd.espnAdj[w];
+        const bb = S.bestBallWeek(s, w);
+        moved.forEach(t => log.push({ at: clk.now, team: t, kind: 'adjust', text: 'Week ' + w + ': ESPN score edit ' + (U.num(b[t]) > 0 ? '+' : '') + U.num(b[t]) + (bb ? ' (not counted: the bench counts that week, and the app plays the best lineup)' : '') }));
+        if (bb || !(sd.final || {})[w] || !(sd.results || {})[w]) return;
+        moved.forEach(t => {
+          const r = sd.results[w][t], tot = (espnTot[w] || {})[t];
+          if (r == null || (tot != null && Math.abs(U.num(r) - tot) < 0.01)) return;
+          sd.results[w][t] = U.round(U.num(r) + U.num(b[t]) - U.num(a[t]), 2);
+        });
+        LH.api.weekChanged(league, w);
+      });
       ST.put('state', st); ST.put('season', sd);
       mlog(log);
       const m = ST.get('mirror', { log: [] }); m.compared = Object.assign(m.compared || {}, scoreLog); ST.put('mirror', m);
