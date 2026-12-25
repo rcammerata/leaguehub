@@ -27,25 +27,19 @@ Either way, one import brings your ESPN league in: settings, scoring, teams, sch
 
 ## What Your League Gets
 
-- **This Week**: every matchup with live scores, projected points that follow the game clock, and a win probability, plus a Top Scores strip. Your own matchup comes first, then (in the playoffs) the bracket's games, then the rest. **Past Weeks** shows any finished week the same way, marked Final.
-- **Matchups**: both lineups side by side with each player's game, stat line, injury tag, points, and projection (with a green or red arrow when a player is running 3 or more points above or below where they started, like the team's arrow for 10 or more). Click a player for their card: photo, this week's points and projection, bye week, season points and average, an injury report with the estimated return, and score details.
-- **My Team**: tap a spot to change your lineup. **Set Best Lineup** in one tap, or **Set Automatically Every Week** and never start a player who's out or on a bye. Pick a week to see a past lineup and its points, or set a later week's lineup ahead.
-- **Players**: search, filter by position, add free agents, and put in waiver claims (with a drop and a bid when needed) in the order you want them tried.
-- **Trades**: offers, counteroffers by tapping players, commissioner approval or league votes, and a deadline if you want one.
-- **The Draft**: snake, same order every round, third-round reversal, or auction. Live on everyone's phones with a pick clock and queues, or in person with the commissioner typing picks. The player list follows ESPN's draft rankings, and the search narrows it as you type. A TV board shows every pick with the player's picture, each team's draft grade, and a pop-up for each new pick.
-- **The Preseason**: after **Start the Next Season**, This Week becomes the Preseason: the draft's day and time with a big **Join the Draft** button (it turns on 30 minutes before), your keeper, and the draft order. My Team keeps showing last season's team until the draft is done, and nobody adds, drops, or trades until then.
-- **Keepers**: picked in the preseason from last season's team (or once the season is over), with what each player costs to keep (by the round they were drafted, or one set keeper round for everyone). Everyone's picks show once picking closes, and keeper fees go into Money.
-- **Messages**: a league-wide message board with replies, and direct messages to any team, with phone or email alerts for whoever wants them.
-- **Standings, Points, and Playoffs**: divisions, tiebreakers, byes, re-seeding, a third-place game, playoffs by division, and an optional extra game against the league median. On a computer the playoff bracket shows every round side by side when every team's name fits (each round's name and week at the top of its column, lines joining each game to the one it leads to, and the third-place game under the title game), or two rounds at a time with arrows; on a phone it shows one round at a time (swipe between them). Once the playoffs start, the Standings page has the bracket too (two rounds at a time on a computer, with the playoff teams beside it). While a game is on, each team's projection shows under its score, and each game opens its matchup. Tap a team on Total Points for its score every week.
-- **Insights**: Power Rankings, playoff and title odds (and the Total Points race, when it pays), how each roster stacks up by position, luck, season awards (top and lowest score, biggest blowout, closest game, luckiest win, and toughest loss, each with its week), and Trending, the players being added most in Sleeper leagues today. Every team and player has a page of their own (a team's shows its power rank and how far it has moved since the draft, its weekly high points, its odds, and its seed), tapping a Trending player or defense opens their player card (even one no team in the league has had, whose games are looked up), and on a computer smaller cards sit beside each page.
-- **Activity**: every pickup, drop, and trade, with a + for each player added and a − for each one dropped, and every change the commissioner makes, with the commissioner's note. Tap any of them for the details.
-- **Commissioner fixes**: add or drop for any team (counting toward its transactions or not), undo a move, or change a lineup, a team's score, a player's stats, or a team's transaction count, for any week played. Standings, Total Points, and Money follow. See [Fixing Things](docs/season.md#fixing-things).
-- **League History and League Rules**: champions and the points race for every season (add past seasons yourself), and the rules written from your settings, with what every stat is worth.
-- **Money** (optional): entry and keeper fees, pickup and trade fees, weekly prizes, payouts, and who has paid.
-- **Your rules**: about 80 settings, from lineup spots and every scoring stat to waiver type, bye-week drop protection or a free stand-in for a kicker or defense on a bye, and playoff weeks where the bench counts. [Every setting](docs/settings.md).
-- **Your look**: your league's colors and logo. Managers pick their own team logos (a team logo, letters, an emoji, an icon, or their own picture).
-- **Logins people manage themselves**: invite links, forgotten-password codes by email, temporary passwords from the commissioner, and "Keep me signed in." (A league that keeps playing on ESPN needs none: only the commissioner signs in.)
-- **Easy to read**: three text sizes, light and dark mode, and plain words everywhere. On a computer the pages are across the top; on a phone, at the bottom.
+- **Game day**: every matchup with live scores, projected points that follow the game clock, and win chances. Open a matchup to see both lineups side by side, or a player for their stats and injury news. Past weeks stay a tap away.
+- **My Team**: tap a spot to change your lineup, set your best lineup in one tap, or let it set itself every week.
+- **Players, waivers, and trades**: add free agents, put in waiver claims (with bids if your league uses them), and trade offers and counteroffers, with commissioner approval or league votes.
+- **The draft**: snake or auction, live on everyone's phones with a pick clock and queues, or in person with a TV board for the room.
+- **Keepers and the preseason**: managers pick their keepers, see what each one costs, and join the draft from the app when it's time.
+- **Standings and playoffs**: divisions, tiebreakers, byes, a playoff bracket, and a total points race.
+- **Insights**: power rankings, playoff and title odds, how each roster stacks up, luck, season awards, and a page for every team and player.
+- **Messages**: a league message board and direct messages, with phone or email alerts for whoever wants them.
+- **Money** (optional): entry fees, weekly prizes, payouts, and who has paid.
+- **League History and League Rules**: every season's champion, and the rules written out from your settings.
+- **Your rules and your look**: about 80 settings for scoring, lineups, waivers, the schedule, and the playoffs, plus your league's own colors and logos. [Every setting](docs/settings.md).
+- **Commissioner tools**: fix a move, a lineup, or a score for any week, with every change shown to the league. See [Fixing Things](docs/season.md#fixing-things).
+- **Easy to read**: light and dark mode, three text sizes, and plain words on any phone or computer.
 
 ## What You Need
 
@@ -58,7 +52,7 @@ Every click is on **[the website](https://rcammerata.github.io/leaguehub/#setup)
 
 1. Make a Google Sheet ([sheets.new](https://sheets.new)), open **Extensions**, then **Apps Script**, and paste [Loader.gs](dist/Loader.gs).
 2. **Deploy** it as a web app (Execute as: Me, Who has access: Anyone).
-3. Back in the sheet, click **League**, then **Set Up**, and create your league. (No **League** menu? In Apps Script, pick **lhSetup** in the list at the top and click **Run**, then go back to the sheet, reload it, and click **League**, then **Set Up**.)
+3. Back in the sheet, reload the page, click **League**, then **Set Up**, and create your league.
 4. That web app's address is your league's app. **League**, then **Get the App Link** shows it, with a short link to send your league.
 
 ## Guides
@@ -77,9 +71,9 @@ Every click is on **[the website](https://rcammerata.github.io/leaguehub/#setup)
 
 ## Privacy
 
-- League Hub runs in **your** Google account: there's no League Hub server, no League Hub website, and no League Hub account. Your league's data stays in your Google Sheet.
+- League Hub runs in **your** Google account: there's no League Hub server and no League Hub account. Your league's data stays in your Google Sheet.
 - Passwords are never stored, only a salted fingerprint. ESPN codes stay in the script's private storage and only ever go to ESPN.
-- Anyone with your league's link can see scores, standings, and rosters. Making changes needs a login, and messages are only for people signed in. A league that keeps playing on ESPN has no logins but the commissioner's. Manager names can be shortened ("Jordan B.") or hidden.
+- Anyone with your league's link can see scores, standings, and rosters. Making changes needs a login, and messages are only for people signed in. Manager names can be shortened or hidden.
 - League Hub can only open the spreadsheet it's in, and it never sees your ESPN password.
 
 ## Good to Know
