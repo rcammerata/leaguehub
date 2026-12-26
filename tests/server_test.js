@@ -250,6 +250,24 @@ check('one-time rule changes: an edition’s change is made once, so the commiss
     LH.extras.historyJob(clk); assert.strictEqual(LH.league.load().settings.waivers.byeSwap, before, 'only once');
   } finally { LH.PRODUCT.oneTime = was; }
 });
+check('one-time changes with "was": a league still on the edition’s first logo gets the new one; a logo it picked stays', () => {
+  const was = LH.PRODUCT.oneTime, before = LH.league.load().settings.brand.logo, clk = LH.league.clock(LH.league.load(), Date.now()), now = () => LH.league.load().settings.brand.logo;
+  const first = { type: 'preset', value: 'football', color: '#2f81f7' }, next = { type: 'preset', value: 'trophy', color: '#112233' }, job = (key) => { LH.PRODUCT.oneTime = [{ key, was: { 'brand.logo': first }, set: { 'brand.logo': next } }]; LH.extras.historyJob(clk); };
+  try {
+    call('settings', { t: T, changes: { 'brand.logo': { type: 'preset', value: 'football', color: '#c0392b' } } });
+    job('LH_TEST_WAS_1'); assert.strictEqual(now().color, '#c0392b', 'a football in its own color stays');
+    call('settings', { t: T, changes: { 'brand.logo': first } });
+    job('LH_TEST_WAS_1'); assert.strictEqual(now().value, 'football', 'checked once');
+    job('LH_TEST_WAS_2'); assert.strictEqual(now().value, 'trophy');
+  } finally { LH.PRODUCT.oneTime = was; call('settings', { t: T, changes: { 'brand.logo': before } }); }
+});
+check('the edition’s own logo: drawn in full color, the same everywhere, with its own names each time, and it can be saved', () => {
+  const B = LH.brand, lg = LH.PRODUCT.logo; assert.strictEqual(lg.type, 'mark');
+  const one = B.svg(lg, '#ffffff', 40), two = B.svg(lg, '#000000', 40), ids = (x) => (x.match(/id="[^"]+"/g) || []).join();
+  assert.ok(/rx="14"/.test(one) && /width="40"/.test(one) && !/#GAP|undefined|NaN/.test(one), one.slice(0, 200));
+  assert.ok(ids(one) && ids(one) !== ids(two), 'two logos on a page don’t share names'); assert.strictEqual(one.replace(/lm\d+/g, ''), two.replace(/lm\d+/g, ''), 'its own colors, whatever the league’s color');
+  assert.strictEqual(B.cleanImage(lg).value, lg.value);
+});
 // ---- Money: payment options and payout choices stay private; payments say how they were paid
 check('payment options: only people signed in see them, and only a team’s own managers and the commissioner see how it wants to be paid', () => {
   call('settings', { t: T, changes: { 'money.enabled': true, 'money.entry': 100, 'money.payOptions': true } });

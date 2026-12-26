@@ -1,0 +1,12 @@
+# What the guides show when someone shares a link to one (GitHub Pages turns docs/*.md into web pages)
+title: League Hub
+description: "Run your fantasy football league: the draft, lineups, waivers, trades, live scores, and league money. Free, in your own Google account."
+defaults:
+  - scope:
+      path: ""
+    values:
+      image:
+        path: /images/social-preview.jpg
+        width: 1280
+        height: 640
+        alt: "League Hub: run your fantasy football league"

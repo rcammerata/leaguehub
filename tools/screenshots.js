@@ -1,6 +1,6 @@
 // Pictures of the app for the guides and the README, from a made-up league ("Sunday Funday League") with real NFL
 // players and this week's real games: node tools/screenshots.js <outDir> [edition]
-// Saves phone-*.png (390 wide, dark mode, sharp) and social-preview.png (1280 by 640).
+// Saves phone-*.png (390 wide, dark mode, sharp) and main-image.jpg (the README's, 1280 by 640 at twice the detail).
 const fs = require('fs'), path = require('path');
 const { chromium } = require('playwright');
 const out = path.resolve(process.argv[2] || 'shots'), product = process.argv[3];
@@ -44,31 +44,8 @@ const when = inSeason ? 0 : sunday(m >= 8 ? y : y - 1);
     await page.screenshot({ path: path.join(out, 'phone-' + name + '.png') });
     if (name === 'commish') await page.evaluate(() => window.scrollTo({ top: 0, behavior: 'instant' }));
   }
-  // The picture shown when someone shares a link to the repository: the name and what it does at the left (centered
-  // top to bottom), two phones at the right running off the bottom edge (Insights and This Week), on a dark field
-  const img = (f) => 'data:image/png;base64,' + fs.readFileSync(path.join(out, f)).toString('base64');
-  const logo = LH.brand.svg(LH.PRODUCT.logo, LH.PRODUCT.color, 92);
-  const big = await browser.newPage({ viewport: { width: 1280, height: 640 } });
-  await big.setContent(`<!doctype html><html><head><meta charset="utf-8"><link href="https://fonts.googleapis.com/css2?family=Archivo:wdth,wght@62..125,400..900&display=swap" rel="stylesheet"><style>
-html,body{margin:0;width:1280px;height:640px;overflow:hidden}
-body{position:relative;color:#eef2f5;font-family:Archivo,Arial,sans-serif;background:radial-gradient(560px 440px at 80% 46%,rgba(59,142,234,.40),transparent 70%),radial-gradient(520px 380px at 4% 104%,rgba(59,142,234,.13),transparent 70%),linear-gradient(160deg,#0b1118 0%,#121b25 56%,#0c131b 100%)}
-.lines{position:absolute;inset:0;background:repeating-linear-gradient(90deg,rgba(255,255,255,.045) 0 1px,transparent 1px 72px);-webkit-mask-image:linear-gradient(90deg,transparent 46%,#000 78%,#000 100%);mask-image:linear-gradient(90deg,transparent 46%,#000 78%,#000 100%)}
-.left{position:absolute;left:80px;top:0;bottom:0;width:590px;display:flex;flex-direction:column;justify-content:center}
-.brand{display:flex;align-items:center;gap:22px}.brand svg{display:block;flex:none;filter:drop-shadow(0 12px 28px rgba(0,0,0,.45))}
-h1{font-weight:900;font-stretch:75%;font-size:94px;line-height:.95;margin:0;letter-spacing:-.5px}
-.tag{font-size:31px;line-height:1.3;color:#c9d5e0;margin:34px 0 0;font-weight:500}
-.chips{display:grid;grid-template-columns:repeat(3,max-content);gap:10px;margin-top:32px}
-.chip{display:inline-flex;align-items:center;justify-content:center;font-size:20px;font-weight:700;padding:8px 17px;border-radius:999px;background:rgba(59,142,234,.14);color:#b5d4f8;border:1px solid rgba(59,142,234,.42)}
-.foot{font-size:21px;color:#8d9cad;font-weight:600;margin-top:44px}
-.phone{position:absolute;width:262px;border-radius:34px;overflow:hidden;border:7px solid #2a3643;box-shadow:0 30px 70px rgba(0,0,0,.6);background:#161c23}.phone img{display:block;width:100%}
-.p1{left:700px;top:178px}.p2{left:978px;top:96px}
-</style></head><body><div class="lines"></div>
-<div class="left"><div class="brand">${logo}<h1>League Hub</h1></div><p class="tag">Run your fantasy football league,<br>or add it to your ESPN league.</p>
-<div class="chips"><span class="chip">Live Scores</span><span class="chip">Lineups</span><span class="chip">Draft</span><span class="chip">Waivers &amp; Trades</span><span class="chip">Insights</span><span class="chip">Money</span></div>
-<div class="foot">Free, in your own Google account. No server, no code.</div></div>
-<div class="phone p1"><img src="${img('phone-insights.png')}"></div><div class="phone p2"><img src="${img('phone-week.png')}"></div></body></html>`, { waitUntil: 'networkidle' });
-  await big.evaluate(() => document.fonts.ready);
-  await big.screenshot({ path: path.join(out, 'social-preview.png') });
+  // (and the README's main picture, made from them)
+  await require('./main-image')(browser, out, LH.PRODUCT);
   await browser.close(); s.server.close();
   console.log('saved pictures to ' + out);
 })().catch(e => { console.error(e); process.exit(1); });

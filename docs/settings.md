@@ -23,7 +23,7 @@ Logo, colors, and how names and scores show.
 
 | Setting | What it Does | Starts as |
 | --- | --- | --- |
-| League logo | It shows in the app, on the browser tab, on the home screen, and in notifications. Square pictures look best. | the football logo |
+| League logo | It shows in the app, on the browser tab, on the home screen, and in notifications. Square pictures look best. | the League Hub logo |
 | Short name | Used under the icon on phones, and at the top of the app when the full name doesn’t fit. Leave it blank to use the league name. | blank |
 | Main color |  | #2f81f7 |
 | Light or dark | Each person can change this for themselves. Choices: Match the phone or computer; Always dark; Always light. | Match the phone or computer |

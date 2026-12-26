@@ -175,6 +175,8 @@
       // one-time rule changes the edition lists for a league that's already running (each runs once, by its key)
       ((LH.PRODUCT || {}).oneTime || []).forEach(o => {
         if (!o || !o.key || P.getProperty(o.key)) return;
+        // (was: only while these are still what they were, like a logo nobody has changed)
+        if (o.was && Object.keys(o.was).some(k => { const v = U.deepGet(league.settings, k) || {}; return JSON.stringify([v.type, v.value, v.color]) !== JSON.stringify([o.was[k].type, o.was[k].value, o.was[k].color]); })) { P.setProperty(o.key, '1'); return; }
         // (ifEmpty: only settings nobody has filled in yet, like house rules the commissioner may have typed)
         const set = {}; Object.keys(o.set || {}).forEach(k => { if (!o.ifEmpty || !U.deepGet(league.settings, k)) set[k] = o.set[k]; });
         if (Object.keys(set).length) { league.settings = LH.settings.apply(league.settings, set); ST.put('league', league); API.changed(); }

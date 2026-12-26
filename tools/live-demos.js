@@ -386,6 +386,7 @@ const shared = () => {
       .replace('href="favicon.svg"', 'href="' + up + 'shared/favicon.svg"').replace('href="apple-touch-icon.png"', 'href="' + up + 'shared/apple-touch-icon.png"')
       .replace(/href="app\.css[^"]*"/, 'href="' + up + 'shared/app.css"')
       .replace(/<script src="app\.js[^"]*"><\/script>/, '<script src="' + up + 'shared/gas.js"></script>\n' + (PUBLIC ? '' : '<script src="../../pics.js"></script>\n') + '<script src="state.js"></script>\n<script src="' + up + 'shared/engine.js"></script>\n<script src="' + up + 'shared/app.js"></script>\n<script src="' + up + 'shared/live.js"></script>');
+    if (PUBLIC) html = html.replace(/(<meta property="og:title" content=")[^"]*/, '$1' + P.name + ' Demo').replace(/(<meta property="og:url" content="[^"]*)"/, '$1demo/"').replace(/(<meta property="og:description" content=")[^"]*/, '$1Try it: a made-up fantasy football league in the middle of its season. You’re the commissioner.');
     if (!/<meta name="robots"/.test(html)) html = html.replace('<meta name="description"', '<meta name="robots" content="noindex">\n<meta name="description"');
     fs.writeFileSync(path.join(dir, 'index.html'), html);
     made.push([id, title, note]);

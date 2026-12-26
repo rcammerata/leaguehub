@@ -1,4 +1,4 @@
-<a href="https://rcammerata.github.io/leaguehub/demo/"><img src="docs/images/social-preview.png" width="100%" alt="League Hub: run your fantasy football league, or add it to your ESPN league. The draft, lineups, waivers, trades, live scores, and money."></a>
+<a href="https://rcammerata.github.io/leaguehub/demo/"><img src="docs/images/main-image.jpg" width="100%" alt="League Hub: your whole fantasy football league, in one app"></a>
 
 **League Hub runs your whole fantasy football league:** the draft, lineups, waivers, trades, live scores, a message board, and league money, in an app your league opens on their phones. It's free, it runs in your own Google account, and there's no website to host and no code to write. Setup takes about 10 minutes.
 

@@ -64,7 +64,8 @@
   };
 
   // Checks a logo someone picked; throws a plain message when it can't be used
-  // An edition's own logo shapes (like a league's own letter), drawn on a 64 by 64 square
+  // An edition's own logos: a shape in one color on a 64 by 64 square, or a full-color one that brings its own
+  // background: { bg: [top, bottom], fit, art }, the art drawn on 512 by 512 (#GAP in it is the background behind it)
   B.marks = () => Object.assign({}, ((root.LH_CONFIG || {}).product || {}).marks, (root.LH.PRODUCT || {}).marks);
   B.cleanImage = (v) => {
     if (!v || typeof v !== 'object') throw new Error('Pick a logo.');
@@ -88,13 +89,22 @@
     const bg = lg.color || fallbackColor || '#ffb612', fg = B.textOn(bg);
     const s = size || 64;
     let inner;
+    const own = lg.type === 'mark' ? B.marks()[lg.value] : null;
+    if (own && own.art) {
+      // (the same two colors twice: once for the square, once lined up behind the art; every picture has its own names)
+      const id = 'lm' + (B._n = (B._n || 0) + 1), k = 64 / 512 * (own.fit || 0.8), half = 32 / k;
+      const stops = '<stop offset="0" stop-color="' + own.bg[0] + '"/><stop offset="1" stop-color="' + own.bg[1] + '"/>';
+      return '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64" width="' + s + '" height="' + s + '"><defs><linearGradient id="' + id + 'a" x1="0" y1="0" x2="0" y2="1">' + stops +
+        '</linearGradient><linearGradient id="' + id + 'b" gradientUnits="userSpaceOnUse" x1="256" x2="256" y1="' + U.round(256 - half, 2) + '" y2="' + U.round(256 + half, 2) + '">' + stops + '</linearGradient></defs>' +
+        '<rect width="64" height="64" rx="14" fill="url(#' + id + 'a)"/><g transform="translate(32 32) scale(' + U.round(k, 5) + ') translate(-256 -256)">' + own.art.replace(/#GAP/g, 'url(#' + id + 'b)') + '</g></svg>';
+    }
     if (lg.type === 'initials') {
       const t = U.esc(lg.value || '?'), fs = t.length >= 3 ? 22 : t.length === 2 ? 28 : 34;
       inner = '<text x="32" y="33" text-anchor="middle" dominant-baseline="central" font-family="Archivo,Arial,Helvetica,sans-serif" font-weight="800" font-size="' + fs + '" fill="' + fg + '">' + t + '</text>';
     } else if (lg.type === 'emoji') {
       inner = '<text x="32" y="35" text-anchor="middle" dominant-baseline="central" font-size="36">' + U.esc(lg.value) + '</text>';
-    } else if (lg.type === 'mark' && B.marks()[lg.value]) {
-      inner = '<g fill="' + fg + '" stroke="none">' + B.marks()[lg.value] + '</g>';
+    } else if (own) {
+      inner = '<g fill="' + fg + '" stroke="none">' + own + '</g>';
     } else {
       inner = '<g fill="' + fg + '" stroke="none">' + (B.ICONS[lg.value] || B.ICONS.trophy).replace(/#fff/g, fg).replace(/#BADGE/g, bg) + '</g>';
     }

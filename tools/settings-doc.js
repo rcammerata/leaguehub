@@ -4,6 +4,7 @@ const fs = require('fs'), path = require('path');
 const LH = require('../tests/load')();
 const S = LH.settings, U = LH.util;
 const product = require('../products/' + (process.argv[3] || require('../tests/product').id) + '.js');
+LH.PRODUCT = product;   // (its own logo is one of its settings)
 const s = S.normalize(S.fromPreset('standard', product.defaults || {}));
 const show = (f, v) => {
   if (v == null || v === '') return 'blank';
@@ -12,7 +13,7 @@ const show = (f, v) => {
   if (f.type === 'slots') return S.SLOTS.filter(x => v[x.key]).map(x => v[x.key] + ' ' + S.slotLabel(s, x.key)).join(', ');
   if (f.type === 'limits') return Object.keys(v).some(k => v[k]) ? Object.keys(v).filter(k => v[k]).map(k => k + ' ' + v[k]).join(', ') : 'no limits';
   if (f.type === 'scoring') return 'Standard (see the Scoring page in the app)';
-  if (f.type === 'image') return 'the ' + (v.type === 'preset' ? v.value : v.type) + ' logo';
+  if (f.type === 'image') return 'the ' + (v.type === 'mark' ? product.name : v.type === 'preset' ? v.value : v.type) + ' logo';
   if (f.type === 'fees') return (v || []).length ? v.map(x => '$' + x).join(', ') : 'none';
   if (f.type === 'payouts') return [['Super Bowl', v.champion], ['total points', v.points]].filter(x => (x[1] || []).length).map(x => x[0] + ' ' + x[1].join('/') + '%').join(', ') || 'none';
   if (f.type === 'money') return '$' + v;

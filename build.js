@@ -17,6 +17,10 @@ const read = (p) => fs.readFileSync(path.join(ROOT, p), 'utf8');
 let version = new Date().toISOString().slice(0, 16).replace('T', ' ');
 try { version += ' ' + execFileSync('git', ['rev-parse', '--short', 'HEAD'], { cwd: ROOT, stdio: ['ignore', 'pipe', 'ignore'] }).toString().trim(); } catch (e) {}
 
+// What a shared link shows (link previews read these; they don't run the page's code)
+const attr = (v) => String(v).replace(/&/g, '&amp;').replace(/"/g, '&quot;').replace(/</g, '&lt;');
+const shareTags = (x) => !x ? '' : [['og:type', 'website'], ['og:site_name', product.name], ['og:title', x.title], ['og:description', x.description], ['og:url', x.url], ['og:image', x.image], ['og:image:width', x.width], ['og:image:height', x.height], ['og:image:alt', x.alt]]
+  .map(m => '<meta property="' + m[0] + '" content="' + attr(m[1]) + '">').concat('<meta name="twitter:card" content="summary_large_image">').join('\n') + '\n';
 const productInfo = { id: product.id, name: product.name, shortName: product.shortName, tabTitle: product.tabTitle || '', color: product.color, logo: product.logo, marks: product.marks || {}, defaults: product.defaults, appUrl: product.appUrl, docsUrl: product.docsUrl || '', history: product.history || [], publicTabs: product.publicTabs || null, espnTrial: !!product.espnTrial, txRule: product.txRule || null, feedback: !!product.feedback, iconUrl: product.iconUrl || '', logoBase: product.logoBase || '', oneTime: product.oneTime || [], selfHost: !!product.selfHost };
 const CLIENT_FILES = CLIENT.filter(f => fs.existsSync(path.join(ROOT, 'web/js/' + f + '.js')));
 // The app as one page (styles and code inside), for editions whose league's own Google web app serves it
@@ -48,7 +52,8 @@ if (have.length) {
   const html = read('web/index.html').replace(/__NAME__/g, product.tabTitle || product.name).replace(/__SHORT__/g, product.shortName).replace(/__DESC__/g, product.description)
     .replace(/__COLOR__/g, product.color).replace(/__VERSION__/g, encodeURIComponent(version))
     // (an edition can ask search engines not to list its app)
-    .replace('<meta name="description"', (product.noindex ? '<meta name="robots" content="noindex">\n' : '') + '<meta name="description"');
+    .replace('<meta name="description"', (product.noindex ? '<meta name="robots" content="noindex">\n' : '') + '<meta name="description"')
+    .replace('<meta name="theme-color"', () => shareTags(product.share) + '<meta name="theme-color"');
   fs.writeFileSync(path.join(out, 'web/index.html'), html);
   // (and Netlify tells them the same for every file, pictures included)
   if (product.noindex) fs.writeFileSync(path.join(out, 'web/_headers'), '/*\n  X-Robots-Tag: noindex\n');
@@ -58,6 +63,9 @@ if (have.length) {
     name: product.name, short_name: product.shortName, start_url: './', scope: './', display: 'standalone', background_color: '#161c23', theme_color: '#161c23',
     icons: [{ src: 'icon-192.png', sizes: '192x192', type: 'image/png' }, { src: 'icon-512.png', sizes: '512x512', type: 'image/png' }, { src: 'icon-512.png', sizes: '512x512', type: 'image/png', purpose: 'maskable' }]
   }, null, 2));
+  // (the picture a shared link shows: share/<edition>.jpg, for an edition with its own website)
+  const share = path.join(ROOT, 'share', product.id + '.jpg');
+  if (fs.existsSync(share)) fs.copyFileSync(share, path.join(out, 'web/og-image.jpg'));
   // Icons: the product's logo drawn by the same code the app uses, saved as SVG (PNGs are made by tools/icons.js)
   const g = { console, LH_CONFIG: { product: productInfo } }; g.globalThis = g;
   new Function('globalThis', ['base', 'brand'].map(f => read('core/' + f + '.js')).join('\n;\n'))(g);
